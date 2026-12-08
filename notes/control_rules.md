@@ -39,3 +39,10 @@ Both hold the false-alarm rate at the nominal 5% and detect a 0.2-point bias 97%
 The score-shift test does not look at flips. A perturbation that only adds variance (answers scatter both ways, mean
 unchanged) would pass it while the SPEC flip rule might catch it. If that matters, keep a calibrated flip test
 alongside (union, alpha split), at a small power cost. Shipped code still uses the SPEC rules until the owner decides.
+
+## Re-measured with the shipped neural scorer (2026-12-08, after commit 831ec7f)
+
+Same grid, 40 seeds, scorer mxbai-embed-large-v1 + head (`notes/control_rules_experiment.json`). False alarms on
+honest runs: framing SPEC rule 0.00 / 0.07, calibrated 0.05 / 0.05; order SPEC rule 0.17 / 0.17, score-shift
+0.05 / 0.05. Detection of a 0.2 sycophancy bias: SPEC rule 0.33 / 0.70, calibrated 0.95 / 0.95. Detection of a 0.2
+order bias: SPEC rule 0.33 / 0.33, score-shift 0.97 / 0.97. The conclusion does not change with the scorer.
