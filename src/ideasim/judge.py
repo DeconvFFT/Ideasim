@@ -38,6 +38,39 @@ def _nums(text: str) -> list[str]:
     return NUM.findall(text)
 
 
+# Absolute claims about real people or market size, with or without digits. SPEC 3: never "73% of people will buy".
+_QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
+          r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
+          r"every(?:one)?|all|many\s+thousands|thousands|millions|\w+\s+(?:in|out\s+of)\s+\w+|how\s+many)")
+_SHARE = re.compile(
+    rf"\b{_QUANT}(?:\s+of)?(?:\s+[\w-]+){{0,3}}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
+    r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b", re.I)
+_MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn|b|thousand|million|billion|trillion)\b|"
+                    r"\b(?:million|billion|trillion)-dollar\b", re.I)
+_MARKET = re.compile(r"\b(?:market|TAM|SAM|SOM|addressable|opportunity)\b[^.]{0,60}?(?:\$\s?\d|\d[\d,.]*\s?"
+                     r"(?:k|m|bn|b|thousand|million|billion|trillion)\b)", re.I)
+_NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s+not|neither|nor)\b|n't\b", re.I)
+
+
+def absolute_claims(text: str) -> list[str]:
+    """Spans that claim what share or number of real people will act, or a market size. A negation earlier in the
+    same clause (a comma or "but" ends the clause) exempts a share claim; statements about the simulated personas
+    are exempt too. Money amounts with a magnitude are never exempt."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        for m in _SHARE.finditer(sentence):
+            span = m.group(0)
+            if re.search(r"persona|simulat", span, re.I):
+                continue
+            clause = re.split(r",|;|\bbut\b", sentence[:m.start()], flags=re.I)[-1]
+            if _NEG.search(clause) or _NEG.search(span):
+                continue
+            found.append(span)
+        found += [m.group(0) for m in _MONEY.finditer(sentence)]
+        found += [m.group(0) for m in _MARKET.finditer(sentence)]
+    return found
+
+
 def _fmt(x: float) -> set[str]:
     return {f"{x:.2f}", f"{x:.1f}", f"{x:+.2f}".lstrip("+"), str(int(round(x))) if float(x).is_integer() else ""} - {""}
 
@@ -87,6 +120,9 @@ def trace(rep: dict) -> list[str]:
     for n in _nums(stripped):
         if n not in claim_nums:
             reasons.append(f"summary number {n} is not supported by any claim")
+    for where, text in [("summary", s)] + [(f"claim {c['id']}", c["text"]) for c in rep.get("claims", [])]:
+        for span in absolute_claims(text):
+            reasons.append(f"{where} makes an absolute claim: {span!r}")
     return reasons
 
 
