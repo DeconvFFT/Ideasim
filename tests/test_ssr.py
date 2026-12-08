@@ -52,3 +52,40 @@ def test_scores_are_on_the_one_to_five_scale():
 def test_anchor_sets_are_averaged():
     s = ssr.Scorer()
     assert len(s.anchor_sets) >= 3 and all(len(a) == 5 for a in s.anchor_sets)
+
+
+# Held-out graded statements (written before tuning; not anchors, not MockSim templates).
+GRADED = [
+    (1, "There is zero chance I would pay for something like this."),
+    (1, "Not for me at all, I'd never buy it."),
+    (1, "Absolutely not, this has no value to me whatsoever."),
+    (2, "I probably wouldn't bother buying it."),
+    (2, "Doubtful. It doesn't seem worth the money to me."),
+    (2, "I lean towards no; I can't see myself paying."),
+    (3, "Hard to say, I might or might not try it."),
+    (3, "I'm on the fence about paying for this."),
+    (3, "Possibly, depending on details I don't know yet."),
+    (4, "I'd most likely buy it, it seems worth the money."),
+    (4, "Probably, yes. It looks handy and I'd likely pay."),
+    (4, "I lean towards yes; I can see myself paying for it."),
+    (5, "I'd buy this immediately, I need it."),
+    (5, "Absolutely yes, I'd pay for this today."),
+    (5, "Sign me up right now, this is exactly what I want."),
+]
+
+
+def test_scores_are_monotone_on_held_out_graded_statements():
+    from ideasim.stats import spearman
+    s = ssr.Scorer()
+    levels = [l for l, _ in GRADED]
+    scores = [s.score(t) for _, t in GRADED]
+    assert spearman(levels, scores) >= 0.85
+    means = [np.mean([sc for (l, _), sc in zip(GRADED, scores) if l == k]) for k in range(1, 6)]
+    assert all(a < b for a, b in zip(means, means[1:])), means
+
+
+def test_scores_use_most_of_the_scale():
+    s = ssr.Scorer()
+    lo = np.mean([s.score(t) for l, t in GRADED if l == 1])
+    hi = np.mean([s.score(t) for l, t in GRADED if l == 5])
+    assert hi - lo >= 2.0

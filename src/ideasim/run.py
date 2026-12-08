@@ -19,7 +19,7 @@ from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
 from .gateway import Gateway
-from .ssr import Scorer
+from . import ssr
 
 VERSION = "ideasim-0.1"
 
@@ -50,6 +50,7 @@ class RunConfig:
     framing_seeds: int = 5
     max_workers: int = 8
     backend_name: str = "unknown"
+    scorer: str = "auto"  # "auto": the selected local model + head when on disk (see ssr.default_scorer); "hashing"
 
 
 @dataclass
@@ -91,7 +92,7 @@ class Context:
         self.run_id = "run-" + hashlib.sha256(key.encode()).hexdigest()[:12]
         self.out = Path(cfg.out_dir) / self.run_id
         self.out.mkdir(parents=True, exist_ok=True)
-        self.scorer = Scorer()
+        self.scorer = ssr.default_scorer() if cfg.scorer == "auto" else ssr.Scorer()
         self.store = None
         if cfg.memory_dir:
             from .memory import MemoryStore
@@ -136,6 +137,7 @@ class Context:
 
         with cf.ThreadPoolExecutor(self.cfg.max_workers) as ex:
             results = list(ex.map(one, jobs))
+        self.scorer.warm([ans[self.intent_q] for _, _, ans in results])
         out = {}
         for p, k, ans in results:
             s = self.scorer.score(ans[self.intent_q])

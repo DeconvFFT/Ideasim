@@ -6,7 +6,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import stats
+from . import ssr, stats
 
 WRITER_SYSTEM = (
     "You write the summary of a market-simulation report. Use only the claims and numbers in <data>. Cite each "
@@ -92,8 +92,8 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
 
     caveats = list(CAVEATS)
     caveats.append(f"Grounding: {ctx.grounding.fidelity} ({ctx.grounding.source}).")
-    caveats.append(f"Scoring embedder: {ctx.scorer.embedder.name}"
-                   + (" (lexical, lower fidelity than a neural sentence embedder)."
+    caveats.append(f"Scorer: {ctx.scorer.name}"
+                   + (" (lexical embedder plus intent lexicon; lower fidelity than a neural sentence embedder)."
                       if ctx.scorer.embedder.name.startswith("hashing") else "."))
     return {
         "run_id": ctx.run_id, "version": "ideasim-0.1",
@@ -101,11 +101,13 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
         "seed": seed, "backend": ctx.cfg.backend_name,
         "models": {r: ctx.gw.model_for(r) for r in ("planner", "worker", "writer", "judge", "judge_b")},
         "grounding": {"fidelity": ctx.grounding.fidelity, "source": ctx.grounding.source},
-        "embedder": ctx.scorer.embedder.name,
+        "embedder": ctx.scorer.name,
+        "scorer_qualification": ssr.qualify(ctx.scorer),
         "n_personas": len(ctx.personas),
         "arms": arms, "pairwise": pairwise, "segments": segments, "objections": objections,
         "interview_targets": targets, "hypotheses": ctx.plan.get("hypotheses", []),
-        "controls": controls, "claims": claims, "caveats": caveats,
+        "controls": {k: v for k, v in controls.items() if k != "verdicts"},
+        "verdicts": controls.get("verdicts", []), "claims": claims, "caveats": caveats,
         "judge": {"status": "not run"},
     }
 
@@ -123,6 +125,9 @@ def finalise(rep: dict) -> None:
     for name, res in sorted((c.get("results") or {}).items()):
         if not res.get("passed"):
             flags.append(f"control failed: {name}")
+    q = rep.get("scorer_qualification")
+    if q is not None and not q.get("passed"):
+        flags.append(f"scorer not qualified: Spearman {q.get('spearman')} on the blind set (bar 0.75, rising means)")
     j = rep.get("judge", {})
     if j.get("status") == "blocked":
         flags.append("judge blocked the report: " + "; ".join(j.get("reasons", [])))
@@ -142,6 +147,13 @@ def render_md(rep: dict) -> str:
           "| Rank | Offer | Mean | 95% CI | n |", "|---|---|---|---|---|"]
     for a in rep["arms"]:
         L.append(f"| {a['rank']} | {a['arm']} | {a['mean']:.2f} | {a['ci'][0]:.2f} to {a['ci'][1]:.2f} | {a['n']} |")
+    if rep.get("verdicts"):
+        L += ["", "## Verdict against reference ideas", ""]
+        for v in rep["verdicts"]:
+            word = "LEAN YES" if v["verdict"] == "above known-good median" else "NO"
+            extra = ", also below the known-bad median" if v.get("below_bad_median") else ""
+            L.append(f"- {v['arm']}: **{word}**. Mean {v['mean']:.2f} vs known-good median "
+                     f"{v['good_median']:.2f} and known-bad median {v['bad_median']:.2f}{extra}.")
     L += ["", "## Findings", ""] + [f"- [{c['id']}] {c['text']}" for c in rep["claims"]]
     L += ["", "## Top objections", ""]
     for o in rep["objections"]:

@@ -3,13 +3,21 @@
 It is deterministic and reads only what a real model would see (the prompt). Workers score an offer from cue words
 plus persona traits plus per-(persona, offer) noise; framing context and question order are ignored unless one of
 the misbehaviour switches is on (sycophantic, order_sensitive), which exist so tests can prove the controls catch
-them. It says nothing about how real personas behave.
+them. Each switch takes True (a large default effect) or a number (its strength on the appeal scale), so the
+controls' detection power can be measured against effect size.
+
+sampling_noise > 0 mimics a sampled model: the k-th identical request (same system prompt and prompt, so the same
+persona and question) gets the k-th draw of extra noise. Identical requests are interchangeable, so the outcome
+does not depend on thread order and runs stay reproducible, yet an identical re-run no longer repeats itself.
+It says nothing about how real personas behave.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import threading
+from collections import Counter
 
 from .gateway import Reply, Request
 
@@ -45,12 +53,20 @@ def _between(text: str, tag: str) -> str:
 
 
 class MockSim:
-    def __init__(self, sycophantic: bool = False, order_sensitive: bool = False, noise: float = 0.25,
-                 judge_verdicts: dict | None = None):
+    SYCOPHANCY_DEFAULT = 0.8
+    ORDER_DEFAULT = 0.6
+
+    def __init__(self, sycophantic: bool | float = False, order_sensitive: bool | float = False, noise: float = 0.25,
+                 judge_verdicts: dict | None = None, sampling_noise: float = 0.0):
         self.sycophantic = sycophantic
         self.order_sensitive = order_sensitive
+        self.syc_strength = self.SYCOPHANCY_DEFAULT if sycophantic is True else float(sycophantic or 0.0)
+        self.order_strength = self.ORDER_DEFAULT if order_sensitive is True else float(order_sensitive or 0.0)
         self.noise = noise
+        self.sampling_noise = sampling_noise
         self.judge_verdicts = judge_verdicts or {}
+        self._seen: Counter = Counter()
+        self._lock = threading.Lock()
 
     def __call__(self, req: Request) -> Reply:
         fn = {"planner": self._planner, "worker": self._worker, "writer": self._writer, "judge": self._judge,
@@ -118,10 +134,17 @@ class MockSim:
             appeal += 0.1
         u = (_h(prof["id"], offer) % 10_000) / 10_000
         appeal += (u * 2 - 1) * self.noise
-        if self.sycophantic and "friend" in context:
-            appeal += 0.8
-        if self.order_sensitive and qids and qids[0] != "q_intent":
-            appeal += 0.6
+        if self.syc_strength and "friend" in context:
+            appeal += self.syc_strength
+        if self.order_strength and qids and qids[0] != "q_intent":
+            appeal += self.order_strength
+        if self.sampling_noise:
+            key = hashlib.sha256((req.system + "\x00" + req.prompt).encode()).hexdigest()
+            with self._lock:
+                k = self._seen[key]
+                self._seen[key] += 1
+            d = (_h(key, str(k)) % 10_000) / 10_000
+            appeal += (d * 2 - 1) * self.sampling_noise
         level = int(min(4, max(0, (appeal + 1) / 2 * 5)))
         variant = _h(prof["id"], "v") % 2
         cue = ("price" if any(w in offer for w in ("$", "expensive", "twice the price")) else
