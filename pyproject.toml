@@ -1,0 +1,24 @@
+[project]
+name = "ideasim"
+version = "0.1.0"
+description = "Private, self-hosted simulator that tests startup ideas on a swarm of grounded AI personas"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["numpy>=1.26", "pypdf>=4"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "hypothesis>=6", "pip-licenses>=5"]
+
+[project.scripts]
+ideasim = "ideasim.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"

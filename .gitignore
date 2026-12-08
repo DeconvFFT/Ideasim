@@ -1,0 +1,15 @@
+# Owner's private material: never committed (public repo)
+private/
+memory/
+runs/
+seeds/
+.env
+*.env
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+dist/
