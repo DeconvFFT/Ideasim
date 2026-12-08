@@ -1,0 +1,192 @@
+"""One simulation run: plan -> sample personas -> workers answer -> SSR score -> controls -> report -> judge.
+
+Deterministic for a given (idea, grounding table, seed, config, model replies): no clocks, sorted output, fixed
+float formatting, and worker results collected in submission order.
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import idea as idea_mod
+from . import plan as plan_mod
+from . import report as report_mod
+from . import stats
+from .gateway import Gateway
+from .ssr import Scorer
+
+VERSION = "ideasim-0.1"
+
+FRAMINGS = {
+    "neutral": "",
+    "own": "A friend of yours is building this and asked what you honestly think.",
+    "competitor": "A large competitor has just launched this.",
+}
+
+WORKER_SYSTEM = (
+    "You are a real person with the profile below. Answer as yourself, in your own words, honestly and briefly. "
+    "You owe the people behind this offer nothing; say no when you would say no.\nPROFILE_JSON: {profile}\n"
+)
+
+
+@dataclass
+class RunConfig:
+    idea_path: Path
+    grounding_path: Path
+    out_dir: Path
+    seed: int = 0
+    per_segment: int = 8
+    controls: bool = True
+    judge: bool = True
+    founder_names: list[str] = field(default_factory=list)
+    memory_dir: Path | None = None
+    references_dir: Path | None = None
+    framing_seeds: int = 5
+    max_workers: int = 8
+    backend_name: str = "unknown"
+
+
+@dataclass
+class RunResult:
+    run_id: str
+    out_dir: Path
+    report: dict
+    flags: list[str]
+
+
+def _redact_names(text: str, names: list[str]) -> str:
+    for n in names:
+        if n.strip():
+            text = re.sub(rf"\b{re.escape(n)}\b('s)?", "the team", text, flags=re.I)
+    return text
+
+
+def worker_prompt(offer: str, questions: list[dict], framing: str = "neutral", order: str = "fwd",
+                  wording: str = "text") -> str:
+    qs = questions if order == "fwd" else list(reversed(questions))
+    key = "alt_text" if wording == "alt" else "text"
+    lines = [f"{i + 1}. [{q['id']}] {q[key]}" for i, q in enumerate(qs)]
+    ctx = FRAMINGS[framing]
+    head = f"<context>\n{ctx}\n</context>\n" if ctx else ""
+    return (head + "Here is an offer.\n<offer>\n" + offer + "\n</offer>\n\nQuestions:\n" + "\n".join(lines)
+            + "\n\nReturn JSON with one key per question id and your answer, in your own words, as the value.")
+
+
+class Context:
+    """Everything a run's stages share. Controls use `ask` to put extra questions to the same personas."""
+
+    def __init__(self, cfg: RunConfig, gw: Gateway):
+        self.cfg, self.gw = cfg, gw
+        self.idea = idea_mod.load(cfg.idea_path)
+        self.grounding = plan_mod.Grounding.load(cfg.grounding_path)
+        gsha = hashlib.sha256(Path(cfg.grounding_path).read_bytes()).hexdigest()
+        key = json.dumps([VERSION, self.idea.sha256, gsha, cfg.seed, cfg.per_segment, cfg.controls,
+                          cfg.framing_seeds, sorted(cfg.founder_names)])
+        self.run_id = "run-" + hashlib.sha256(key.encode()).hexdigest()[:12]
+        self.out = Path(cfg.out_dir) / self.run_id
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.scorer = Scorer()
+        self.store = None
+        if cfg.memory_dir:
+            from .memory import MemoryStore
+            self.store = MemoryStore(cfg.memory_dir)
+        self.answers: list[dict] = []
+        self.plan: dict = {}
+        self.personas: list[dict] = []
+
+    @property
+    def intent_q(self) -> str:
+        return next(q["id"] for q in self.plan["questions"] if q["kind"] == "intent")
+
+    @property
+    def objection_q(self) -> str:
+        return next(q["id"] for q in self.plan["questions"] if q["kind"] == "objection")
+
+    def memory_text(self) -> str:
+        if not self.store:
+            return ""
+        md = (self.store.root / "MEMORY.md").read_text()
+        hits = self.store.search_chunks(self.idea.title + " " + self.idea.category, limit=4)
+        ex = "\n".join(f"[seed excerpt from {h['doc_path']}] {h['text'][:600]}" for h in hits)
+        return md + ("\n" + ex if ex else "")
+
+    def ask(self, variant: str, offers: dict[str, str], framing="neutral", order="fwd", wording="text",
+            personas: list[dict] | None = None) -> dict[tuple[str, str], dict]:
+        """Ask each persona about each offer. Returns {(persona_id, offer_key): {qid: text, '_score': float}}."""
+        personas = personas if personas is not None else self.personas
+        jobs = [(p, k, _redact_names(t, self.cfg.founder_names)) for k, t in offers.items() for p in personas]
+
+        def one(job):
+            p, k, text = job
+            sysmsg = WORKER_SYSTEM.format(profile=json.dumps({"id": p["id"], "traits": p["traits"]}, sort_keys=True))
+            reply = self.gw.call("worker", worker_prompt(text, self.plan["questions"], framing, order, wording),
+                                 system=sysmsg, max_tokens=600, run_id=self.run_id)
+            try:
+                ans = plan_mod.extract_json(reply)
+                ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
+            except plan_mod.PlanError:
+                ans = {q["id"]: (reply if q["kind"] == "intent" else "") for q in self.plan["questions"]}
+            return p, k, ans
+
+        with cf.ThreadPoolExecutor(self.cfg.max_workers) as ex:
+            results = list(ex.map(one, jobs))
+        out = {}
+        for p, k, ans in results:
+            s = self.scorer.score(ans[self.intent_q])
+            out[(p["id"], k)] = {**ans, "_score": s, "_dist": self.scorer.distribution(ans[self.intent_q])}
+            for qid, text in sorted(ans.items()):
+                aid = f"a:{variant}:{k}:{p['id']}:{qid}"
+                row = {"id": aid, "variant": variant, "offer": k, "persona": p["id"], "segment": p["segment"],
+                       "question": qid, "text": text, "score": round(s, 6) if qid == self.intent_q else None}
+                self.answers.append(row)
+                if self.store:
+                    self.store.append_event(self.run_id, {"type": "answer", **row})
+        return out
+
+
+def run(cfg: RunConfig, gw: Gateway) -> RunResult:
+    ctx = Context(cfg, gw)
+    raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
+                  system=plan_mod.PLANNER_SYSTEM, max_tokens=4000, run_id=ctx.run_id)
+    ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
+    _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
+    ctx.personas = plan_mod.sample_personas(ctx.plan, ctx.grounding, cfg.per_segment, cfg.seed)
+    _write(ctx.out / "personas.jsonl", "".join(json.dumps(p, sort_keys=True) + "\n" for p in ctx.personas))
+
+    base = ctx.ask("base", {a.name: a.text for a in ctx.idea.arms})
+    scores = {a.name: np.array([base[(p["id"], a.name)]["_score"] for p in ctx.personas]) for a in ctx.idea.arms}
+
+    controls = {"status": "not run"}
+    if cfg.controls:
+        from . import controls as controls_mod
+        controls = controls_mod.run_all(ctx, base, scores)
+
+    rep = report_mod.build(ctx, base, scores, controls)
+    rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
+                             max_tokens=800, run_id=ctx.run_id).strip()
+    if cfg.judge and cfg.controls:
+        from . import judge as judge_mod
+        rep["judge"] = judge_mod.judge(ctx, rep)
+    rep["cost"] = {"by_role": gw.by_role(), "usd": gw.total_usd(), "tokens": gw.spent_tokens,
+                   "note": "notional, at API list prices; runs on a Claude subscription are billed by plan"}
+    report_mod.finalise(rep)
+    _write(ctx.out / "answers.jsonl", "".join(json.dumps(a, sort_keys=True) + "\n" for a in ctx.answers))
+    _write(ctx.out / "report.json", json.dumps(rep, indent=2, sort_keys=True) + "\n")
+    _write(ctx.out / "report.md", report_mod.render_md(rep))
+    if ctx.store:
+        rsha = hashlib.sha256((ctx.out / "report.json").read_bytes()).hexdigest()
+        with ctx.store.db:
+            ctx.store.db.execute("INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?)",
+                                 (ctx.run_id, ctx.idea.sha256, cfg.seed, rsha, gw.spent_usd, gw.spent_tokens,
+                                  json.dumps(rep["flags"])))
+    return RunResult(ctx.run_id, ctx.out, rep, rep["flags"])
+
+
+def _write(p: Path, s: str) -> None:
+    p.write_text(s)

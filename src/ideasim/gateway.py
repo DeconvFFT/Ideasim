@@ -251,4 +251,13 @@ class Gateway:
         return reply.text
 
     def by_role(self) -> dict[str, dict]:
-        return {k: dict(v) for k, v in sorted(self._roles.items())}
+        """Per-role totals. USD is recomputed from summed tokens so it does not depend on call order."""
+        out = {}
+        for k, v in sorted(self._roles.items()):
+            d = dict(v)
+            d["usd"] = round(self.cost(self.model_for(k), d["input_tokens"], d["output_tokens"]), 8)
+            out[k] = d
+        return out
+
+    def total_usd(self) -> float:
+        return round(sum(r["usd"] for r in self.by_role().values()), 8)
