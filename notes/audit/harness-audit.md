@@ -875,6 +875,7 @@ keep round 1's numbering, so they run by component, and each entry states its ow
 - **Confidence:** low.
 - **Decision:** flagged, not changed. The checklist is the product's judge spec, and code already flags failed
   controls (`report.finalise`).
+- **Owner decision (2026-12-15, O14):** move both to code. Done: `judge.code_checks`.
 
 **L3. The planner writes the worker's question text outside any data block.**
 - **Location:** `run.py:76`.
@@ -901,6 +902,8 @@ keep round 1's numbering, so they run by component, and each entry states its ow
   - add `env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(req.max_tokens)` in `ClaudeCLIBackend.__call__`;
   - add `"CLAUDE_CODE_MAX_OUTPUT_TOKENS"` to that test's allowed set.
   - It carries no secret.
+- **Owner decision (2026-12-15, O13):** add it. Done, with one more change real calls showed was needed: a reply
+  the CLI continued past the cap counts as cut off (`notes/slices/gateway-cli-cap.md`).
 
 **L6. Fenced text shows `&lt;` or `<` to the model, which may echo it (round 2).**
 - **Location:** `plan.py:81-84` and `plan.py:96-99`, as seen by the worker (`run.py:79`) and the writer

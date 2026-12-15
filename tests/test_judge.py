@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from ideasim import gateway as g, judge, run as run_mod, sim
+from ideasim import gateway as g, judge, report as report_mod, run as run_mod, sim
 from ideasim.gateway import Reply
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +28,67 @@ def test_honest_report_passes_the_judge(tmp_path):
     assert rep["judge"]["status"] == "pass", rep["judge"]
     assert rep["status"] == "ok"
     assert set(rep["judge"]["lenses"]) == {"full", "output_only"}
+    assert rep["judge"]["checks"] == {"controls_passed": True, "caveats_present": True}
+
+
+class JudgePrompts(sim.MockSim):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.prompts = {}
+
+    def __call__(self, req):
+        if req.role in ("judge", "judge_b"):
+            self.prompts.setdefault(req.role, []).append(req.system + "\n" + req.prompt)
+        return super().__call__(req)
+
+
+def test_the_judge_models_are_asked_only_about_absolute_market_claims(tmp_path):
+    # O14: whether the controls passed and whether the ranking caveat is there are facts of the report, decided in
+    # code. Each model lens keeps the one check that needs reading the report.
+    backend = JudgePrompts()
+    rep = _run(tmp_path, backend)
+    assert sorted(backend.prompts) == ["judge", "judge_b"]
+    for p in [p for ps in backend.prompts.values() for p in ps]:
+        assert "no_absolute_market_claims" in p
+        assert "controls_passed" not in p and "caveats_present" not in p and "CONTROLS: PASS" not in p.split("</report>")[-1]
+    for lens in rep["judge"]["lenses"].values():
+        assert set(lens) == {"no_absolute_market_claims", "notes"}
+
+
+OLD_SHAPE_FALSE = {"checks": {"controls_passed": False, "caveats_present": False, "no_absolute_market_claims": True}}
+OLD_SHAPE_TRUE = {"checks": {"controls_passed": True, "caveats_present": True, "no_absolute_market_claims": True}}
+
+
+def test_a_lens_cannot_overrule_the_code_checks_either_way(tmp_path):
+    rep = _run(tmp_path / "a", sim.MockSim(judge_verdicts={"judge": OLD_SHAPE_FALSE, "judge_b": OLD_SHAPE_FALSE}))
+    assert rep["judge"]["status"] == "pass" and rep["judge"]["reasons"] == [] and rep["status"] == "ok"
+    assert rep["judge"]["checks"] == {"controls_passed": True, "caveats_present": True}
+    rep = _run(tmp_path / "b", sim.MockSim(sycophantic=True,
+                                           judge_verdicts={"judge": OLD_SHAPE_TRUE, "judge_b": OLD_SHAPE_TRUE}))
+    assert rep["controls"]["passed"] is False
+    assert rep["judge"]["checks"]["controls_passed"] is False
+    assert rep["judge"]["status"] == "flagged" and rep["judge"]["reasons"] == []  # an honest "no" is not blocked
+
+
+def test_a_report_without_the_ranking_caveat_is_blocked_whatever_the_judges_say(tmp_path, monkeypatch):
+    monkeypatch.setattr(report_mod, "CAVEATS", report_mod.CAVEATS[1:])
+    rep = _run(tmp_path, sim.MockSim(judge_verdicts={"judge": OLD_SHAPE_TRUE, "judge_b": OLD_SHAPE_TRUE}))
+    assert report_mod.RANKING_CAVEAT not in rep["caveats"]
+    assert rep["judge"]["checks"]["caveats_present"] is False
+    assert rep["judge"]["status"] == "blocked" and rep["status"] == "blocked"
+    assert any(r.startswith("caveats_present is false") for r in rep["judge"]["reasons"]), rep["judge"]["reasons"]
+
+
+def test_code_checks_read_the_controls_and_caveats_the_report_holds():
+    ok = {"controls": {"passed": True, "results": {}}, "caveats": list(report_mod.CAVEATS)}
+    assert judge.code_checks(ok) == {"controls_passed": True, "caveats_present": True}
+    assert judge.code_checks(dict(ok, controls={"status": "not run"}))["controls_passed"] is False
+    assert judge.code_checks(dict(ok, controls={"passed": False, "results": {}}))["controls_passed"] is False
+    assert judge.code_checks(dict(ok, controls={"passed": "yes"}))["controls_passed"] is False
+    assert judge.code_checks(dict(ok, caveats=list(report_mod.CAVEATS[1:])))["caveats_present"] is False
+    reworded = [report_mod.RANKING_CAVEAT.replace("not as forecasts", "and as forecasts")] + report_mod.CAVEATS[1:]
+    assert judge.code_checks(dict(ok, caveats=reworded))["caveats_present"] is False
+    assert judge.code_checks({}) == {"controls_passed": False, "caveats_present": False}
 
 
 def test_judge_blocks_an_unsupported_claim(tmp_path):
@@ -38,10 +99,16 @@ def test_judge_blocks_an_unsupported_claim(tmp_path):
 
 
 def test_judge_disagreement_blocks_the_report(tmp_path):
-    rep = _run(tmp_path, sim.MockSim(judge_verdicts={"judge_b": {"checks": {
-        "controls_passed": True, "caveats_present": False, "no_absolute_market_claims": True}}}))
+    rep = _run(tmp_path, sim.MockSim(judge_verdicts={"judge_b": {"checks": {"no_absolute_market_claims": False}}}))
     assert rep["judge"]["status"] == "blocked"
-    assert any("disagree" in r for r in rep["judge"]["reasons"])
+    assert "judges disagree on no_absolute_market_claims" in rep["judge"]["reasons"]
+
+
+def test_both_judges_finding_an_absolute_market_claim_blocks_the_report(tmp_path):
+    false = {"checks": {"no_absolute_market_claims": False}}
+    rep = _run(tmp_path, sim.MockSim(judge_verdicts={"judge": false, "judge_b": false}))
+    assert rep["judge"]["status"] == "blocked" and rep["status"] == "blocked"
+    assert rep["judge"]["reasons"] == ["both judges: no_absolute_market_claims is false"]
 
 
 def test_unparseable_judge_reply_blocks(tmp_path):
@@ -54,7 +121,7 @@ def test_unparseable_judge_reply_blocks(tmp_path):
     assert rep["judge"]["status"] == "blocked"
 
 
-CHECKS_TRUE = {"controls_passed": True, "caveats_present": True, "no_absolute_market_claims": True}
+CHECKS_TRUE = {"no_absolute_market_claims": True}
 
 
 def _run_out(tmp_path, backend):
@@ -69,12 +136,14 @@ def test_each_judge_lens_s_note_is_kept_in_the_report_as_one_short_line(tmp_path
     # L2: the checklist asks each lens for "one short sentence"; it is kept so the owner can see why a lens said
     # false, as one line of at most 300 characters (it is model text, like the planner's problems).
     rep, saved = _run_out(tmp_path, sim.MockSim(judge_verdicts={
-        "judge": {"checks": CHECKS_TRUE, "notes": "Controls pass and\nthe caveats\tare there."},
-        "judge_b": {"checks": dict(CHECKS_TRUE, caveats_present=False), "notes": "No caveats: " + "x" * 500}}))
+        "judge": {"checks": CHECKS_TRUE, "notes": "No market size and\nno share of real\tbuyers."},
+        "judge_b": {"checks": {"no_absolute_market_claims": False}, "notes": "A market size: " + "x" * 500}}))
     for lenses in (rep["judge"]["lenses"], saved["judge"]["lenses"]):
-        assert lenses["full"] == {**CHECKS_TRUE, "notes": "Controls pass and the caveats are there."}
-        assert lenses["output_only"] == {**CHECKS_TRUE, "caveats_present": False, "notes": ("No caveats: " + "x" * 500)[:300]}
-    assert rep["judge"]["status"] == "blocked" and "judges disagree on caveats_present" in rep["judge"]["reasons"]
+        assert lenses["full"] == {**CHECKS_TRUE, "notes": "No market size and no share of real buyers."}
+        assert lenses["output_only"] == {"no_absolute_market_claims": False,
+                                         "notes": ("A market size: " + "x" * 500)[:300]}
+    assert rep["judge"]["status"] == "blocked"
+    assert "judges disagree on no_absolute_market_claims" in rep["judge"]["reasons"]
 
 
 def test_a_lens_note_that_is_missing_or_not_text_is_kept_without_breaking_the_checks(tmp_path):
@@ -103,7 +172,7 @@ def test_a_secret_a_lens_echoes_in_its_note_is_redacted_before_the_report_keeps_
 
 
 def test_a_judge_reply_whose_checks_are_not_an_object_blocks_instead_of_crashing(tmp_path):
-    rep, _ = _run_out(tmp_path, sim.MockSim(judge_verdicts={"judge": {"checks": ["controls_passed"], "notes": "?"}}))
+    rep, _ = _run_out(tmp_path, sim.MockSim(judge_verdicts={"judge": {"checks": ["no_absolute_market_claims"], "notes": "?"}}))
     assert rep["judge"]["status"] == "blocked" and rep["judge"]["lenses"]["full"] is None
     assert "judge lens full gave no valid checklist" in rep["judge"]["reasons"]
 

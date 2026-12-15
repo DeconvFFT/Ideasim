@@ -19,9 +19,10 @@ WRITER_SYSTEM = (
     "sales. A citation or number that does not trace to <data> blocks the report. Plain words."
 )
 
+RANKING_CAVEAT = ("Simulated personas, not people. Read results as relative rankings between offers and framings, "
+                  "not as forecasts of how many people will buy.")
 CAVEATS = [
-    "Simulated personas, not people. Read results as relative rankings between offers and framings, not as "
-    "forecasts of how many people will buy.",
+    RANKING_CAVEAT,
     "Absolute levels and spread are unreliable in persona simulation; effect sizes tend to be overstated.",
     "Segment differences are low-confidence leads: simulated gaps between groups are often inflated 2 to 4 times "
     "and the wrong segment is often picked.",

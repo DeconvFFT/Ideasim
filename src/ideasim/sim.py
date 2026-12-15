@@ -174,11 +174,8 @@ class MockSim:
         if v is not None:
             return json.dumps(v)
         rep = _between(req.prompt, "report")
-        checks = {
-            "controls_passed": "CONTROLS: PASS" in rep,
-            "caveats_present": "## Caveats" in rep,
-            "no_absolute_market_claims": not re.search(r"\d+\s?% of (people|users|customers|buyers) will", rep, re.I),
-        }
+        checks = {"no_absolute_market_claims": not re.search(r"\d+\s?% of (people|users|customers|buyers) will", rep,
+                                                             re.I)}
         return json.dumps({"checks": checks, "notes": ""})
 
     # --- backtest baseline ---
