@@ -404,6 +404,9 @@ class RecordedBackend:
                      row.get("cache_write_1h_tokens", 0))
 
 
+_CLI_CAP_ERROR = re.compile(r"exceeded the \d+ output token maximum")
+
+
 class ClaudeCLIBackend:
     """Calls the Claude Code CLI in print mode, so calls bill to the owner's Claude subscription.
 
@@ -413,7 +416,7 @@ class ClaudeCLIBackend:
     argv is in the process list, readable by every user on the machine. A request with no system prompt (empty or
     whitespace) is refused before the CLI starts: without --system-prompt-file the CLI would answer with Claude Code's
     own default system prompt, not the role's. Effort goes as --effort. The CLI has no per-request max_tokens flag,
-    so req.max_tokens is not sent; the CLI's own output cap applies.
+    so req.max_tokens goes in the child's environment as CLAUDE_CODE_MAX_OUTPUT_TOKENS (owner decision O13).
 
     Usage: the CLI reports the API's fields, whose input_tokens is the uncached part only. The Reply's input_tokens
     is every input token, with the cache reads, cache writes and the writes' 1-hour part (cache_creation, when
@@ -445,6 +448,7 @@ class ClaudeCLIBackend:
         env["DISABLE_TELEMETRY"] = "1"
         env["DISABLE_ERROR_REPORTING"] = "1"
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(req.max_tokens)  # the CLI's only per-request output cap
         with tempfile.TemporaryDirectory(prefix="ideasim-") as d:  # mkdtemp: mode 0700, removed on exit
             path = Path(d) / "system.txt"
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -460,17 +464,24 @@ class ClaudeCLIBackend:
             out = json.loads(p.stdout)
         except json.JSONDecodeError as e:
             raise GatewayError(f"claude CLI returned non-JSON (exit {p.returncode}): {redact(p.stderr)[:200]}") from e
-        if p.returncode != 0 or out.get("is_error"):
+        # A reply that reaches CLAUDE_CODE_MAX_OUTPUT_TOKENS makes the CLI ask for more in further turns; it then
+        # reports only the last turn's text, as a clean stop, or gives up with an error naming the cap. With no tools a
+        # reply takes one turn, so either sign means a cut-off whose text is not the reply: hand back none of it, and
+        # keep the usage so the tokens spent are billed (notes/slices/gateway-cli-cap.md).
+        capped = bool(out.get("is_error")) and bool(_CLI_CAP_ERROR.search(str(out.get("result", ""))))
+        continued = isinstance(out.get("num_turns"), int) and out["num_turns"] > 1
+        if (p.returncode != 0 or out.get("is_error")) and not capped:
             raise GatewayError(f"claude CLI error: {redact(str(out.get('result', '')))[:200]}")
         usage = out.get("usage") or {}
         read = int(usage.get("cache_read_input_tokens") or 0)
         write = int(usage.get("cache_creation_input_tokens") or 0)
         ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
         write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
-        # The result's stop reason, when the CLI reports one (the field name is the API's; not confirmed for
-        # CLI 2.1.340 without a real call, so a result without it reads as a normal stop).
-        stop = str(out.get("stop_reason") or "")
-        return Reply(str(out.get("result", "")), int(usage.get("input_tokens") or 0) + read + write,
+        # The result's stop reason (CLI 2.1.347 reports stop_reason, seen in real calls); a result without it reads as a
+        # normal stop.
+        stop = "max_tokens" if capped or continued else str(out.get("stop_reason") or "")
+        text = "" if capped or continued else str(out.get("result", ""))
+        return Reply(text, int(usage.get("input_tokens") or 0) + read + write,
                      int(usage.get("output_tokens") or 0), stop, cache_read_tokens=read, cache_write_tokens=write,
                      cache_write_1h_tokens=write_1h)
 

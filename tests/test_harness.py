@@ -224,6 +224,33 @@ def test_a_cli_result_that_names_a_refusal_or_a_cut_off_is_counted_per_role(monk
     assert gw.incidents() == {"worker": {"cut_off": 1, "empty": 1, "refused": 1}}
 
 
+def test_a_cli_reply_continued_past_the_output_cap_is_a_cut_off_and_its_tail_is_not_used(monkeypatch):
+    """Seen on CLI 2.1.347 (notes/slices/gateway-cli-cap.md): when a reply reaches CLAUDE_CODE_MAX_OUTPUT_TOKENS the
+    CLI asks the model to go on in more turns, then reports only the last turn's text as a clean end_turn. With no
+    tools a reply takes one turn, so more than one means the text is a tail: count it cut off and hand back nothing.
+    When the CLI gives up instead, its error is the same cut-off, and the tokens it spent are still billed."""
+    tail = "two hundred sixty-six\ntwo hundred sixty-seven"
+    capped = json.dumps({"type": "result", "subtype": "success", "is_error": True, "stop_reason": "stop_sequence",
+                         "num_turns": 4, "usage": {"input_tokens": 3, "output_tokens": 256},
+                         "result": "API Error: Claude's response exceeded the 64 output token maximum. To configure "
+                                   "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."})
+    replies = iter([_ok(tail, stop_reason="end_turn", num_turns=3), capped, _ok("whole", num_turns=1)])
+    monkeypatch.setattr(g.subprocess, "run", lambda argv, input, capture_output, text, timeout, env:
+                        subprocess.CompletedProcess(argv, 0, stdout=next(replies), stderr=""))
+    gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1))
+    assert [gw.call("worker", "p", system="s") for _ in range(3)] == ["", "", "whole"]
+    assert gw.incidents() == {"worker": {"cut_off": 2}}
+    assert gw.by_role()["worker"]["output_tokens"] == 2 + 256 + 2
+
+
+def test_a_cli_error_that_is_not_the_output_cap_still_raises(monkeypatch):
+    out = json.dumps({"is_error": True, "num_turns": 1, "result": "API Error: overloaded"})
+    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
+                                                                                            stderr=""))
+    with pytest.raises(g.GatewayError, match="overloaded"):
+        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
+
+
 # --- max_tokens: a backstop with room for thinking ------------------------------------------------------------------
 
 def test_no_model_call_site_sets_a_max_tokens_too_small_for_thinking():

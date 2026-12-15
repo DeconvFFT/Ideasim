@@ -178,7 +178,24 @@ def test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets(mo
     env_blob = "\n".join(f"{k}={v}" for k, v in seen["env"].items())
     assert not any(s in env_blob for s in SECRETS) and "hunter2" not in env_blob
     assert set(seen["env"]) <= {"PATH", "HOME", "USER", "LANG", "TERM", "TMPDIR", "DISABLE_TELEMETRY",
-                                "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
+                                "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                                "CLAUDE_CODE_MAX_OUTPUT_TOKENS"}
+
+
+def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch):
+    """O13: the CLI has no per-request max_tokens flag, so the cap goes as CLAUDE_CODE_MAX_OUTPUT_TOKENS."""
+    monkeypatch.setenv("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "99999")  # the parent's own value must not leak through
+    seen = []
+
+    def fake_run(argv, input, capture_output, text, timeout, env):
+        seen.append(env)
+        out = {"is_error": False, "result": "ok", "usage": {"input_tokens": 1, "output_tokens": 1}}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    for cap in (10, 32000):
+        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", cap))
+    assert [e.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") for e in seen] == ["10", "32000"]
 
 
 def test_claude_cli_argv_never_holds_system_prompt_text_or_a_secret_in_it(tmp_path):
