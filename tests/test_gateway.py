@@ -338,3 +338,27 @@ def test_a_lone_surrogate_in_a_system_prompt_cannot_stop_a_call_with_several_rou
     assert gw.call("judge", "p", system="judge rules " + chr(0xD800)) == "ok"
     assert sent[-1].system == "judge rules �"
     assert sent[-1].model == gw.route_for("judge", "judge rules �").model  # routed by the text it sent
+
+
+def test_a_reply_nested_deeper_than_json_reads_is_scanned_once_not_once_per_brace():
+    # Retrying from every "{" inside it cost about 10,000 levels per retry: seconds per --local worker reply.
+    import time
+
+    deep = '{"a":' * 40000
+    t = time.perf_counter()
+    assert g._json_objects(deep) == []
+    taint = g.PersonaTaint()
+    taint.add_answer(deep)
+    assert time.perf_counter() - t < 3.0  # about 21 s when it retried
+    assert taint.scrub("cloud " + deep)[1] == 1  # the whole reply is still fingerprinted
+
+
+def test_a_reply_json_cannot_read_for_any_reason_is_not_json_to_every_parser():
+    # A number over 4,300 digits makes json raise a plain ValueError (Python's integer-conversion limit).
+    from ideasim import backtest as bt
+    from ideasim import plan as plan_mod
+
+    reply = '{"q_intent": "yes", "big": 1' + "0" * 5000 + "}"
+    with pytest.raises(plan_mod.PlanError):
+        plan_mod.extract_json(reply)
+    assert bt.parse_probe('{"knows": false, "outcome": "unknown", "evidence": "", "n": 1' + "0" * 5000 + "}") is None

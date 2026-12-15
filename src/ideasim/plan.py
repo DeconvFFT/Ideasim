@@ -110,11 +110,11 @@ def planner_prompt(idea: Idea, grounding: Grounding, memory_text: str) -> str:
 
 
 def extract_json(text: str):
-    """A model reply's JSON object (gateway.reply_json). PlanError if there is none, or if it nests deeper than json
-    reads."""
+    """A model reply's JSON object (gateway.reply_json). PlanError if there is none, or json cannot read it (it nests
+    deeper than json reads, or holds a number longer than Python converts)."""
     try:
         return reply_json(text)
-    except json.JSONDecodeError as e:
+    except ValueError as e:  # JSONDecodeError, and the integer-conversion limit
         raise PlanError(f"reply is not JSON: {e}") from e
     except RecursionError as e:
         raise PlanError("reply is not JSON: it nests deeper than json reads") from e

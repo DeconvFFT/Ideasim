@@ -839,7 +839,11 @@ def _json_objects(text: str) -> list[dict]:
     while i != -1:
         try:
             obj, end = dec.raw_decode(text, i)
-        except (ValueError, RecursionError):
+        except RecursionError:
+            # Deeper than json reads: retrying from each "{" inside costs about 10,000 levels a try. A parser keeps
+            # such a reply whole (plan.extract_json gives PlanError), and add_answer fingerprints it whole.
+            break
+        except ValueError:
             end = i + 1
         else:
             out.append(no_lone_surrogates(obj))  # as plan.extract_json keeps it
@@ -923,10 +927,11 @@ class PersonaTaint:
         reply, its strings, and their lines and sentences as pieces."""
         strings, values = [text], []  # every string is a value too; the reply itself is what run.py keeps if not JSON
         objs = _json_objects(text)
-        try:
-            objs.append(reply_json(text))  # what run.py keeps: a fence inside a string can hide it from the scan
-        except (ValueError, RecursionError):
-            pass
+        if _FENCED_JSON.search(text):  # without a fence, reply_json's object is the first one the scan found
+            try:
+                objs.append(reply_json(text))  # what run.py keeps: a fence inside a string can hide it from the scan
+            except (ValueError, RecursionError):
+                pass
         for obj in objs:
             values += [v if isinstance(v, str) else str(v) for v in obj.values()]  # run.py keeps str(value)
             stack = [obj]

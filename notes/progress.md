@@ -78,3 +78,7 @@
     through a fence inside a JSON string, and the gateway normalises before it routes and scrubs.
   - Split surrogate pairs are joined; stored transcript lines are normalised on read.
   - 12 of 12 mutants of the round's code caught.
+- Final check: nothing that worked before the fifth round broke. Fixed what that round added (a quadratic rescan of
+  over-deep replies, double decoding in the taint) and its false docstring (a 4,300+ digit number gave ValueError,
+  not PlanError). Open for the owner: P1/P2 (`--local` scrub can be beaten by an overlapping match, and whitespace
+  answers), and two small code items. Details: notes/open-items.md, "Open after the final check".

@@ -136,10 +136,27 @@ Still open from this round:
 | Fifth check: `--local` taint missed a fenced object (should fix; older than this round) | `plan.extract_json` keeps a fenced block wherever its regex finds one, even inside a JSON string, while the taint decoded from each `{` and skipped past it: the kept answers reached both cloud judges. Both now use `gateway.reply_json`, and the taint fingerprints that object as well as every object it finds | `tests/test_local_backend.py::test_answers_the_run_keeps_from_a_fence_inside_a_json_string_stay_on_this_machine` (failed on f4ae138, 9bde18b and 56a2be9) |
 | Fifth check: normalise before the scrub and the route (should fix) | `RoutedGateway.call` replaces lone surrogates first: the fingerprints hold none, so raw persona text in a later cloud prompt is now matched, and a role with several routes hashes the text it sends | `tests/test_local_backend.py::test_a_persona_reply_with_a_raw_lone_surrogate_is_withheld_from_a_cloud_prompt_in_either_form` (also pins `add_answer(text)`, a survivor before), `tests/test_gateway.py::test_a_lone_surrogate_in_a_system_prompt_cannot_stop_a_call_with_several_routes` (both failed before the change) |
 | Fifth check: notes | A surrogate pair held as two code points (a decoder that passes surrogates through) is joined, not split into two U+FFFD. Stored transcript lines are read through `no_lone_surrogates` (`MemoryStore.read_event`/`events`, the dream pass's loader), so an older store or a hand edit cannot stop a pass. `mine_patterns`' docstring says key lines are passed over. Run-level pins for a planner question and a writer reply with a lone surrogate | `tests/test_gateway.py::test_a_surrogate_pair_held_as_two_code_points_is_joined_and_only_a_lone_one_becomes_u_fffd`, `tests/test_dream.py::test_a_stored_line_with_a_lone_surrogate_cannot_stop_the_pass` (both failed before), `tests/test_harness.py::test_model_text_that_once_stopped_a_default_run_does_not[planner_question, writer_text]` (pins). 12 of 12 mutants of the round's code caught |
+| Final check: what the fifth round added | `_json_objects` stops at a reply nested deeper than json reads instead of retrying from each `{` inside it (each try cost about 10,000 levels: 13 minutes for one `--local` run; the reply is kept and fingerprinted whole). `add_answer` decodes the run's object a second time only when the reply has a fence; without one it is the object the scan found first (equivalent mutant noted). `plan.extract_json` turns any json `ValueError` into `PlanError`, as its docstring says: a number over 4,300 digits had stopped a run (older than the round) | `tests/test_gateway.py::test_a_reply_nested_deeper_than_json_reads_is_scanned_once_not_once_per_brace`, `::test_a_reply_json_cannot_read_for_any_reason_is_not_json_to_every_parser` (both failed before the change) |
 
 Gate after the second check's fixes: `bash scripts/check.sh` gave 753 passed, exit 0, with no skip or xfail.
-Gate after the third check's fixes: 759 passed, exit 0, with no skip or xfail. After the fourth: 767 passed, exit 0. After the fifth: 776 passed, exit 0, with no skip or xfail.
+Gate after the third check's fixes: 759 passed, exit 0, with no skip or xfail. After the fourth: 767 passed, exit 0. After the fifth: 776 passed. After the final check's fixes: 778 passed, exit 0, with no skip or xfail.
 `bash scripts/smoke_cli.sh` on an empty folder: every step exited as expected.
+
+Open after the final check (older than this work; found by the last reviewers, not fixed, by the stopping rule I set):
+- **P1, `--local` privacy (should fix; owner decision).** The scrub replaces fingerprints longest first, and a long
+  piece is replaced by the bare mark. A persona string that matches the text around another answer's quote (the
+  judge's answer lines, or report.md's objection layout) takes that quote's opening mark with it, and short answers
+  to the same question then reach the judges in the clear. One persona's reply can expose others'. It needs a
+  persona to write the layout on purpose or by echo. Recommended: build the judges' and the writer's inputs with
+  persona values replaced at the source under `--local`, and keep the scrub as a backstop. That changes what the
+  judges read, so it goes with O7.
+- **P2, `--local` privacy (note).** An answer made only of whitespace (tabs, U+2002, U+3000 and the like) is never
+  fingerprinted, so a whitespace pattern can carry information to the cloud judge. P1's fix covers it.
+- **Code, small.** `MemoryStore.read_event` raises `RecursionError` on a hand-edited line nested deeper than json
+  reads, so `evidence_ok` raises where the dream pass now reads the line as damaged. Return None for such a line.
+- **Code, recommended.** With `ulimit -s unlimited`, glibc gives threads 2 MB stacks, and `str()` of a kept answer
+  nested about 8,500 deep ends the process (no Python error). Capping reply nesting (say 100 levels: no real reply
+  needs more) in `gateway.reply_json` and `_json_objects` would remove this whole class of deep-reply cases.
 
 Left as limits (recorded, not changed):
 - A probe reply with an invalid `knows` or `outcome` loses its problems, because it parses to `None`, as an
@@ -186,7 +203,7 @@ None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test
 
 ## Gate
 
-The latest gate is in "Closed in the problem-channel round" above (776 passed). This section records the
+The latest gate is in "Closed in the problem-channel round" above (778 passed). This section records the
 integration unit's own gate.
 
 `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,
