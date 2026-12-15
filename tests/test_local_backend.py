@@ -978,3 +978,44 @@ def test_a_local_run_refuses_a_memory_store_through_the_library_too(server, tmp_
     with pytest.raises(g.GatewayError, match="memory"):
         run_mod.run(cfg, _routed(server, cloud))
     assert cloud.requests == [] and server.chats() == [] and not (tmp_path / "memory").exists()
+
+
+def test_a_persona_reply_with_a_raw_lone_surrogate_is_withheld_from_a_cloud_prompt_in_either_form(tmp_path):
+    # Not JSON, and the lone surrogate travels as the server's own JSON escape, so the reply text holds it raw. The
+    # run keeps it as U+FFFD; a cloud prompt holding either form is scrubbed.
+    reply = "Honestly " + chr(0xD83D) + " no way, not for a team like ours"
+    srv = FakeOpenAI(brain=lambda req: g.Reply(reply, 5, 5))
+    try:
+        cloud = Cloud()
+        gw = _routed(srv, cloud, tmp_path)
+        kept = gw.call("worker", "q", system='PROFILE_JSON: {"id": "p1"}')
+        assert kept == "Honestly � no way, not for a team like ours"
+        for form in (reply, kept):
+            gw.call("judge", "quote: " + form)
+    finally:
+        srv.stop()
+    assert [r.prompt for r in cloud.requests] == ["quote: " + g.PersonaTaint.MARK] * 2
+
+
+FENCED = {"q_intent": "Fine by me Zqx1 persona words", "q_objection": "Too dear for us Zqx2 really",
+          "q_current": "Paper Zqx3 and pen"}
+
+
+def _fenced_brain(req):
+    # A fence inside a JSON string: plan.extract_json keeps the fenced object; decoding from the first "{" reads an
+    # object that ends inside it.
+    qids = [q for q in re.findall(r"^\d+\. \[(\w+)\]", req.prompt, re.M)]
+    text = '{"a": "```json {"}": 1, ' + ", ".join(f'"{q}": {json.dumps(FENCED[q])}' for q in qids) + "} ```"
+    return g.Reply(text, len(req.prompt + req.system) // 4 + 1, len(text) // 4 + 1)
+
+
+def test_answers_the_run_keeps_from_a_fence_inside_a_json_string_stay_on_this_machine(tmp_path):
+    srv = FakeOpenAI(brain=_fenced_brain)
+    try:
+        cloud = Cloud()
+        res = run_mod.run(_cfg(tmp_path), _routed(srv, cloud, tmp_path))
+    finally:
+        srv.stop()
+    assert sorted({r.role for r in cloud.requests}) == ["judge", "judge_b", "planner", "writer"]
+    assert res.report["objections"][0]["quotes"]  # the run kept the fenced answers
+    assert _leaks(cloud.requests, ["Zqx1", "Zqx2", "Zqx3"]) == []

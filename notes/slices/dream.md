@@ -1580,3 +1580,11 @@ it too):
 - **Correction to the third check.** The 600-character boundary was already right on 56a2be9; its test is a pin.
 - **Limit.** A quote that starts or ends inside a key is not found in the redacted event, and the first part is
   shown. Only a quote that checks against the raw event can do this.
+
+### Fifth check (2026-12-15)
+
+- Transcript lines are read through `gateway.no_lone_surrogates` (the pass's `_load`, `MemoryStore.read_event` and
+  `events`), so a store written before replies were decoded that way, or edited by hand, cannot stop a pass. Test:
+  `test_a_stored_line_with_a_lone_surrogate_cannot_stop_the_pass`.
+- `mine_patterns`' docstring now says a line holding a key is passed over like a redacted one. When every line that
+  could be quoted holds a key, the pattern is not mined, as with redacted lines.

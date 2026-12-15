@@ -382,6 +382,9 @@ Done by the integration unit. The open list is `notes/open-items.md` (O7-O10, C8
 
 A worker can write a lone surrogate as a JSON escape. `plan.extract_json` (what `run.py` keeps) and the taint's
 `_json_objects` (what `add_answer` fingerprints) both decode through `gateway.no_lone_surrogates`, so both hold the
-same U+FFFD text, and the scrub still matches. The gateway replaces lone surrogates in a cloud prompt only after the
-scrub. Tests: `tests/test_local_backend.py::test_answers_with_a_lone_surrogate_stay_on_this_machine_and_do_not_stop_the_run`
+same U+FFFD text, and the scrub still matches. (Corrected in the fifth round: the gateway replaces lone surrogates in a
+prompt before it routes and scrubs, since no fingerprint holds one; after the scrub, raw persona text was missed. The
+taint also fingerprints the exact object `gateway.reply_json` gives, which `plan.extract_json` keeps: a fence inside a
+JSON string had hidden it from the taint's scan, and the kept answers reached both judges. Test:
+`test_answers_the_run_keeps_from_a_fence_inside_a_json_string_stay_on_this_machine`.) Tests: `tests/test_local_backend.py::test_answers_with_a_lone_surrogate_stay_on_this_machine_and_do_not_stop_the_run`
 (a mutant that decodes the taint raw leaks) and its positive control.

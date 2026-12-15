@@ -180,20 +180,50 @@ def _visible(t: str) -> bool:
 
 
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+_FENCED_JSON = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
+
+
+def _whole(s: str) -> str:
+    """s with a surrogate pair held as two code points joined into its character, and each lone surrogate shown as
+    U+FFFD."""
+    return s.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace") if _LONE_SURROGATE.search(s) else s
 
 
 def no_lone_surrogates(x):
-    """x with each lone surrogate in its strings (dict keys too) shown as U+FFFD. A model can write one as a JSON
-    escape ("\\ud83d" with no pair), and Python decodes it into a string that no UTF-8 file, hash, pipe, database or
-    tokenizer takes. A valid pair decodes to one character and is kept. Every model reply's JSON is decoded through
-    this (plan.extract_json, and the --local taint's _json_objects, so both keep the same text)."""
+    """x with no lone surrogate in its strings (dict keys too): each is shown as U+FFFD. A model can write one as a
+    JSON escape ("\\ud83d" with no pair), and Python decodes it into a string that no UTF-8 file, hash, pipe, database
+    or tokenizer takes. A valid pair is kept as its one character, whether json joined it or a decoder handed it back
+    as two code points. Lists and dicts (fresh from json) are changed in place, with an explicit stack, so any depth
+    json decodes is fine."""
     if isinstance(x, str):
-        return _LONE_SURROGATE.sub("\ufffd", x)
-    if isinstance(x, list):
-        return [no_lone_surrogates(v) for v in x]
-    if isinstance(x, dict):
-        return {no_lone_surrogates(k): no_lone_surrogates(v) for k, v in x.items()}
+        return _whole(x)
+    stack = [x] if isinstance(x, (list, dict)) else []
+    while stack:
+        c = stack.pop()
+        if isinstance(c, dict):
+            if any(isinstance(k, str) and _LONE_SURROGATE.search(k) for k in c):
+                items = list(c.items())
+                c.clear()
+                c.update((_whole(k) if isinstance(k, str) else k, v) for k, v in items)
+            pairs = c.items()
+        else:
+            pairs = enumerate(c)
+        for k, v in list(pairs):
+            if isinstance(v, str):
+                c[k] = _whole(v)
+            elif isinstance(v, (list, dict)):
+                stack.append(v)
     return x
+
+
+def reply_json(text: str):
+    """The JSON object a reply parser keeps (plan.extract_json): the fenced block if the text has one, else the text
+    from its first "{" to its last "}", with no lone surrogate (no_lone_surrogates). Raises json's ValueError when that
+    is not JSON, and RecursionError when it nests deeper than json reads. The --local taint fingerprints this object
+    too, so what a run keeps of a persona's reply is what the scrub knows."""
+    m = _FENCED_JSON.search(text)
+    s = m.group(1) if m else text[text.find("{"): text.rfind("}") + 1]
+    return no_lone_surrogates(json.loads(s))
 
 
 def one_line_items(value, n: int, k: int, prefix: str = "") -> list[str]:
@@ -809,7 +839,7 @@ def _json_objects(text: str) -> list[dict]:
     while i != -1:
         try:
             obj, end = dec.raw_decode(text, i)
-        except ValueError:
+        except (ValueError, RecursionError):
             end = i + 1
         else:
             out.append(no_lone_surrogates(obj))  # as plan.extract_json keeps it
@@ -892,7 +922,12 @@ class PersonaTaint:
         """A persona's reply: the reply and every JSON value in it as whole quoted values of any length, and the
         reply, its strings, and their lines and sentences as pieces."""
         strings, values = [text], []  # every string is a value too; the reply itself is what run.py keeps if not JSON
-        for obj in _json_objects(text):
+        objs = _json_objects(text)
+        try:
+            objs.append(reply_json(text))  # what run.py keeps: a fence inside a string can hide it from the scan
+        except (ValueError, RecursionError):
+            pass
+        for obj in objs:
             values += [v if isinstance(v, str) else str(v) for v in obj.values()]  # run.py keeps str(value)
             stack = [obj]
             while stack:
@@ -1000,6 +1035,8 @@ class RoutedGateway(Gateway):
         return Fraction(0) if model in self._local_models else price(model, usage)
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
+        # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
+        prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
         model = route.model if route else self.model_for(role)
         backend = route.backend if route else self.backend
@@ -1011,8 +1048,6 @@ class RoutedGateway(Gateway):
             prompt, a = self._taint.scrub(prompt)
             system, b = self._taint.scrub(system)
             withheld = a + b
-        # After the scrub, which matches raw text.
-        prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
         key = f"{role}@{model}"

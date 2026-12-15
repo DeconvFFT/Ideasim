@@ -71,3 +71,10 @@
     `--local` taint included, and the gateway replaces them in prompts (after the scrub) and replies.
   - Mining no longer quotes a line that holds a key.
   - 12 of 12 mutants of the round's code caught.
+- Fifth check (one round past the four I had set, to remove a regression I had added):
+  - The fourth round's surrogate walk recursed, so a reply nested past about 1,000 levels stopped the run; it now
+    uses a stack, and a reply deeper than json reads counts as not JSON.
+  - `--local`: the taint fingerprints the exact object the run keeps (`gateway.reply_json`), closing an older leak
+    through a fence inside a JSON string, and the gateway normalises before it routes and scrubs.
+  - Split surrogate pairs are joined; stored transcript lines are normalised on read.
+  - 12 of 12 mutants of the round's code caught.

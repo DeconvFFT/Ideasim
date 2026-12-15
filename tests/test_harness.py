@@ -893,3 +893,28 @@ def test_the_report_s_cost_table_shows_the_cache_classes(tmp_path):
     assert "| Tokens in | of which cache read | of which cache write | Tokens out | USD |" in md
     row = next(line for line in md.splitlines() if line.startswith("| planner |"))
     assert row.split(" | ")[4:6] == ["2000", "1000"], row
+
+
+@pytest.mark.parametrize("where", ["planner_question", "writer_text", "deep_worker_json"])
+def test_model_text_that_once_stopped_a_default_run_does_not(tmp_path, where):
+    # A planner question or a writer reply with a lone surrogate; a worker reply nested 1,500 deep, which json reads.
+    spy = Spy()
+
+    def backend(req):
+        r = spy(req)
+        if where == "planner_question" and req.role == "planner":
+            d = json.loads(r.text[r.text.find("{"): r.text.rfind("}") + 1])
+            d["questions"][0]["text"] += " " + chr(0xD83D)
+            return g.Reply(json.dumps(d), r.input_tokens, r.output_tokens, r.stop)
+        if where == "writer_text" and req.role == "writer":
+            return g.Reply(r.text + " " + chr(0xD83D), r.input_tokens, r.output_tokens, r.stop)
+        if where == "deep_worker_json" and req.role == "worker":
+            d = json.loads(r.text)
+            d["extra"] = json.loads("[" * 1500 + "]" * 1500)
+            return g.Reply(json.dumps(d), r.input_tokens, r.output_tokens, r.stop)
+        return r
+
+    res, _ = _full_run(tmp_path, backend, controls=True, log_path=tmp_path / "cost.jsonl")
+    assert (res.out_dir / "report.md").exists()
+    roles = {json.loads(line)["role"] for line in (tmp_path / "cost.jsonl").read_text().splitlines()}
+    assert {"judge", "judge_b", "writer"} <= roles

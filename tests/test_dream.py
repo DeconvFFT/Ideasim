@@ -1894,3 +1894,17 @@ def test_property_a_redaction_changes_which_lines_a_pattern_quotes_never_what_it
         for e in m["evidence"]:
             assert (e["run_id"], e["offset"]) not in gone and "[redacted]" not in e["quote"], (m["key"], e)
             assert s.evidence_ok(Evidence(e["run_id"], e["offset"], e["quote"])), (m["key"], e)
+
+
+def test_a_stored_line_with_a_lone_surrogate_cannot_stop_the_pass(tmp_path):
+    # An older store, or a hand edit, can hold a line with a lone surrogate (written as its JSON escape).
+    s = MemoryStore(tmp_path / "memory")
+    for r in ("r1", "r2"):
+        answer(s, r, "p0", "Students", f"Students said no {chr(0xD83D)} in {r}", 1.0)
+        answer(s, r, "p1", "Students", f"Students said maybe in {r}", 2.0)
+        answer(s, r, "p2", "Leads", f"Leads said yes in {r}", 4.0)
+    assert s.read_event("r1", 0)["text"] == s.events("r1")[0]["text"] == "Students said no � in r1"
+    dream.dream(s, None, now=NOW)
+    pat = one(dream.proposals(s, "waiting"), kind="pattern")
+    assert [e["quote"] for e in pat["evidence"]] == ["Students said no � in r1", "Students said no � in r2"]
+    assert all(s.evidence_ok(Evidence(e["run_id"], e["offset"], e["quote"])) for e in pat["evidence"])

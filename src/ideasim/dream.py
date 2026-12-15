@@ -53,7 +53,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .gateway import MAX_TOKENS, BudgetExceeded, Gateway, GatewayError, one_line, one_line_items, redact
+from .gateway import (MAX_TOKENS, BudgetExceeded, Gateway, GatewayError, no_lone_surrogates, one_line, one_line_items,
+                      redact)
 from .memory import (MEMORY_MAX_BYTES, MEMORY_MAX_LINES, PROMOTABLE, Evidence, MemoryStore, NoEvidence,
                      NotPromotable, _event_text, _slug)
 from .plan import PlanError, extract_json
@@ -300,8 +301,8 @@ def _load(store: MemoryStore, run_id) -> list[dict | None] | None:
     out: list[dict | None] = []
     for line in lines:
         try:
-            e = json.loads(line)
-        except ValueError:
+            e = no_lone_surrogates(json.loads(line))  # an older store or a hand edit can hold one
+        except (ValueError, RecursionError):
             e = None
         out.append(e if isinstance(e, dict) else None)
     return out
@@ -985,9 +986,9 @@ def mine_patterns(store: MemoryStore) -> list[dict]:
     never absolute levels): segments whose mean intent score on the base variant sits below the run's mean, offers
     that rank first on the base variant, framings (neutral = base, own, competitor) that score highest. A pattern
     holds in 2+ runs and in 2/3 of the runs where it could show; each carries one quote per supporting run, from the
-    line that shows it best among those the owner has not redacted. A redacted line still counts by its score, so a
-    redaction changes which line a pattern quotes, never what it says; a run with no line left to quote supports it
-    unquoted, and a pattern with no quote at all is not mined."""
+    line that shows it best among those not redacted (by the owner, or holding a key the gateway would redact). A
+    redacted line still counts by its score, so a redaction changes which line a pattern quotes, never what it says; a
+    run with no line left to quote supports it unquoted, and a pattern with no quote at all is not mined."""
     tables: dict[str, dict[str, dict]] = {"objecting": {}, "offer": {}, "framing": {}}
 
     def tally(kind: str, label: str, hit: bool, ev: dict | None) -> None:

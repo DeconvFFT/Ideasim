@@ -298,3 +298,43 @@ def test_a_reply_is_priced_by_its_own_billing_classes():
     assert g.Gateway.reply_cost("claude-opus-5-5", r) == pytest.approx(
         (120 * 4 + 30_000 * 0.20 + 4_000 * 5 + 1_000 * 8 + 800 * 20) / 1e6)
     assert g.Gateway.reply_cost("claude-opus-5-5", g.Reply("ok", 1000, 100)) == g.Gateway.cost("claude-opus-5-5", 1000, 100)
+
+
+def test_lone_surrogates_are_replaced_at_any_depth_json_can_decode_and_a_deeper_reply_is_not_json():
+    # json decodes about 9,998 levels, in a worker thread too; a walk that recursed stopped near 1,000.
+    from ideasim import plan as plan_mod
+
+    x = g.no_lone_surrogates(json.loads("[" * 5000 + '"\\ud83d"' + "]" * 5000))
+    for _ in range(5000):
+        x = x[0]
+    assert x == "�"
+    reply = '{"q_intent": 4, "extra": ' + "[" * 3000 + '"\\udc00"' + "]" * 3000 + "}"
+    assert plan_mod.extract_json(reply)["q_intent"] == 4 and g._json_objects(reply)[0]["q_intent"] == 4
+    too_deep = '{"q_intent": 4, "extra": ' + "[" * 100000 + "]" * 100000 + "}"
+    with pytest.raises(plan_mod.PlanError):
+        plan_mod.extract_json(too_deep)
+    assert g._json_objects(too_deep) == []
+
+
+def test_a_surrogate_pair_held_as_two_code_points_is_joined_and_only_a_lone_one_becomes_u_fffd():
+    pair = chr(0xD83D) + chr(0xDE00)  # how a decoder that passes surrogates through gives an emoji sent as CESU-8
+    assert g.no_lone_surrogates("a" + pair + "b") == "a\U0001F600b"
+    assert g.no_lone_surrogates(chr(0xDE00) + chr(0xD83D)) == "��"  # the wrong order is no pair
+    assert g.no_lone_surrogates(chr(0xD83D) + pair) == "�\U0001F600"
+    assert g.no_lone_surrogates({"k" + pair: [pair]}) == {"k\U0001F600": ["\U0001F600"]}
+    plain = "plain \U0001F600 text"
+    assert g.no_lone_surrogates(plain) is plain
+
+
+def test_a_lone_surrogate_in_a_system_prompt_cannot_stop_a_call_with_several_routes():
+    sent = []
+
+    def backend(req):
+        sent.append(req)
+        return g.Reply("ok", 1, 1)
+
+    routes = {"judge": [g.Route(backend, "claude-haiku-5-5"), g.Route(backend, "claude-sonnet-5-5")]}
+    gw = g.RoutedGateway(backend=backend, budget=g.Budget(usd=1), routes=routes)
+    assert gw.call("judge", "p", system="judge rules " + chr(0xD800)) == "ok"
+    assert sent[-1].system == "judge rules �"
+    assert sent[-1].model == gw.route_for("judge", "judge rules �").model  # routed by the text it sent

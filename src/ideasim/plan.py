@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .gateway import no_lone_surrogates, one_line_items
+from .gateway import one_line_items, reply_json
 from .idea import Idea
 
 REQUIRED_KINDS = {"intent", "objection"}
@@ -110,12 +110,14 @@ def planner_prompt(idea: Idea, grounding: Grounding, memory_text: str) -> str:
 
 
 def extract_json(text: str):
-    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
-    s = m.group(1) if m else text[text.find("{"): text.rfind("}") + 1]
+    """A model reply's JSON object (gateway.reply_json). PlanError if there is none, or if it nests deeper than json
+    reads."""
     try:
-        return no_lone_surrogates(json.loads(s))
+        return reply_json(text)
     except json.JSONDecodeError as e:
         raise PlanError(f"reply is not JSON: {e}") from e
+    except RecursionError as e:
+        raise PlanError("reply is not JSON: it nests deeper than json reads") from e
 
 
 def validate(plan: dict, idea: Idea, grounding: Grounding) -> dict:

@@ -26,6 +26,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
+from .gateway import no_lone_surrogates
+
 SOURCE_TYPES = ("owner", "run", "seed", "tool", "web")
 PROMOTABLE = ("owner", "run")
 MEMORY_MAX_LINES = 200
@@ -150,12 +152,12 @@ class MemoryStore:
         with p.open() as f:
             for i, line in enumerate(f):
                 if i == offset:
-                    return json.loads(line)
+                    return no_lone_surrogates(json.loads(line))
         return None
 
     def events(self, run_id: str) -> list[dict]:
         p = self._tpath(run_id)
-        return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+        return [no_lone_surrogates(json.loads(l)) for l in p.read_text().splitlines()] if p.exists() else []
 
     def check_evidence(self, ev: Evidence) -> bool:
         if not isinstance(ev.quote, str) or not ev.quote.strip():
