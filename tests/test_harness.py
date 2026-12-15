@@ -96,8 +96,9 @@ def test_a_claude_cli_timeout_is_a_gateway_error_and_the_system_file_is_still_re
         raise subprocess.TimeoutExpired(argv, timeout)
 
     monkeypatch.setattr(g.subprocess, "run", fake_run)
+    # Round 4: an empty system prompt is refused before the CLI starts (L5), so both calls carry one.
     with pytest.raises(g.GatewayError, match="timed out after 7s"):
-        g.ClaudeCLIBackend(timeout=7)(g.Request("judge", "claude-opus-5-5", "p", "", 10))
+        g.ClaudeCLIBackend(timeout=7)(g.Request("judge", "claude-opus-5-5", "p", "judge", 10))
     with pytest.raises(g.GatewayError, match="timed out"):
         g.ClaudeCLIBackend(timeout=7)(g.Request("judge", "claude-opus-5-5", "p", "judge system", 10))
     assert not seen["path"].exists()
@@ -137,6 +138,60 @@ def test_the_claude_cli_backend_refuses_an_unknown_effort_before_the_cli_starts(
     with pytest.raises(g.GatewayError, match="unknown effort"):
         g.ClaudeCLIBackend()(req)
     assert started == []
+
+
+def test_the_claude_cli_backend_refuses_an_empty_system_prompt_before_the_cli_starts(monkeypatch):
+    # With no --system-prompt-file the CLI would run the role on Claude Code's own default system prompt (L5).
+    started = []
+    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: started.append(argv)
+                        or subprocess.CompletedProcess(argv, 0, stdout=_ok(), stderr=""))
+    for system in ("", " \n\t"):
+        with pytest.raises(g.GatewayError, match="no system prompt"):
+            g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", system, 10))
+    gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1))
+    with pytest.raises(g.GatewayError, match="no system prompt"):
+        gw.call("writer", "p")  # a role call that left its system prompt out
+    assert started == [] and gw.spent_usd == 0 and gw.by_role() == {}
+    g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "s", 10))
+    assert len(started) == 1
+
+
+def test_the_claude_cli_s_error_messages_are_redacted_on_calls_that_reach_the_cli(monkeypatch):
+    # tests/test_security.py checks the same two paths for leaked secrets. Here each error message is pinned exactly,
+    # and the CLI must start each time, so a refusal before the CLI cannot satisfy the raises().
+    key, gh = "sk-ant-api03-" + "Vb6Np3Hs8Kd1" * 3, "ghp_" + "Zx5Cv8Bn2Mq4Wr7Ty1Ui" * 2
+    started = []
+
+    def answering(code, stdout, stderr):
+        return lambda argv, **kw: started.append(argv) or subprocess.CompletedProcess(argv, code, stdout, stderr)
+
+    req = g.Request("worker", "claude-haiku-5-5", "p", "sys", 10)
+    monkeypatch.setattr(g.subprocess, "run", answering(1, json.dumps({"is_error": True, "result": f"bad {key}"}),
+                                                       f"auth failed for {gh}"))
+    with pytest.raises(g.GatewayError, match=r"^claude CLI error: bad \[REDACTED\]$"):
+        g.ClaudeCLIBackend()(req)
+    monkeypatch.setattr(g.subprocess, "run", answering(2, "not json", f"token {gh} rejected"))
+    with pytest.raises(g.GatewayError, match=r"^claude CLI returned non-JSON \(exit 2\): token \[REDACTED\] rejected$"):
+        g.ClaudeCLIBackend()(req)
+    assert len(started) == 2
+
+
+def test_every_model_call_site_passes_a_system_prompt_so_the_cli_route_does_not_refuse_it(tmp_path):
+    # L5 refuses an empty system prompt on the CLI route only, and the backtest's baseline and the dream pass turn a
+    # GatewayError into a row or pass error, so a call site that left its system prompt out would pass every mock
+    # test and fail only in a real run. Each site names one; a full mock run's requests all carry a non-empty one.
+    sites = []
+    for path in sorted(SRC.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "call":
+                sites.append((path.name, node.lineno, "system" in {k.arg for k in node.keywords}))
+    assert {n for n, _, _ in sites} >= {"run.py", "judge.py", "backtest.py", "dream.py"}
+    assert [s for s in sites if not s[2]] == []
+    spy = Spy()
+    _full_run(tmp_path, spy)
+    assert spy.requests and all(r.system.strip() for r in spy.requests)
+    for const in (bt.PROBE_SYSTEM, bt.BASELINE_SYSTEM, dream.DRAFTER_SYSTEM, dream.JUDGE_SYSTEM):
+        assert const.strip()
 
 
 def test_a_replayed_reply_keeps_its_stop_reason_so_a_cut_off_is_still_counted(tmp_path):
@@ -206,7 +261,9 @@ def test_budget_and_cost_accounting_hold_with_role_settings(tmp_path):
     assert len(seen) == 2 and gw.spent_usd == pytest.approx(0.8) and gw.spent_tokens == 200_000
     rows = [json.loads(line) for line in (tmp_path / "c.jsonl").read_text().splitlines()]
     assert [(r["effort"], r["max_tokens"]) for r in rows] == [("medium", g.MAX_TOKENS["planner"])] * 2
-    assert gw.by_role()["planner"] == {"calls": 2, "input_tokens": 200_000, "output_tokens": 0, "usd": 0.8}
+    assert gw.by_role()["planner"] == {"calls": 2, "input_tokens": 200_000, "output_tokens": 0, "usd": 0.8,
+                                       "uncached_input_tokens": 200_000, "cache_read_tokens": 0,
+                                       "cache_write_tokens": 0, "cache_write_1h_tokens": 0}
     tok = g.Gateway(backend=g.ScriptedBackend(lambda r: g.Reply("x", 60, 0)), budget=g.Budget(usd=100, tokens=100))
     tok.call("judge", "a")  # a 16k backstop does not count against a 100-token budget; tokens used do
     with pytest.raises(g.BudgetExceeded):
@@ -305,6 +362,162 @@ def test_the_cost_log_records_each_call_s_effort_backstop_and_any_unusable_reply
     assert [(r["role"], r["local"], r["effort"], r["max_tokens"], r.get("incident")) for r in rows] == [
         ("planner", False, "medium", M["planner"], "cut_off"), ("worker", True, None, M["worker"], None),
         ("worker", True, None, M["worker"], "empty")]
+
+
+# --- usage by billing class: uncached input, cache reads, cache writes, output (harness-audit Step 1, F12) -----------
+
+CLASSES = ("uncached_input_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens", "output_tokens")
+
+
+def _classes(d: dict) -> dict:
+    return {k: d[k] for k in CLASSES}
+
+
+def test_the_claude_cli_s_cache_reads_and_writes_are_kept_apart_and_priced_at_their_own_rates(tmp_path, monkeypatch):
+    # The CLI reports the API's usage fields: input_tokens is the uncached part only. This call read 30k tokens from
+    # the prompt cache and wrote 5k to it, 1k of them with the 1-hour TTL.
+    usage = {"input_tokens": 120, "cache_read_input_tokens": 30_000, "cache_creation_input_tokens": 5_000,
+             "cache_creation": {"ephemeral_5m_input_tokens": 4_000, "ephemeral_1h_input_tokens": 1_000},
+             "output_tokens": 800}
+    monkeypatch.setattr(g.subprocess, "run", lambda argv, input, capture_output, text, timeout, env:
+                        subprocess.CompletedProcess(argv, 0, stdout=_ok(usage=usage), stderr=""))
+    gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1), log_path=tmp_path / "cost.jsonl")
+    gw.call("judge", "p", system="s", run_id="r1")
+    row = json.loads((tmp_path / "cost.jsonl").read_text())
+    want = {"uncached_input_tokens": 120, "cache_read_tokens": 30_000, "cache_write_tokens": 5_000,
+            "cache_write_1h_tokens": 1_000, "output_tokens": 800}
+    assert _classes(row) == want and row["input_tokens"] == 35_120  # input_tokens: every input class together
+    # Opus 5.5 per million: uncached input $4, cache read $0.20, cache write $5 (5 min) or $8 (1 h), output $20.
+    # Every input token at $4, as before this change, would be $0.15648.
+    usd = (120 * 4 + 30_000 * 0.20 + 4_000 * 5 + 1_000 * 8 + 800 * 20) / 1e6
+    assert row["usd"] == pytest.approx(usd) and gw.spent_usd == pytest.approx(usd)
+    assert gw.spent_tokens == 35_920  # the token budget still counts every token
+    assert gw.by_role()["judge"] == {"calls": 1, "input_tokens": 35_120, **want, "usd": round(usd, 8)}
+
+    # Without the TTL split, writes are priced at the 5-minute rate (the API's default TTL).
+    del usage["cache_creation"]
+    gw.call("judge", "p", system="s", run_id="r1")
+    row = json.loads((tmp_path / "cost.jsonl").read_text().splitlines()[1])
+    assert row["cache_write_1h_tokens"] == 0
+    assert row["usd"] == pytest.approx((120 * 4 + 30_000 * 0.20 + 5_000 * 5 + 800 * 20) / 1e6)
+
+
+def test_a_run_s_report_shows_each_role_s_tokens_by_billing_class_at_their_prices(tmp_path):
+    inner = sim.MockSim()
+
+    def backend(req):  # as if the planner's and the full judge's prefixes were cached: 2k read, 1k written
+        r = inner(req)
+        if req.role in ("planner", "judge"):
+            return g.Reply(r.text, r.input_tokens + 3_000, r.output_tokens, r.stop, cache_read_tokens=2_000,
+                           cache_write_tokens=1_000)
+        return r
+
+    res, _ = _full_run(tmp_path, backend, log_path=tmp_path / "cost.jsonl")
+    rep = json.loads((res.out_dir / "report.json").read_text())
+    by = rep["cost"]["by_role"]
+    for role in ("planner", "judge"):
+        b = by[role]
+        assert (b["cache_read_tokens"], b["cache_write_tokens"]) == (2_000, 1_000), role
+        assert b["uncached_input_tokens"] == b["input_tokens"] - 3_000 > 0, role
+        opus = (b["uncached_input_tokens"] * 4 + 2_000 * 0.20 + 1_000 * 5 + b["output_tokens"] * 20) / 1e6
+        assert b["usd"] == pytest.approx(opus, abs=1e-8), role
+    for role in ("worker", "writer", "judge_b"):  # no cache activity: every input token is uncached
+        b = by[role]
+        assert b["uncached_input_tokens"] == b["input_tokens"] and b["cache_read_tokens"] == b["cache_write_tokens"] == 0
+    w = by["worker"]  # Haiku 5.5: $0.10 in, $0.50 out
+    assert w["usd"] == pytest.approx((w["input_tokens"] * 0.10 + w["output_tokens"] * 0.50) / 1e6, abs=1e-8)
+    assert rep["cost"]["usd"] == pytest.approx(sum(b["usd"] for b in by.values()), abs=1e-8)
+    rows = [json.loads(x) for x in (tmp_path / "cost.jsonl").read_text().splitlines()]
+    assert sum(r["usd"] for r in rows) == pytest.approx(rep["cost"]["usd"], abs=1e-7)
+    assert [_classes(r) for r in rows if r["role"] == "planner"] == [
+        {"uncached_input_tokens": by["planner"]["uncached_input_tokens"], "cache_read_tokens": 2_000,
+         "cache_write_tokens": 1_000, "cache_write_1h_tokens": 0, "output_tokens": by["planner"]["output_tokens"]}]
+
+
+def test_the_usd_cap_counts_cache_reads_and_writes_at_their_own_rates(tmp_path):
+    calls = []
+
+    def reads(req):  # each call reads 1M tokens from the cache: $0.20 on Opus 5.5, not the $4.00 of plain input
+        calls.append(req.role)
+        return g.Reply("x", 1_000_000, 0, cache_read_tokens=1_000_000)
+
+    gw = g.Gateway(backend=g.ScriptedBackend(reads), budget=g.Budget(usd=1.0))
+    for _ in range(5):
+        gw.call("planner", "p", system="s")
+    with pytest.raises(g.BudgetExceeded):
+        gw.call("planner", "p", system="s")
+    assert len(calls) == 5 and gw.spent_usd == pytest.approx(1.0)
+
+    def writes(req):  # each call writes 100k tokens to the cache: $0.50 at 1.25x input, not $0.40
+        calls.append(req.role)
+        return g.Reply("x", 100_000, 0, cache_write_tokens=100_000)
+
+    calls.clear()
+    gw = g.Gateway(backend=g.ScriptedBackend(writes), budget=g.Budget(usd=0.9))
+    gw.call("planner", "p", system="s")
+    with pytest.raises(g.BudgetExceeded):
+        gw.call("planner", "p", system="s")  # 0.50 + 0.50 > 0.90; priced as plain input (0.80) it would run
+    assert len(calls) == 1 and gw.spent_usd == pytest.approx(0.5)
+
+
+def test_the_usd_cap_still_stops_a_run_whose_workers_write_to_the_cache(tmp_path):
+    inner = sim.MockSim()
+
+    def backend(req):  # every worker call writes 50k tokens to the cache: over $0.00625 a call on Haiku 5.5
+        r = inner(req)
+        if req.role != "worker":
+            return r
+        return g.Reply(r.text, r.input_tokens + 50_000, r.output_tokens, r.stop, cache_write_tokens=50_000)
+
+    full, _ = _full_run(tmp_path / "unbudgeted", sim.MockSim())  # how many worker calls the whole run makes
+    needed = full.report["cost"]["by_role"]["worker"]["calls"]
+    gw = g.Gateway(backend=backend, budget=g.Budget(usd=0.25), log_path=tmp_path / "cost.jsonl")
+    with pytest.raises(g.BudgetExceeded):
+        run_mod.run(run_mod.RunConfig(idea_path=IDEA, grounding_path=POP, out_dir=tmp_path / "out", seed=5,
+                                      per_segment=2, controls=True), gw)
+    rows = [json.loads(x) for x in (tmp_path / "cost.jsonl").read_text().splitlines()]
+    workers = [r for r in rows if r["role"] == "worker"]
+    assert workers and all(r["cache_write_tokens"] == 50_000 and r["usd"] > 0.00625 for r in workers)
+    in_flight = run_mod.RunConfig.max_workers
+    assert len(workers) <= 0.25 / 0.00625 + in_flight < needed  # stopped well short of the whole run
+    assert gw.spent_usd == pytest.approx(sum(r["usd"] for r in rows))
+    assert gw.spent_usd <= 0.25 + in_flight * max(r["usd"] for r in rows)  # overshoot: at most the calls in flight
+
+
+def test_a_routed_gateway_keeps_billing_classes_per_model_and_in_its_cost_log(tmp_path, local):
+    cloud = g.ScriptedBackend(lambda r: g.Reply("ok", 10_500, 100, cache_read_tokens=10_000))
+    gw = g.RoutedGateway(backend=cloud, budget=g.Budget(usd=1), log_path=tmp_path / "routed.jsonl",
+                         routes={"worker": g.LocalBackend(local.url, "qwen3:8b")})
+    gw.call("planner", "p", system="s")
+    gw.call("worker", "p", system="PROFILE_JSON: {}")
+    rows = [json.loads(x) for x in (tmp_path / "routed.jsonl").read_text().splitlines()]
+    opus = (500 * 4 + 10_000 * 0.20 + 100 * 20) / 1e6  # $0.006; at the plain input rate it would be $0.044
+    assert [(r["role"], r["local"], _classes(r), r["usd"]) for r in rows] == [
+        ("planner", False, {"uncached_input_tokens": 500, "cache_read_tokens": 10_000, "cache_write_tokens": 0,
+                            "cache_write_1h_tokens": 0, "output_tokens": 100}, pytest.approx(opus)),
+        ("worker", True, {"uncached_input_tokens": 5, "cache_read_tokens": 0, "cache_write_tokens": 0,
+                          "cache_write_1h_tokens": 0, "output_tokens": 4}, 0.0)]
+    by = gw.by_role()
+    assert _classes(by["planner"]) == _classes(by["planner"]["models"]["claude-opus-5-5"]) == _classes(rows[0])
+    assert by["planner"]["usd"] == by["planner"]["models"]["claude-opus-5-5"]["usd"] == pytest.approx(opus)
+    assert by["worker"]["usd"] == 0.0 and _classes(by["worker"]["models"]["qwen3:8b"]) == _classes(rows[1])
+    assert gw.spent_usd == pytest.approx(opus) and gw.spent_tokens == 10_600 + 9
+
+
+def test_a_recorded_reply_keeps_its_billing_classes_so_a_replay_is_priced_the_same(tmp_path):
+    req = g.Request("judge", "claude-opus-5-5", "p", "s", 10, effort="medium")
+    reply = g.Reply("ok", 35_120, 800, cache_read_tokens=30_000, cache_write_tokens=5_000, cache_write_1h_tokens=1_000)
+    g.RecordedBackend(tmp_path / "r.jsonl").record(req, reply)
+    assert g.RecordedBackend(tmp_path / "r.jsonl")(req) == reply  # read back from the file
+
+
+def test_a_reply_whose_billing_classes_do_not_add_up_is_an_error_not_a_wrong_price():
+    for bad in (g.Reply("ok", 100, 1, cache_read_tokens=500), g.Reply("ok", 100, 1, cache_write_tokens=10,
+                                                                         cache_write_1h_tokens=20),
+                g.Reply("ok", -5, 1)):
+        gw = g.Gateway(backend=g.ScriptedBackend(lambda r, bad=bad: bad), budget=g.Budget(usd=1))
+        with pytest.raises(g.GatewayError, match="usage does not add up"):
+            gw.call("planner", "p", system="s")
 
 
 # --- replies that cannot be used flag the report --------------------------------------------------------------------
@@ -597,3 +810,20 @@ def test_dream_prompts_ask_for_a_one_sentence_reason_for_the_owner():
     assert '"why":"one sentence for the owner"' in dream.DRAFTER_SYSTEM
     assert '"reason":"one sentence for the owner"' in dream.JUDGE_SYSTEM
     assert '".."' not in dream.DRAFTER_SYSTEM.replace('"run_id":".."', "") and '".."' not in dream.JUDGE_SYSTEM
+
+
+def test_the_report_s_cost_table_shows_the_cache_classes(tmp_path):
+    inner = sim.MockSim()
+
+    def backend(req):
+        r = inner(req)
+        if req.role == "planner":
+            return g.Reply(r.text, r.input_tokens + 3_000, r.output_tokens, r.stop, cache_read_tokens=2_000,
+                           cache_write_tokens=1_000)
+        return r
+
+    res, _ = _full_run(tmp_path, backend, controls=False)
+    md = (res.out_dir / "report.md").read_text()
+    assert "| Tokens in | of which cache read | of which cache write | Tokens out | USD |" in md
+    row = next(line for line in md.splitlines() if line.startswith("| planner |"))
+    assert row.split(" | ")[4:6] == ["2000", "1000"], row

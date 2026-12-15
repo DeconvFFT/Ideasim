@@ -1,7 +1,9 @@
 """Model gateway: the one place every model call goes through.
 
 It pins a model id per role, records tokens and cost per call, enforces a per-run budget, and keeps prompts and
-secrets out of logs (only hashes and counts are logged). Backends:
+secrets out of logs (only hashes and counts are logged). Tokens are kept by billing class (uncached input, cache
+reads, cache writes, output), per call in the cost log and per role in by_role, and each class is priced at its own
+list rate (PRICES), so the notional USD and the USD budget cap tell a cache read from plain input. Backends:
 
 - ClaudeCLIBackend: `claude -p --model <pinned>` on the owner's machine, billed to their Claude subscription.
   The prompt goes on stdin and the system prompt in a private temp file, never argv. Dollar figures are notional
@@ -35,6 +37,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
@@ -79,13 +82,39 @@ MAX_TOKENS: dict[str, int] = {
 }
 DEFAULT_MAX_TOKENS = 16_000  # roles added through pins (the backtest's leak_probe)
 
-# USD per million tokens (input, output), Anthropic first-party rates cached 2026-11-03.
-PRICES: dict[str, tuple[float, float]] = {
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-haiku-5-5": (0.10, 0.50),
-    "claude-fable-5-2": (8.00, 40.00),
-    "local": (0.0, 0.0),  # --local workers on an OpenAI-compatible server on this machine
+@dataclass(frozen=True)
+class Rates:
+    """USD per million tokens for each billing class. Exact fractions, so per-role sums do not depend on call order."""
+    input: Fraction           # uncached input
+    output: Fraction
+    cache_read: Fraction
+    cache_write_5m: Fraction  # a cache write with the 5-minute TTL (the API's default TTL)
+    cache_write_1h: Fraction  # a cache write with the 1-hour TTL
+
+
+def _rates(inp: str, out: str, read: str, write_5m: str, write_1h: str) -> Rates:
+    return Rates(*(Fraction(x) for x in (inp, out, read, write_5m, write_1h)))
+
+
+# Anthropic first-party list rates, USD per million tokens, read 2026-12-15 from the claude-api skill bundled with
+# CLI 2.1.339 (shared/ under its directory):
+# - models.md gives each model's input and output rates, and its cache-read rate where it names one: Opus 5.5 $0.20,
+#   Sonnet 5.5 $0.10, Fable 5.2 $0.20 (its 5-minute and 1-hour cache writes too: $10 and $16). Haiku 5.5 is $0.10 /
+#   $0.50 when the prompt is 100K tokens or fewer and $0.50 / $2.50 above (LONG_PROMPT_PRICES).
+# - prompt-caching.md, "Economics": cache reads cost ~0.1x the base input rate where models.md names no other rate
+#   (Haiku 5.5), and cache writes 1.25x base input for the 5-minute TTL and 2x for the 1-hour TTL.
+# Runs on the owner's Claude subscription are billed by plan; these figures are notional API-rate accounting.
+PRICES: dict[str, Rates] = {
+    #                             input   output  cache read  write 5m  write 1h
+    "claude-opus-5-5": _rates("4", "20", "0.20", "5", "8"),
+    "claude-sonnet-5-5": _rates("2", "10", "0.10", "2.50", "4"),
+    "claude-haiku-5-5": _rates("0.10", "0.50", "0.01", "0.125", "0.20"),
+    "claude-fable-5-2": _rates("8", "40", "0.20", "10", "16"),
+    "local": _rates("0", "0", "0", "0", "0"),  # --local workers on an OpenAI-compatible server on this machine
+}
+# Above this many prompt tokens (every input class together), a model is priced at these rates instead (models.md).
+LONG_PROMPT_PRICES: dict[str, tuple[int, Rates]] = {
+    "claude-haiku-5-5": (100_000, _rates("0.50", "2.50", "0.05", "0.625", "1")),
 }
 
 SECRET_RE = re.compile(
@@ -148,9 +177,43 @@ class Request:
 @dataclass
 class Reply:
     text: str
-    input_tokens: int = 0
+    input_tokens: int = 0  # every input token: uncached, cache reads and cache writes together
     output_tokens: int = 0
     stop: str = ""  # "", "end_turn", "max_tokens" (cut off), "refusal", or another backend reason
+    cache_read_tokens: int = 0      # the part of input_tokens served from the prompt cache
+    cache_write_tokens: int = 0     # the part of input_tokens written to the prompt cache (any TTL)
+    cache_write_1h_tokens: int = 0  # the part of cache_write_tokens written with the 1-hour TTL
+
+
+# The billing classes the cost log and by_role carry, next to input_tokens (all input classes together).
+CLASS_FIELDS = ("uncached_input_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens",
+                "output_tokens")
+USAGE_FIELDS = ("input_tokens",) + CLASS_FIELDS
+
+
+def billing_classes(reply: Reply) -> dict[str, int]:
+    """The reply's tokens by billing class. Raises GatewayError when they do not add up: a negative count, cache
+    tokens beyond the input tokens, or 1-hour writes beyond all writes cannot be priced honestly."""
+    tin, read, write, w1h, tout = (reply.input_tokens, reply.cache_read_tokens, reply.cache_write_tokens,
+                                   reply.cache_write_1h_tokens, reply.output_tokens)
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (tin, read, write, w1h, tout)) \
+            or read + write > tin or w1h > write:
+        raise GatewayError(f"reply usage does not add up: input {tin!r}, cache read {read!r}, cache write {write!r} "
+                           f"(1-hour {w1h!r}), output {tout!r}")
+    return {"input_tokens": tin, "uncached_input_tokens": tin - read - write, "cache_read_tokens": read,
+            "cache_write_tokens": write, "cache_write_1h_tokens": w1h, "output_tokens": tout}
+
+
+def price(model: str, usage: dict[str, int]) -> Fraction:
+    """Exact USD for one call's usage (billing_classes) on a model: each class at its list rate (PRICES)."""
+    r = PRICES[model]
+    tier = LONG_PROMPT_PRICES.get(model)
+    if tier is not None and usage["input_tokens"] > tier[0]:
+        r = tier[1]
+    w1h = usage["cache_write_1h_tokens"]
+    return (usage["uncached_input_tokens"] * r.input + usage["cache_read_tokens"] * r.cache_read
+            + (usage["cache_write_tokens"] - w1h) * r.cache_write_5m + w1h * r.cache_write_1h
+            + usage["output_tokens"] * r.output) / 1_000_000
 
 
 def incident(reply: Reply) -> str | None:
@@ -211,7 +274,10 @@ class RecordedBackend:
             reply = self.fallback(req)
             self.record(req, reply)
             return reply
-        return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""))
+        # A row recorded before cache classes were kept has none: every input token replays as uncached input.
+        return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
+                     row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
+                     row.get("cache_write_1h_tokens", 0))
 
 
 class ClaudeCLIBackend:
@@ -220,8 +286,14 @@ class ClaudeCLIBackend:
     No tools, no MCP, no session persistence, no user settings: a persona or planner gets text in, text out.
     The prompt goes on stdin. The system prompt (a persona's profile, for workers) goes in a file readable by this
     user only (0600, in a fresh 0700 directory), passed as --system-prompt-file and removed when the call returns:
-    argv is in the process list, readable by every user on the machine. Effort goes as --effort. The CLI has no
-    per-request max_tokens flag, so req.max_tokens is not sent; the CLI's own output cap applies.
+    argv is in the process list, readable by every user on the machine. A request with no system prompt (empty or
+    whitespace) is refused before the CLI starts: without --system-prompt-file the CLI would answer with Claude Code's
+    own default system prompt, not the role's. Effort goes as --effort. The CLI has no per-request max_tokens flag,
+    so req.max_tokens is not sent; the CLI's own output cap applies.
+
+    Usage: the CLI reports the API's fields, whose input_tokens is the uncached part only. The Reply's input_tokens
+    is every input token, with the cache reads, cache writes and the writes' 1-hour part (cache_creation, when
+    reported; otherwise every write counts as the 5-minute TTL, the API's default) kept apart.
     """
 
     def __init__(self, binary: str = "claude", timeout: int = 600):
@@ -242,17 +314,18 @@ class ClaudeCLIBackend:
         return a
 
     def __call__(self, req: Request) -> Reply:
+        if not req.system.strip():
+            raise GatewayError(f"refusing to call the claude CLI for role {req.role!r} with no system prompt: it would "
+                               f"run on Claude Code's default system prompt instead of the role's")
         env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "LANG", "TERM", "TMPDIR")}
         env["DISABLE_TELEMETRY"] = "1"
         env["DISABLE_ERROR_REPORTING"] = "1"
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         with tempfile.TemporaryDirectory(prefix="ideasim-") as d:  # mkdtemp: mode 0700, removed on exit
-            path = None
-            if req.system:
-                path = Path(d) / "system.txt"
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(req.system)
+            path = Path(d) / "system.txt"
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(req.system)
             try:
                 p = subprocess.run(self.argv(req, path), input=req.prompt, capture_output=True, text=True,
                                    timeout=self.timeout, env=env)
@@ -266,12 +339,16 @@ class ClaudeCLIBackend:
         if p.returncode != 0 or out.get("is_error"):
             raise GatewayError(f"claude CLI error: {redact(str(out.get('result', '')))[:200]}")
         usage = out.get("usage") or {}
-        tin = int(usage.get("input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)) \
-            + int(usage.get("cache_creation_input_tokens", 0))
+        read = int(usage.get("cache_read_input_tokens") or 0)
+        write = int(usage.get("cache_creation_input_tokens") or 0)
+        ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+        write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
         # The result's stop reason, when the CLI reports one (the field name is the API's; not confirmed for
         # CLI 2.1.340 without a real call, so a result without it reads as a normal stop).
         stop = str(out.get("stop_reason") or "")
-        return Reply(str(out.get("result", "")), tin, int(usage.get("output_tokens", 0)), stop)
+        return Reply(str(out.get("result", "")), int(usage.get("input_tokens") or 0) + read + write,
+                     int(usage.get("output_tokens") or 0), stop, cache_read_tokens=read, cache_write_tokens=write,
+                     cache_write_1h_tokens=write_1h)
 
 
 @dataclass
@@ -294,8 +371,9 @@ class Gateway:
                 raise GatewayError(f"effort set for unknown role {role!r}")
             if level not in EFFORT_LEVELS:
                 raise GatewayError(f"effort for {role!r} must be one of {', '.join(EFFORT_LEVELS)} (got {level!r})")
-        self.spent_usd = 0.0
-        self.spent_tokens = 0
+        self.spent_usd = 0.0  # float(self._spent), for readers and the cap's comparisons
+        self.spent_tokens = 0  # every token of every class: the token cap bounds context, not price
+        self._spent = Fraction(0)
         self._last_cost: dict[str, tuple[float, int]] = {}
         self._roles: dict[str, dict] = {}
         self._incidents: dict[str, dict[str, int]] = {}
@@ -328,9 +406,37 @@ class Gateway:
             return {role: dict(sorted(v.items())) for role, v in sorted(self._incidents.items())}
 
     @staticmethod
-    def cost(model: str, tin: int, tout: int) -> float:
-        pin, pout = PRICES[model]
-        return tin * pin / 1e6 + tout * pout / 1e6
+    def cost(model: str, tin: int, tout: int, cache_read: int = 0, cache_write: int = 0,
+             cache_write_1h: int = 0) -> float:
+        """USD at list rates. tin is every input token; cache_read and cache_write are the parts of it read from and
+        written to the prompt cache, and cache_write_1h the part of the writes with the 1-hour TTL."""
+        return float(price(model, billing_classes(Reply("", tin, tout, "", cache_read, cache_write, cache_write_1h))))
+
+    @staticmethod
+    def reply_cost(model: str, reply: Reply) -> float:
+        """USD at list rates for one reply, each billing class at its own rate."""
+        return float(price(model, billing_classes(reply)))
+
+    def _account(self, tally: dict, usage: dict[str, int], usd: Fraction) -> None:
+        """Add one call to a per-role (or per-model) tally. Call with the lock held."""
+        tally["calls"] += 1
+        for k in USAGE_FIELDS:
+            tally[k] += usage[k]
+        tally["usd"] += usd
+
+    def _spend(self, key: str, usage: dict[str, int], usd: Fraction) -> None:
+        """Count one call against the caps. Call with the lock held."""
+        tok = usage["input_tokens"] + usage["output_tokens"]
+        self._spent += usd
+        self.spent_usd = float(self._spent)
+        self.spent_tokens += tok
+        self._last_cost[key] = (float(usd), tok)
+
+    def _log(self, row: dict) -> None:
+        """Append one cost-log row. Call with the lock held."""
+        Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
+        with Path(self.log_path).open("a") as f:
+            f.write(redact(json.dumps(row, sort_keys=True)) + "\n")
 
     def _check_budget(self, role: str) -> None:
         est_usd, est_tok = self._last_cost.get(role, (0.0, 0))
@@ -349,40 +455,30 @@ class Gateway:
         with self._lock:
             self._check_budget(role)
         reply = self.backend(req)
-        usd = self.cost(model, reply.input_tokens, reply.output_tokens)
-        tok = reply.input_tokens + reply.output_tokens
+        usage = billing_classes(reply)
+        usd = price(model, usage)
         with self._lock:
-            self.spent_usd += usd
-            self.spent_tokens += tok
-            self._last_cost[role] = (usd, tok)
-            r = self._roles.setdefault(role, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0})
-            r["calls"] += 1
-            r["input_tokens"] += reply.input_tokens
-            r["output_tokens"] += reply.output_tokens
-            r["usd"] += usd
+            self._spend(role, usage, usd)
+            self._account(self._roles.setdefault(role, _tally()), usage, usd)
             kind = self._count_incident(role, reply)
             if self.log_path is not None:
-                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16],
-                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens, "usd": usd,
-                       "effort": req.effort, "max_tokens": req.max_tokens}
+                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
+                       "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens}
                 if kind:
                     row["incident"] = kind
-                Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
-                with Path(self.log_path).open("a") as f:
-                    f.write(redact(json.dumps(row, sort_keys=True)) + "\n")
+                self._log(row)
         return reply.text
 
     def by_role(self) -> dict[str, dict]:
-        """Per-role totals. USD is recomputed from summed tokens so it does not depend on call order."""
-        out = {}
-        for k, v in sorted(self._roles.items()):
-            d = dict(v)
-            d["usd"] = round(self.cost(self.model_for(k), d["input_tokens"], d["output_tokens"]), 8)
-            out[k] = d
-        return out
+        """Per-role totals: calls, tokens by billing class (USAGE_FIELDS) and USD. USD is the exact sum of each call's
+        price, rounded once, so it does not depend on call order."""
+        with self._lock:
+            return {k: _public(v) for k, v in sorted(self._roles.items())}
 
     def total_usd(self) -> float:
-        return round(sum(r["usd"] for r in self.by_role().values()), 8)
+        """Every role's USD together: the exact sum, rounded once."""
+        with self._lock:
+            return round(float(sum((t["usd"] for t in self._roles.values()), Fraction(0))), 8)
 
 
 # --- --local: persona workers on an OpenAI-compatible server on this machine (SPEC 4.1 item 4, SPEC 4.4) ---------
@@ -753,7 +849,13 @@ class PersonaTaint:
 
 
 def _tally() -> dict:
-    return {"calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0}
+    """Calls, tokens by billing class, and the exact USD of one role (or one role on one model)."""
+    return {"calls": 0, **{k: 0 for k in USAGE_FIELDS}, "usd": Fraction(0)}
+
+
+def _public(tally: dict) -> dict:
+    """A tally as by_role reports it: JSON-ready, USD rounded once from its exact sum."""
+    return {**tally, "usd": round(float(tally["usd"]), 8)}
 
 
 @dataclass
@@ -822,8 +924,8 @@ class RoutedGateway(Gateway):
             return rs[0]
         return rs[int.from_bytes(hashlib.sha256(system.encode()).digest()[:8], "big") % len(rs)]
 
-    def _usd(self, model: str, tin: int, tout: int) -> float:
-        return 0.0 if model in self._local_models else self.cost(model, tin, tout)
+    def _price(self, model: str, usage: dict[str, int]) -> Fraction:
+        return Fraction(0) if model in self._local_models else price(model, usage)
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
         route = self.route_for(role, system)
@@ -847,46 +949,37 @@ class RoutedGateway(Gateway):
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)
             self._taint.add_answer(reply.text)
-        usd = self._usd(model, reply.input_tokens, reply.output_tokens)
-        tok = reply.input_tokens + reply.output_tokens
+        usage = billing_classes(reply)
+        usd = self._price(model, usage)
         with self._lock:
-            self.spent_usd += usd
-            self.spent_tokens += tok
-            self._last_cost[key] = (usd, tok)
+            self._spend(key, usage, usd)
             for t in (self._roles.setdefault(role, _tally()), self._by_model.setdefault((role, model), _tally())):
-                t["calls"] += 1
-                t["input_tokens"] += reply.input_tokens
-                t["output_tokens"] += reply.output_tokens
-                t["usd"] += usd
+                self._account(t, usage, usd)
             if withheld:
                 self._withheld[role] = self._withheld.get(role, 0) + withheld
             kind = self._count_incident(role, reply)
             if self.log_path is not None:
-                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16],
-                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens, "usd": usd,
-                       "local": local, "effort": req.effort, "max_tokens": req.max_tokens}
+                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
+                       "usd": float(usd), "local": local, "effort": req.effort, "max_tokens": req.max_tokens}
                 if kind:
                     row["incident"] = kind
                 if local:
                     row["endpoint"] = backend.endpoint
                 if withheld:
                     row["withheld"] = withheld
-                Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
-                with Path(self.log_path).open("a") as f:
-                    f.write(redact(json.dumps(row, sort_keys=True)) + "\n")
+                self._log(row)
         return reply.text
 
     def by_role(self) -> dict[str, dict]:
-        """Per-role totals with the model(s) each role ran on. USD is recomputed per model from summed tokens."""
+        """Per-role totals with the model(s) each role ran on, each with tokens by billing class. USD is the exact sum
+        of each call's price (local: 0), rounded once."""
         out = {}
-        for role, v in sorted(self._roles.items()):
-            models = {}
-            for (r, m), t in sorted(self._by_model.items()):
-                if r == role:
-                    models[m] = {**t, "usd": round(self._usd(m, t["input_tokens"], t["output_tokens"]), 8),
-                                 "local": m in self._local_models}
-            out[role] = {**v, "usd": round(sum(t["usd"] for t in models.values()), 8), "model": self.model_for(role),
-                         "local_calls": sum(t["calls"] for t in models.values() if t["local"]), "models": models}
+        with self._lock:
+            for role, v in sorted(self._roles.items()):
+                models = {m: {**_public(t), "local": m in self._local_models}
+                          for (r, m), t in sorted(self._by_model.items()) if r == role}
+                out[role] = {**_public(v), "model": self.model_for(role),
+                             "local_calls": sum(t["calls"] for t in models.values() if t["local"]), "models": models}
         return out
 
     def privacy(self) -> dict:

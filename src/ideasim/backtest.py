@@ -457,6 +457,30 @@ class Ledger:
             raise SealedTestUsed(f"a forced re-score needs a written reason of at least {MIN_REASON} characters")
         return True
 
+    def status(self, test_ids=None) -> dict:
+        """The ledger read for callers outside this class, so a change to its line format touches only this class.
+        test_ids defaults to the genesis line's sealed ids (all opened ids on a ledger without one).
+
+        Returns {"scorings", "aborted", "head"}. "scorings" lists the attempts that count, oldest first: exactly
+        those a plain re-score is refused for (check). Each is {"attempt", "time", "forced", "reason", "finished",
+        "metrics_sha256"}; an unfinished one (killed while scoring) counts and has no metrics hash. "aborted" lists
+        the numbers of the attempts that failed before any output and do not count, ascending. "head" is the head
+        hash."""
+        gen, entries, head = self._read()
+        if test_ids is None:
+            test_ids = gen["test_ids"] if gen else [i for e in entries if e["kind"] == "opened" for i in e["test_ids"]]
+        scored = {e["attempt"]: e["metrics_sha256"] for e in entries if e["kind"] == "scored"}
+        scorings = [{"attempt": e["attempt"], "time": e["time"], "forced": e["forced"], "reason": e["reason"],
+                     "finished": e["attempt"] in scored, "metrics_sha256": scored.get(e["attempt"])}
+                    for e in self._prior(entries, test_ids)]
+        return {"scorings": scorings, "aborted": sorted(e["attempt"] for e in self.aborted(entries, test_ids)),
+                "head": head}
+
+    def scoring_of(self, metrics_sha: str | None, test_ids=None) -> dict | None:
+        """The finished scoring that recorded a metrics.json with this sha256 (as in status()), or None."""
+        hits = [s for s in self.status(test_ids)["scorings"] if s["finished"] and s["metrics_sha256"] == metrics_sha]
+        return hits[-1] if hits else None
+
     def check(self, test_ids, force_reason: str | None = None) -> None:
         """Read-only pre-check, so a refused attempt costs no model calls."""
         entries = self.entries()
@@ -534,7 +558,7 @@ class _Spend:
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
                                                 f"(spent ${self._spent:.4f})")
             reply = backend(req)
-            usd = gw_mod.Gateway.cost(req.model, reply.input_tokens, reply.output_tokens)
+            usd = gw_mod.Gateway.reply_cost(req.model, reply)  # each billing class at its own rate
             with self._lock:
                 self._spent += usd
                 self._last[(req.role, req.model)] = usd

@@ -86,6 +86,14 @@ def test_once_the_sealed_test_is_spent_a_forced_rescore_is_not_refused_for_a_clo
                                    force_reason="re-score with a smaller predictor set"), _flat_spy())
     assert forced["sealed"]["forced"] and forced["m6_gate"] is False
     assert _kinds(sd) == ["opened", "scored", "opened", "scored"]
+    # The forced attempt records the head right after its own 'opened' line (ledger line 4), not the first attempt's.
+    lines = (sd / bt.LEDGER_NAME).read_text().splitlines()
+    head = hashlib.sha256(lines[3].encode()).hexdigest()
+    assert json.loads(lines[3])["attempt"] == forced["sealed"]["attempt"] == 2
+    assert forced["sealed"]["ledger_head"] == head == json.loads(lines[4])["prev"]
+    assert head != first["sealed"]["ledger_head"] == hashlib.sha256(lines[1].encode()).hexdigest()
+    assert json.loads((tmp_path / "t2" / "metrics.json").read_text())["sealed"]["ledger_head"] == head
+    assert f"ledger head `{head[:16]}`" in (tmp_path / "t2" / "metrics.md").read_text()
 
 
 def test_the_cli_refuses_a_sealed_scoring_with_the_selfcheck_off_before_any_model_call(tmp_path, capsys, guard,
@@ -96,6 +104,7 @@ def test_the_cli_refuses_a_sealed_scoring_with_the_selfcheck_off_before_any_mode
                         "--predictors", "hybrid,single_call,base_rate", "--out", tmp_path / "out")
     assert rc == 5 and err.startswith("refused:") and "closed by construction" in err and out == ""
     assert models.calls == [] and _kinds(sd) == []
+    assert not list((tmp_path / "out").rglob("real-v1-test*"))  # the output folder it took is given back, empty
     assert_guarded(guard)
 
 

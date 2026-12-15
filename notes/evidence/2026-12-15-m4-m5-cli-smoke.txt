@@ -32,7 +32,7 @@ the sealed ledger recorded this file as scoring attempt 1
 rc=1 (expected 1)
 
 $ ideasim backtest evaluate set --split test --backend mock --out out
-refused: sealed test split already scored (attempt 1, opened 2026-12-15T02:52:57+00:00); re-scoring needs a written reason (force_reason)
+refused: sealed test split already scored (attempt 1, opened 2026-12-15T06:14:59+00:00); re-scoring needs a written reason (force_reason)
 rc=5 (expected 5)
 
 $ ideasim backtest selfcheck --n-pos 7 --n-neg 5 --worlds 200 --fpr-worlds 200 --seed 1
@@ -168,7 +168,7 @@ pattern-objecting-consumers-9387205882 [applied] pattern objecting:Consumers
 rc=0 (expected 0)
 
 # M4: read-only web UI on 127.0.0.1 over the runs above (token read from the file, never printed)
-Idea Sim UI: http://127.0.0.1:42267/
+Idea Sim UI: http://127.0.0.1:35665/
 Access token: in $W/runs/.ui_token (readable by you only; a new one each start). Paste it as the password when the browser asks (any user name), or send 'Authorization: Bearer <token>'.
 GET / with the token: 200, 1269 bytes, lists a run: True
 GET / without it: 401

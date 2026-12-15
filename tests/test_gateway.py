@@ -137,14 +137,63 @@ def test_claude_cli_backend_builds_argv_without_secrets_and_parses_json(monkeypa
 
 
 def test_claude_cli_backend_raises_on_error_result(monkeypatch):
+    started = []
+
     def fake_run(argv, **kw):
+        started.append(argv)
         return subprocess.CompletedProcess(argv, 1, stdout=json.dumps({"is_error": True, "result": "limit"}), stderr="")
 
     monkeypatch.setattr(g.subprocess, "run", fake_run)
-    with pytest.raises(g.GatewayError):
-        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "", 10))
+    # A system prompt is given: an empty one is refused before the CLI starts, which would not test this path.
+    with pytest.raises(g.GatewayError, match="claude CLI error"):
+        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
+    assert len(started) == 1
 
 
 def test_zero_budget_refuses_the_first_call(tmp_path):
     with pytest.raises(g.BudgetExceeded):
         _gw(tmp_path, budget_usd=0.0).call("worker", "x")
+
+
+# --- billing classes: uncached input, cache reads, cache writes (5-minute or 1-hour TTL), output --------------------
+
+# USD per million tokens, per class: (uncached input, output, cache read, cache write 5 min, cache write 1 h). The list
+# rates from the claude-api skill bundled with CLI 2.1.339: shared/models.md gives input, output and the cache-read rate
+# per model (Fable 5.2 its cache writes too); shared/prompt-caching.md "Economics" gives reads at ~0.1x base input where
+# models.md names none (Haiku 5.5) and writes at 1.25x (5 min) or 2x (1 h) base input.
+LIST_RATES = {"claude-opus-5-5": (4, 20, 0.20, 5, 8), "claude-sonnet-5-5": (2, 10, 0.10, 2.5, 4),
+              "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125, 0.20), "claude-fable-5-2": (8, 40, 0.20, 10, 16)}
+
+
+def test_each_billing_class_is_priced_at_its_list_rate_for_every_pinned_model():
+    n = 100_000  # Haiku 5.5's base rates hold up to 100K prompt tokens; a tenth of a million keeps every model there
+    assert set(g.PINNED.values()) <= set(LIST_RATES)
+    for model, (inp, out, read, w5, w1) in LIST_RATES.items():
+        # cost(model, all input tokens, output tokens, cache_read=..., cache_write=..., cache_write_1h=...)
+        assert g.Gateway.cost(model, n, 0) == pytest.approx(inp / 10), model
+        assert g.Gateway.cost(model, 0, n) == pytest.approx(out / 10), model
+        assert g.Gateway.cost(model, n, 0, cache_read=n) == pytest.approx(read / 10), model
+        assert g.Gateway.cost(model, n, 0, cache_write=n) == pytest.approx(w5 / 10), model
+        assert g.Gateway.cost(model, n, 0, cache_write=n, cache_write_1h=n) == pytest.approx(w1 / 10), model
+        mixed = g.Gateway.cost(model, n, n, cache_read=n // 2, cache_write=n // 4, cache_write_1h=n // 10)
+        assert mixed == pytest.approx((n // 4 * inp + n * out + n // 2 * read + (n // 4 - n // 10) * w5
+                                       + n // 10 * w1) / 1e6), model
+    assert g.Gateway.cost("local", n, n, cache_read=n // 2) == 0.0
+
+
+def test_haiku_prompts_over_100k_tokens_are_priced_at_its_long_prompt_rates():
+    # models.md: Haiku 5.5 is $0.10 / $0.50 per million when the prompt is 100K tokens or fewer, $0.50 / $2.50 above;
+    # cache reads and writes keep their multiples of the input rate. The prompt counts every input class.
+    h = "claude-haiku-5-5"
+    assert g.Gateway.cost(h, 100_000, 1_000) == pytest.approx((100_000 * 0.10 + 1_000 * 0.50) / 1e6)
+    assert g.Gateway.cost(h, 100_001, 1_000) == pytest.approx((100_001 * 0.50 + 1_000 * 2.50) / 1e6)
+    assert g.Gateway.cost(h, 200_000, 0, cache_read=150_000, cache_write=40_000, cache_write_1h=40_000) == \
+        pytest.approx((10_000 * 0.50 + 150_000 * 0.05 + 40_000 * 1.00) / 1e6)
+    assert g.Gateway.cost("claude-opus-5-5", 200_000, 0) == pytest.approx(200_000 * 4 / 1e6)  # no tier on Opus
+
+
+def test_a_reply_is_priced_by_its_own_billing_classes():
+    r = g.Reply("ok", 35_120, 800, cache_read_tokens=30_000, cache_write_tokens=5_000, cache_write_1h_tokens=1_000)
+    assert g.Gateway.reply_cost("claude-opus-5-5", r) == pytest.approx(
+        (120 * 4 + 30_000 * 0.20 + 4_000 * 5 + 1_000 * 8 + 800 * 20) / 1e6)
+    assert g.Gateway.reply_cost("claude-opus-5-5", g.Reply("ok", 1000, 100)) == g.Gateway.cost("claude-opus-5-5", 1000, 100)

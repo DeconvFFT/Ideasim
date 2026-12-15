@@ -4,17 +4,23 @@
 Blocks the report when tracing finds an unsupported number or claim, a judge reply can't be parsed, the two judges
 disagree on any check, or both agree caveats are missing or an absolute market claim is present. Failed controls,
 agreed by both, leave the report flagged (the controls already flag it), not blocked: an honest "no" must survive.
+
+Each lens's result in rep["judge"]["lenses"] holds its three checks and its one-sentence "notes", so the owner can
+see why a lens said false (None when the lens gave no valid checklist).
 """
 from __future__ import annotations
 
 import copy
+import json
 import re
 
+from . import gateway as gw_mod
 from . import plan as plan_mod
 from . import report as report_mod
 
 CHECKS = ("controls_passed", "caveats_present", "no_absolute_market_claims")
 BLOCKING = ("caveats_present", "no_absolute_market_claims")
+NOTES_MAX = 300  # a lens's note, kept in rep["judge"]["lenses"][lens]["notes"]
 CONSTANTS = {"1", "5", "95"}
 NUM = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
 
@@ -138,15 +144,26 @@ def judge_prompt(md: str, answers: list[dict] | None = None) -> str:
     return JUDGE_TEMPLATE.format(report=plan_mod.as_data(md), extra=extra)
 
 
+def lens_notes(value) -> str:
+    """A lens's "notes" as the report keeps them: one line of at most NOTES_MAX characters ("" when absent). It is
+    model text the owner reads, so it cannot add lines of its own; a value that is not text is kept as its JSON."""
+    if value is None:
+        return ""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return " ".join(gw_mod.redact(text).split())[:NOTES_MAX]
+
+
 def _ask(ctx, role: str, md: str, answers: list[dict] | None) -> dict | None:
+    """One lens: its three checks and its one-sentence note, or None when the reply holds no valid checklist."""
     raw = ctx.gw.call(role, judge_prompt(md, answers), system=JUDGE_SYSTEM, run_id=ctx.run_id)
     try:
-        checks = plan_mod.extract_json(raw).get("checks", {})
-    except (plan_mod.PlanError, AttributeError):
+        reply = plan_mod.extract_json(raw)
+    except plan_mod.PlanError:
         return None
-    if not all(isinstance(checks.get(k), bool) for k in CHECKS):
+    checks = reply.get("checks") if isinstance(reply, dict) else None
+    if not isinstance(checks, dict) or not all(isinstance(checks.get(k), bool) for k in CHECKS):
         return None
-    return {k: checks[k] for k in CHECKS}
+    return {**{k: checks[k] for k in CHECKS}, "notes": lens_notes(reply.get("notes"))}
 
 
 def judge(ctx, rep: dict) -> dict:

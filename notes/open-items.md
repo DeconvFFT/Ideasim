@@ -86,6 +86,36 @@ through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
 | C15 | **Residual risks to watch, no change now:** `--system-prompt-file` is a hidden CLI option and a future CLI could drop it (it would fail loudly); a vLLM server whose `max_model_len` is under the prompt plus 8192 rejects worker calls (lower `MAX_TOKENS["worker"]` for that server); recordings made before efforts were keyed are not replayed (fails loudly); a new reply field compared with fenced input needs `plan.from_data`. | Keep watching. | - |
 | C16 | **`rechecks-wrong-notes`** is the one uncaught dream mutant. | Nothing to do. It is equivalent: `_select` picks only active notes (dream.md, D2). | - |
 
+## Closed in the round after M4 and M5 (2026-12-15)
+
+Three units, each with an independent check. Evidence is in the named notes.
+
+| Item | What changed | Where the evidence is |
+|---|---|---|
+| C3 | `Ledger.status()` and `Ledger.scoring_of()` are the public way to read the ledger; `cli` `split` and `gate --set` use them and read no entry kinds. | `notes/slices/backtest.md`, "Backtest-cli unit (12-15)" |
+| C4 | Round-one mutants re-run: 10 of the 11 that apply were caught at once. Mutant 8 survived and now has a test. | same |
+| C14, folder part | `evaluate` and `probe` claim their output folder with an atomic mkdir and retry the suffix; an empty folder is removed if the command fails. The timing windows and per-connection cap stay as documented. | same |
+| Ledger-head gap | The forced re-score test checks the head that the second scoring chained to, on disk too. | same |
+| C5 | MEMORY.md is marked dirty inside the approval transaction and re-rendered at store open when the mark is set. | `notes/slices/dream.md` |
+| C6 | Mining never quotes a redacted line. | same |
+| C7 | `MemoryStore.promote` refuses a `run` or `owner` note that shares a verbatim span of 40 or more characters with a seed, tool or web chunk (39 passes, 40 is refused). | same |
+| C13 | `wiki-uncapped` is pinned by an `@example`. | same |
+| C12 L2, L5 | The judge lenses' `notes` are kept in `rep["judge"]["lenses"]`. `ClaudeCLIBackend` refuses an empty system prompt, so no role can fall back to Claude Code's default prompt. Every call site in `src/` passes a system prompt. | `notes/audit/harness-audit.md` |
+| F12 (billing classes) | Usage is logged and priced per billing class: uncached input, cache reads, 5-minute and 1-hour cache writes, output. The rates come from the claude-api reference bundled with CLI 2.1.339 and were rechecked against its `models.md` and `prompt-caching.md`. The backtest's shared dollar cap now uses those rates too. Before, it counted a 1M-token cache read on Opus as $4.00 instead of $0.20 and undercounted cache writes. `report.md`'s cost table shows the cache columns. | `notes/audit/harness-audit.md`, F12 and "Changes another owner applies"; `tests/test_backtest.py::test_the_shared_cap_prices_*`, `tests/test_harness.py::test_the_report_s_cost_table_shows_the_cache_classes` |
+
+Gate on the committed tree: `bash scripts/check.sh` gave `677 passed`, exit 0, with nothing skipped and no xfail.
+`scripts/smoke_cli.sh` exited 0 with all 15 steps as expected; the transcript is
+`notes/evidence/2026-12-15-m4-m5-cli-smoke.txt`. An independent check confirmed each integration fix fails without
+its change and that the price table matches the bundled reference.
+
+Still open from this round:
+- C12 L3: fencing planner-written questions. Measure it first, because it changes every worker prompt.
+- Harness audit items 5 to 7 (optional and proposed): per-role cache sums in the backtest's `_cost`, and a
+  `problems` channel for the dream drafter and the leak probe, so unattended runs can report what stopped them (F7).
+- `paired_spearman` still uses a paired bootstrap, and no test pins its pairing: a mutant that resamples `a` and `b`
+  separately survives. It only feeds a reported interval in `metrics.md`, not the gate.
+- C14's timing windows and its per-connection (not per-client) cap, as documented.
+
 ## Done in this unit (with the test that shows it)
 
 | # | Item (source) | Test |

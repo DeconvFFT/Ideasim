@@ -227,6 +227,26 @@ def test_backtest_split_refuses_a_changed_set_and_a_set_without_its_ledger(tmp_p
     assert_guarded(guard, runs=2)
 
 
+def test_backtest_split_counts_the_scorings_the_ledger_refuses_through_its_public_reading(tmp_path, capsys, guard):
+    """`split` counts what a plain re-score is refused for: an aborted attempt is not a scoring, and one killed while
+    scoring is. The CLI reads the ledger only through Ledger.status and Ledger.scoring_of, never its line kinds, so a
+    later ledger format change touches backtest.py alone."""
+    import inspect
+    src = inspect.getsource(cli)
+    assert not re.search(r"""["']kind["']|\.entries\(\)|\._prior\(|\.aborted\(""", src)
+    sd = _real_set(tmp_path / "real-v1")
+    fp = bt.freeze(sd, seed=1, fractions=(0.4, 0.2, 0.4))
+    led, test = bt.Ledger(sd / bt.LEDGER_NAME), bt.load_frozen(sd).split["test"]
+    e = led.open_sealed(fp, test, now="2026-12-15T01:00:00+00:00")
+    led.abort_sealed(e["attempt"], "BudgetExceeded", now="2026-12-15T01:00:05+00:00")
+    rc, out, err = _cli(capsys, "backtest", "split", sd)
+    assert rc == 0 and "sealed test: not scored yet" in out, err
+    led.open_sealed(fp, test, now="2026-12-15T02:00:00+00:00")  # killed while scoring: its output may exist
+    rc, out, err = _cli(capsys, "backtest", "split", sd)
+    assert rc == 0 and "sealed test: scored 1 time, last on 2026-12-15T02:00:00+00:00\n" in out, err
+    assert_guarded(guard, runs=2)
+
+
 def test_backtest_probe_checks_every_candidate_before_freezing_and_never_the_sealed_test_after(tmp_path, capsys,
                                                                                               guard, models):
     sd = _real_set(tmp_path / "real-v1")
@@ -288,6 +308,49 @@ def test_backtest_evaluate_scores_a_validation_split_with_pinned_models_and_keep
     rc, _, err = _cli(capsys, *argv, "--predictors", "hybrid,crystal_ball")
     assert rc == 5 and "crystal_ball" in err
     assert_guarded(guard, runs=4)
+
+
+def test_two_evaluate_commands_started_at_the_same_moment_keep_their_outputs_apart(tmp_path, capsys, guard,
+                                                                                  monkeypatch):
+    """The collision forced: a barrier at the start of bt.evaluate holds each command until both have taken their
+    output folder, so neither has written a file when the other picks a name. Each must end up in a folder of its
+    own, with its own run's results."""
+    sd = _bt_copy(tmp_path)
+    for k, v in egress.OFFLINE_ENV.items():  # the two guards save and restore these at once; keep this process's own
+        monkeypatch.setenv(k, v)
+    together = threading.Barrier(2, timeout=60)
+    real = bt.evaluate
+
+    def at_once(cfg, backend):
+        together.wait()
+        return real(cfg, backend)
+
+    monkeypatch.setattr(bt, "evaluate", at_once)
+    rcs: dict[int, int] = {}
+
+    def command(seed: int) -> None:
+        rcs[seed] = cli.main([str(a) for a in ("backtest", "evaluate", sd, *EVAL, "--seed", seed, "--predictors",
+                                               "base_rate,random", "--selfcheck-worlds", 0, "--out", tmp_path / "out")])
+
+    threads = [threading.Thread(target=command, args=(s,)) for s in (3, 4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    capsys.readouterr()
+    assert rcs == {3: 0, 4: 0}
+    dirs = sorted(p.parent for p in (tmp_path / "out" / "backtest").rglob("metrics.json"))
+    assert [d.name for d in dirs] == ["synthetic-v1-validation", "synthetic-v1-validation-2"]
+    seeds = {}
+    for d in dirs:
+        m = json.loads((d / "metrics.json").read_text())
+        rows = [json.loads(x) for x in (d / "predictions.jsonl").read_text().splitlines()]
+        want = bt.random_probs([r["id"] for r in rows if r["predictor"] == "random"], m["seed"])
+        assert {r["id"]: r["probability"] for r in rows if r["predictor"] == "random"} == {
+            k: bt.r6(v) for k, v in want.items()}  # this folder's predictions are its own run's
+        seeds[d.name] = m["seed"]
+    assert sorted(seeds.values()) == [3, 4]
+    assert_guarded(guard, runs=2)
 
 
 def test_backtest_sealed_test_scores_once_and_the_gate_command_checks_it_against_the_ledger(tmp_path, capsys, guard,

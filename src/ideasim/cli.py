@@ -21,6 +21,7 @@ unexpected error (a bug or an unforeseen failure; the traceback is printed): nev
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import sys
@@ -171,13 +172,32 @@ def _backtest(step):
     return run
 
 
-def _fresh_dir(base: Path) -> Path:
-    """base, or base-2, base-3, ...: the first that does not exist, so an earlier result is never written over."""
-    out, k = base, 1
-    while out.exists():
-        k += 1
-        out = base.with_name(f"{base.name}-{k}")
-    return out
+def _claim_dir(base: Path) -> Path:
+    """Create and return base, or base-2, base-3, ...: the first name that is free. mkdir without exist_ok is atomic,
+    so of two commands that want the same name at the same moment one creates it and the other moves on to the next
+    suffix. An earlier result, or a concurrent command's, is never written over."""
+    base.parent.mkdir(parents=True, exist_ok=True)
+    k = 1
+    while True:
+        out = base if k == 1 else base.with_name(f"{base.name}-{k}")
+        try:
+            out.mkdir()
+            return out
+        except FileExistsError:
+            k += 1
+
+
+@contextlib.contextmanager
+def _claimed_dir(base: Path):
+    """_claim_dir, and the folder is removed again if the step fails before writing anything into it (a refusal
+    before any model call leaves no output folder behind)."""
+    out = _claim_dir(base)
+    try:
+        yield out
+    except BaseException:
+        with contextlib.suppress(OSError):
+            out.rmdir()  # only succeeds while the folder is empty
+        raise
 
 
 def _print_split(fs) -> None:
@@ -205,9 +225,7 @@ def _bt_split(args, bt) -> int:
     print(f"{fs.name}: frozen and unchanged; {len(fs.items)} {'synthetic' if fs.synthetic else 'real'} items, "
           f"fingerprint {fs.fingerprint[:16]}, split seed {fs.split['seed']}")
     _print_split(fs)
-    entries = bt.Ledger(d / bt.LEDGER_NAME).entries()
-    aborted = {e["attempt"] for e in entries if e["kind"] == "aborted"}
-    counted = [e for e in entries if e["kind"] == "opened" and e["attempt"] not in aborted]
+    counted = bt.Ledger(d / bt.LEDGER_NAME).status(fs.split["test"])["scorings"]
     print("sealed test: not scored yet" if not counted else
           f"sealed test: scored {len(counted)} time{'s' if len(counted) > 1 else ''}, last on {counted[-1]['time']}"
           + (" (forced)" if counted[-1]["forced"] else ""))
@@ -224,10 +242,9 @@ def _bt_probe(args, bt) -> int:
     else:
         items = bt.load_items(d / bt.ITEMS_NAME)
         scope = "every candidate (the set is not frozen yet)"
-    out = _fresh_dir(Path(args.out) / "backtest" / f"{d.name}-probe")
-    out.mkdir(parents=True)
-    rows = bt.leakage_probe(items, make_backend(args.backend), log_dir=out, budget_usd=args.budget_usd)
-    (out / "leakage.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+    with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-probe") as out:
+        rows = bt.leakage_probe(items, make_backend(args.backend), log_dir=out, budget_usd=args.budget_usd)
+        (out / "leakage.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
     dropped = [r for r in rows if r["dropped"]]
     print(f"probed {len(rows)} items, {scope}, with {', '.join(bt.default_probe_models())}")
     print(f"{len(dropped)} named correctly by a model; evaluate would drop them:" if dropped else
@@ -240,14 +257,14 @@ def _bt_probe(args, bt) -> int:
 
 def _bt_evaluate(args, bt) -> int:
     d = Path(args.set_dir)
-    out = _fresh_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}")
-    cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
-                            seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
-                            budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
-                            force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
-                            selfcheck_worlds=args.selfcheck_worlds, selfcheck_fpr_worlds=args.selfcheck_fpr_worlds,
-                            efforts=dict(args.effort or []) or None)
-    m = bt.evaluate(cfg, make_backend(args.backend))
+    with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
+        cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
+                                seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
+                                budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
+                                force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
+                                selfcheck_worlds=args.selfcheck_worlds,
+                                selfcheck_fpr_worlds=args.selfcheck_fpr_worlds, efforts=dict(args.effort or []) or None)
+        m = bt.evaluate(cfg, make_backend(args.backend))
     print(m["gate"]["words"])
     print(f"metrics: {out / 'metrics.md'}")
     return 0
@@ -276,12 +293,11 @@ def _bt_gate(args, bt) -> int:
                                    f"{str(m['set']['fingerprint'])[:16]}, not {fs.fingerprint[:16]})")
         if m["split"] == "test":
             sha = hashlib.sha256(raw).hexdigest()
-            hits = [e for e in bt.Ledger(Path(args.set) / bt.LEDGER_NAME).entries()
-                    if e["kind"] == "scored" and e.get("metrics_sha256") == sha]
-            if not hits:
+            hit = bt.Ledger(Path(args.set) / bt.LEDGER_NAME).scoring_of(sha, fs.split["test"])
+            if hit is None:
                 raise bt.BacktestError(f"the sealed ledger has no scoring of this {path.name} (sha256 {sha[:16]}), "
                                        "so it is not the recorded result of the sealed test")
-            note = f"the sealed ledger recorded this file as scoring attempt {hits[-1]['attempt']}"
+            note = f"the sealed ledger recorded this file as scoring attempt {hit['attempt']}"
     print(recorded["words"])
     if note:
         print(note)

@@ -1,11 +1,33 @@
 # Slice: dream
 
 The dream pass (M5; SPEC 4.2, 4.3; PLAN T5.1-T5.2): offline consolidation of the local memory store, with a review
-gate. Files: `src/ideasim/dream.py` (new, 1306 lines), `src/ideasim/memory.py` (135 lines added, 0 removed or
-changed), `tests/test_dream.py` (new, 66 cases), `tests/test_dream_gate_model.py` (new, 10 cases including the state
-machine), `specs/dream_gate.tla` and `specs/dream_gate.cfg` (new).
+gate. Files: `src/ideasim/dream.py` (new, 1389 lines), `src/ideasim/memory.py` (135 lines added in rounds 1-6;
+round 7 added 93 and changed 2, and changed five existing methods, D4), `tests/test_dream.py` (new, 77 cases),
+`tests/test_dream_gate_model.py` (new, 10 cases including the state machine), `tests/test_memory.py` (49 cases, 38 of
+them new in round 7), `specs/dream_gate.tla` and `specs/dream_gate.cfg` (new).
 
 **Status: done.** The one open item is the owner's: TLC needs a `tla2tools.jar`, which is not on this machine.
+- **Round 9 (12-15): the second check of round 7 found the same result as round 8.** M1 to M4 are met. M5 is not
+  met on the live tree for one reason only: the harness unit's three-line edit to `tests/test_security.py` has
+  still not been applied. Neither that file nor `gateway.py` changed after round 8, and this unit's files did not
+  change either. Two live gates each gave `1 failed, 673 passed`. A copy of the live tree with that edit applied
+  gave `674 passed`, exit 0, and smoke exited 0. All three lines of the edit are needed: two of them turn back on a
+  redaction check in that file that L5 had made vacuous (section "Round 9" at the end).
+- **Round 8 (12-15): the check of round 7 found M1 to M4 met and M5 not met.** The full gate fails on one test in
+  another unit's file, `tests/test_security.py`, because the harness unit's L5 edit to that file has not been
+  applied. No code or test of this unit changed in round 8, because no change here can make that test pass. With
+  that edit applied to a copy of the live tree, the full gate passes: `674 passed`, exit 0 (section "Round 8" at
+  the end).
+- **Round 7 (12-15): open-items C5, C6, C7 and C13 closed, with code changes** (section "Round 7" at the end):
+  - C5: a change that MEMORY.md must follow marks it dirty in the change's own transaction; the render clears the
+    mark; a store that opens with the mark set renders MEMORY.md again. A crash between an approval's commit and
+    its render no longer leaves MEMORY.md behind.
+  - C6: mining never quotes a line the owner redacted. The line's score still counts.
+  - C7: no run or owner note is promoted whose topic, body or any evidence quote shares 40 or more characters
+    verbatim with a seed, tool or web chunk. The store refuses it on every promotion path; the pass files such a
+    change `rejected` with the reason; `approve` marks a waiting one `stale`.
+  - C13: the wiki property has a pinned `@example` whose page is over its cap. With Hypothesis limited to explicit
+    examples, the three cap mutants are caught; before the pin, the property ran no example at all.
 - **Round 3 of the independent check (12-09, round 6 here).** Four of the checker's 19 new mutants survived both
   dream test files at seeds 4242, 9191 and 5, and its scenarios showed each one is reachable:
   - `renderer-bytes-off-by-one` and `renderer-header-uncounted`: the store's renderer wrote a 25,601-byte MEMORY.md,
@@ -34,7 +56,8 @@ machine), `specs/dream_gate.tla` and `specs/dream_gate.cfg` (new).
 - **A false failure, fixed.** A stress run found that the machine rule `owner_redacts_a_quote_approves_then_puts_it_back`
   could pick a pattern whose quote is `"[redacted]"`, which made its premise false. The rule now skips such changes.
   No assertion changed (D2, "A false failure").
-- Only tests changed in rounds 4-6. `dream.py` (`72e45efd`), `memory.py` (`ef5de837`), `dream_gate.tla`
+- Only tests changed in rounds 4-6 (round 7 changed `dream.py` and `memory.py`; see "Round 7" for the new hashes).
+  `dream.py` (`72e45efd`), `memory.py` (`ef5de837`), `dream_gate.tla`
   (`dd77d97d`) and `dream_gate.cfg` (`63926e5c`) are byte-identical to what round 5 checked (D3) and to the copies
   taken at the start of round 6 (`dream_r3/orig/`).
 - TLC was not run: there is no `tla2tools.jar` on this machine (`/usr/bin/java` exists), and downloads are off.
@@ -75,7 +98,9 @@ here).
    checks and the judge, and it still waits for the owner. The checks are: quotes verbatim in their events, a
    promotable source, only notes the model was shown, no secret.
 5. **Mine.** Cross-run patterns: segments that keep scoring below the run average, and framings and offers that keep
-   winning. A pattern needs 2+ runs and two thirds of the runs where it could show.
+   winning. A pattern needs 2+ runs and two thirds of the runs where it could show. Each supporting run gives one
+   quote, from the line that shows the pattern best among those the owner has not redacted (no `[redacted]`, any
+   case, anywhere in the line). A redacted line still counts by its score (round 7, C6).
 6. **Index.**
    - Wiki pages, each capped relative to the transcript bytes it cites.
    - The `notes/` export.
@@ -88,7 +113,16 @@ here).
      its quotes must still check. If not, the row goes `stale` and nothing applies.
    - `reject(id, reason=...)` closes a waiting row.
    - `applied`, `rejected` and `stale` are final. Ids are content hashes, so a pass never files the same change twice.
+   - No change may leave a promoted note whose topic, body or quotes share 40+ characters verbatim with seed, tool
+     or web data (round 7, C7). The pass files such an edit, promote or pattern as `rejected`, with the reason, and
+     `approve` treats it as a failed precondition (`stale`). The store refuses it in `promote`, `tx_promote`,
+     `tx_add_note(promoted=True)` and `tx_set_body` of a promoted note.
 8. **Log.** Tokens, notes checked and changes go to `dream_runs`. The stamp closes the gate.
+
+MEMORY.md and crashes (round 7, C5): the pass's first transaction and `approve`'s transaction each write the mark
+`meta 'memory_md.dirty'` (`{"now", "seq"}`). `_write_memory` reads the mark before it renders and, after the render,
+deletes it only if it still holds what it read. `MemoryStore(root)` renders MEMORY.md again, as of the mark's `now`,
+when it opens with the mark set.
 
 `dry_run=True` runs the whole pass on a private copy of the store and throws the copy away. `describe(p)` renders one
 proposal for the owner: header `ID [status] kind target`, then `now:`, `into:`, `after:`, `quote:`, `evidence:` and
@@ -567,7 +601,8 @@ seeds but only at random. I pinned examples for three of them and for `merge-cop
 - `relink-every-pass` (P1): a volatile note, which every pass selects, whose quote moved.
 - `mark-wrong-on-one-bad-quote` (P3): a note with one quote that checks and one that is lost.
 - `wiki-uncapped` needs no pin: its mutant fails the wiki property on any store that has a wiki page, which is every
-  example (`assert pages`).
+  example (`assert pages`). (Round 7 pins it anyway, open-items C13: a catch that needs any generated example at all
+  still rests on Hypothesis generating one.)
 
 Each pin was checked on the real code (it passes) and on its mutant (`dream_r3/probe2.txt`, seed 9191, the three
 property tests only): `4 of 4 mutant runs caught`, each by a `Failing explicit example`, for instance `AssertionError:
@@ -759,7 +794,24 @@ store. The guards:
 - The exact pre-fix code (mutant `pre-fix-damaged-call`) and its parts (`pre-fix-damaged`,
   `damage-judged-on-selection`) are all caught by P1 (table above).
 
-## D4: memory.py gains new methods only
+## D4: memory.py gained new methods only in rounds 1-6; round 7 changes five
+
+Round 7 (12-15) changed existing behaviour on purpose (C5 and C7). AST compare of `git show HEAD:src/ideasim/memory.py`
+(commit 79f8c4b) against the working file:
+```
+existing 38 changed ['__init__', 'promote', 'tx_add_note', 'tx_promote', 'tx_set_body'] removed []
+added ['_grams', '_refuse_data', 'clear_memory_md_dirty', 'data_overlap', 'memory_md_dirty', 'promotion_refusal',
+       'repair_memory_md', 'tx_mark_memory_md_dirty']
+$ git diff --numstat src/ideasim/memory.py
+93	2	src/ideasim/memory.py
+```
+- `__init__` ends with `repair_memory_md()` (C5).
+- `promote`, `tx_promote`, `tx_add_note(promoted=True)` and `tx_set_body` of a promoted note raise `NotPromotable`
+  when the note would share 40+ characters with seed, tool or web data (C7). Each one checks before it writes, so a
+  refusal inside `atomic()` rolls the whole transaction back.
+- The two changed lines are the module docstring.
+
+What follows is the record of rounds 1-6.
 
 ```
 $ git diff --numstat src/ideasim/memory.py
@@ -924,9 +976,17 @@ $ PYTHONPATH=src:. pytest <scratch>/test_cli_dream_review.py      (my suggested 
 
 ## Limits
 
-- **MEMORY.md after an approval.** `approve` re-renders MEMORY.md after its transaction commits, not inside it. A
-  crash in between leaves the store right and MEMORY.md one change behind until the next approval, or the next pass
-  that gets past the quiet gate, re-renders it.
+- **MEMORY.md after an approval (closed in round 7, C5).** `approve` still renders after its transaction commits,
+  but the commit carries a mark, and the next `MemoryStore` open renders MEMORY.md again. What is left:
+  - Until something opens the store again, MEMORY.md stays one change behind. A reader that reads MEMORY.md without
+    opening the store sees the old file.
+  - Two handles that render at once can still write the file out of order. The mark is cleared only if it still
+    holds what the render read, so a later change keeps its mark, and the next open renders again.
+  - A crash mid-pass after the script phase commits is repaired the same way. The pass's later phases (model,
+    patterns, wiki) are not replayed, so the repaired MEMORY.md shows what the store holds, not what the full pass
+    would have made.
+  - `promote` and `update_body`, the owner's direct writers, do not mark or render, as before. MEMORY.md follows them
+    at the next pass or approval.
 - **The machine's reach.** The state machine reaches the two subtlest gate bugs (`revalidate-reopens`,
   `precondition-ignores-quotes`) by chance: 1 seed in 3 missed both at 100 examples, and none of 6 (seeds 0-5) missed
   at 200. Deterministic tests catch both on every seed, so the machine is a second net, not the only one. Round 4
@@ -937,16 +997,31 @@ $ PYTHONPATH=src:. pytest <scratch>/test_cli_dream_review.py      (my suggested 
   Deterministic tests cover each gated kind's revalidation (D1).
 - **Random catches.** A catch that rests only on examples Hypothesis generates at random holds at some seeds and not
   others (`merge-copies-two-rows`, D2 "Round 6"). `dream_r3/fragile.py` finds such catches in a mutation run's logs;
-  after round 6 the only one left unpinned is `wiki-uncapped`, which every generated example catches.
+  after round 6 the only one left unpinned was `wiki-uncapped`, which every generated example catches. Round 7 pins
+  it with an `@example` (C13).
 - **What the machine's cause check does not check.** `merges_and_marks_have_a_cause` accepts any applied `dedupe` row
   as the cause of a merge; it does not check that the two notes were duplicates, because the owner may edit a merged
   note's body afterwards. P3 checks that, on stores where bodies cannot change. A model merge filed as a `dedupe` row
   (`disguised-model-merge`) is caught by P3 and the AST test, not by the machine.
-- **A pattern can quote "[redacted]".** Mining reads scores, so a pattern mined while the owner had redacted a line
-  quotes that line as it then read, "[redacted]". The quote is verbatim, and the pattern still waits for approval, so
-  the gate holds. But the owner sees "[redacted]" as the pattern's support, and if approved while the line is
-  redacted, the note keeps that row. Mining could skip redacted lines when it picks quotes; that is a change to
-  `dream.py` I did not make in this round, which only changed tests.
+- **A pattern can quote "[redacted]" (closed in round 7, C6).** Mining now skips a line that contains `[redacted]`,
+  in any case, when it picks a quote. What is left:
+  - A redaction that leaves no such marker (the owner deletes or rewrites the line) is not seen as a redaction. The
+    quote is still verbatim and the gate's quote check still holds, as before.
+  - A pattern mined before the owner redacted a line keeps its quote until the pass revalidates it. Revalidation
+    then marks it `stale`, as before.
+- **Seed text laundered into memory (closed in round 7, C7).** What is left:
+  - Only a verbatim run of 40+ characters is caught, after whitespace is folded. A paraphrase, a change of case or
+    punctuation, or a shorter run passes. 40 is the task's threshold.
+  - A merge copies evidence rows into the kept note and is not checked. MEMORY.md shows only topic and body, which a
+    merge does not change, so this does not reach MEMORY.md. The kept note's evidence, the wiki and the `notes/`
+    export can still show such a quote.
+  - A note promoted before the seed doc was ingested stays promoted. It is refused only when an edit or a pattern
+    refresh would touch it.
+  - The owner's own `update_body` is not checked: it is the owner's edit, not a promotion.
+  - An owner note that quotes 40+ characters of the owner's own seed doc cannot be promoted either. The check does not
+    know who wrote the seed text.
+  - Each check scans every seed, tool and web chunk, so its cost grows with the total chunk text. I did not measure
+    it on a large seed corpus; one would want an index.
 - **P3's `wrong` check uses the store.** It reads quotes through `MemoryStore.evidence_ok`, the existing check the
   pass also uses, so a bug in that shared check would not show here. `test_memory.py` covers `check_evidence`,
   which it wraps.
@@ -990,3 +1065,291 @@ invariants, so P3's pin is its deterministic catch.
 
 With no mutant, both dream files pass with the pins and the tightened invariant: `76 passed` with the two new
 examples. The full gate's result is under "Gate" in `notes/open-items.md`.
+
+## Round 7 (12-15): C5, C6, C7, C13 (code changes)
+
+Unit `dream-memory`: the dream pass writes the owner's long-term memory, every promotion waits for the owner, and a
+crash, a redaction or laundered text must not leave memory wrong or leak what the owner hid. Files changed:
+`src/ideasim/dream.py`, `src/ideasim/memory.py`, `tests/test_dream.py`, `tests/test_memory.py` and this note.
+`tests/test_dream_gate_model.py` is unchanged. Before: commit 79f8c4b (sha256 prefixes `dream.py` `5ca92eb5`,
+`memory.py` `ef5de837`). After: `dream.py` `dadddebe`, `memory.py` `785c4817`, `tests/test_memory.py` `72f4852a`,
+`tests/test_dream.py` `4107e693`. Scratch: `/tmp/claude-0/s/211866069032/scratchpad/dream_c/` (originals in
+`orig/`, the mutant harness `mut.py`, logs in `runs/`).
+
+### C5: MEMORY.md after a crash
+
+- `memory.py`: `tx_mark_memory_md_dirty(now)` writes `meta 'memory_md.dirty' = {"now", "seq"}` inside the caller's
+  transaction. `clear_memory_md_dirty(seen)` deletes it only if it still equals `seen`, and refuses to run inside a
+  transaction. `repair_memory_md()`, called at the end of `MemoryStore.__init__`, renders again when the mark is set.
+- `dream.py`: `approve` marks in the transaction that applies the change; `_pass` marks in its first transaction
+  (the script phase). `_write_memory` reads the mark before it renders and clears what it read afterwards.
+  `rerender_memory_md` renders as of the mark's `now`, with the wiki pointer, exactly as the cut-off render would.
+- Tests (`tests/test_dream.py`):
+  - `test_a_crash_between_an_approval_and_its_render_is_repaired_when_the_store_opens`. Two seeded stores run the
+    same pass and the same approval; on one, the handle dies (`Crash`, a `BaseException`) when it starts to render.
+    The test reads the database: the approval committed (`applied`, pattern note promoted). MEMORY.md is still the
+    file from before the approval, byte for byte (the stale file). Opening the store makes it equal, byte for byte,
+    to the twin's (the repaired file). A promoted owner note expires on 2026-12-10, after the approval's time
+    (12-09) and before the day the test runs, so a repair rendered as of the wall clock would drop it and differ.
+    Once in step, an open renders nothing (a byte the test appends stays).
+  - `test_a_crash_in_a_pass_after_it_commits_a_change_is_repaired_when_the_store_opens`: the same for a pass that
+    quarantines a promoted note and dies at its render.
+  - `test_a_render_clears_only_the_mark_it_found`: a second handle marks while the first renders; the mark survives.
+  - `test_a_later_render_settles_a_crashed_approval_so_the_next_open_renders_nothing`: a guard; it passes before and
+    after.
+- Red, on the original code (`red_final.txt`): both crash tests fail at the assertion after the open, for instance
+  `test_dream.py:546: assert b'# Memory\n\...' == b"# Memory\n\..."  At index 14 diff: b'r' != b'a'`. The assertion
+  just before it, that MEMORY.md equals the stale file, passes there. The mark test fails with
+  `AttributeError: 'MemoryStore' object has no attribute 'tx_mark_memory_md_dirty'`.
+
+### C6: mined patterns never quote a redacted line
+
+- `dream.py`: `_redacted(e)` is true when the event text contains `[redacted]` in any case (the owner's redaction,
+  and the gateway's `[REDACTED]` for a secret). `mine_patterns` picks each run's quote with `_first_quotable`: the
+  best line by the same order as before that is not redacted. A redacted line's score still counts. A run with no
+  line left to quote supports the pattern unquoted; a pattern with no quote at all is not mined.
+- Tests:
+  - `test_a_mined_pattern_never_quotes_a_line_the_owner_redacted`: the quote moves to the next line of the run; the
+    pass files the pattern with quotes that check; a line redacted in part (`Students said [REDACTED] in r1`) is
+    skipped too; with every candidate line redacted, the pattern is not mined.
+  - `test_property_a_redaction_changes_which_lines_a_pattern_quotes_never_what_it_says` (40 examples): redact any
+    set of lines; each pattern mined afterwards has the same text as before, at least one quote, no quote of a
+    redacted line, and every quote checks.
+- Red, on the original code: `assert [('r1', 0, '[...id no in r2')] == [('r1', 1, 'S...id no in r2')]  At index 0
+  diff: ('r1', 0, '[redacted]') != ('r1', 1, 'Students said maybe in r1')`. The property found
+  `('objecting:Consumers', {'run_id': 'run-0', 'offset': 0, 'quote': '[redacted]'})`.
+
+### C7: seed, tool and web text laundered into a promotable note
+
+- `memory.py`: `LAUNDER_SPAN = 40`. `data_overlap(texts)` looks for a chunk whose `source_type` is not `owner` or
+  `run` (so seed, tool and web) that shares 40+ characters verbatim with any of the texts. It compares each text as
+  written and with whitespace runs folded to one space, on both sides. `promotion_refusal(topic, body, quotes)`
+  names the chunk (source type, doc path, chunk index). `promote`, `tx_promote`, `tx_add_note(promoted=True)` and
+  `tx_set_body` of a promoted note (old quotes and new) raise `NotPromotable` before they write.
+- `dream.py`: `_data_refusal` asks the store about exactly the text `_apply` would hand it. `_vet` rejects a model
+  edit or promote that fails it; `_file_patterns` files such a pattern `rejected` with the reason (`script: its text
+  shares 40 or more characters verbatim with seed data (seed.md, chunk 0), so it is never promoted`); `_precondition`
+  fails it, so `approve` marks a waiting one `stale` and applies nothing.
+- Tests (`tests/test_memory.py`):
+  - `test_promote_refuses_a_note_that_shares_40_characters_with_seed_tool_or_web_data`: 36 cases. Source (seed,
+    tool, web), note kind (run, owner), place (body, evidence quote), shared span (39, 40, 84). Each case asserts
+    first, with `difflib`, that the longest shared run is exactly the span. 39 promotes and reaches MEMORY.md; 40 and
+    84 raise `NotPromotable` naming the source, stay unpromoted and stay out of MEMORY.md.
+  - `test_the_laundering_check_folds_whitespace_and_leaves_the_owners_own_chunks_alone`: a body whose odd spaces sit
+    elsewhere than the seed's is caught only by folding both sides (the test asserts that raw comparison finds under
+    40); an owner note quoting the owner's own `owner` chunk promotes.
+  - `test_every_promotion_path_refuses_laundered_text_inside_a_transaction`: `tx_promote`, `tx_add_note(promoted)`,
+    and `tx_set_body` of a promoted note (a laundered body; a clean body with a laundered quote) each raise inside
+    `atomic()`, and the store is unchanged afterwards. An unpromoted note may still carry the text, and the clean
+    versions pass.
+- Tests (`tests/test_dream.py`):
+  - `test_seed_text_laundered_through_persona_answers_never_reaches_memory_md[before|after]`: personas repeat an
+    injected seed line. With the seed ingested before the pass, the promote and the mined pattern are filed
+    `rejected` with the reason; ingested after, `approve` returns `stale` for both. A later pass files nothing new
+    and MEMORY.md never holds the line.
+  - `test_an_edit_that_would_put_seed_text_into_a_promoted_note_never_lands[new|old]`: an edit bringing seed text
+    into a promoted note, and a clean edit of a promoted note that already quotes seed text, are both filed
+    `rejected`.
+- Red, on the original code: all 24 cases at span 40 and 84 fail with `Failed: DID NOT RAISE NotPromotable` (the 12
+  at span 39 pass, as they should); the dream tests fail with `assert 'applied' == 'stale'` and `('waiting' ==
+  'rejected')`; the other two store tests also fail with `DID NOT RAISE NotPromotable` (lines 212 and 239).
+
+Red, all at once: the final three test files against the original `dream.py` and `memory.py` (a copy of the final
+snapshot with the two originals put back, seed 0; `red2.txt`): `35 failed, 101 passed in 100.45s`. Every failure is a
+new test. The new tests that pass there are the 12 cases at span 39 (they must promote), the wiki property and the
+over-cap test (C13 pins a catch the code already made), and the settle guard. Green, the same files on the final
+code: see "Gate" below.
+
+### C13: the wiki cap pinned
+
+- `test_property_wiki_pages_are_capped_relative_to_their_sources` gains `@example(spec=WIKI_OVER_CAP, long="abcdefgh "
+  * 100)`, a store whose page is over its cap. The test now copies the spec rather than editing it in place (an
+  example's dicts are shared by every run), and also checks the cap it reads against the documented formula
+  `min(16 KiB, 512 + 1.5 x source bytes)`, not only against `page_cap`.
+- `test_a_wiki_page_over_its_cap_is_cut_at_its_cap`: the same spec, built directly; the page says `page cap 557
+  bytes`, keeps one item and ends `- ... 2 more not shown (page cap 557 bytes)`.
+- M4, with a Hypothesis profile that runs only explicit examples (`plug/explicit_only.py`:
+  `settings.register_profile("explicit-only", phases=[Phase.explicit])`), `-k "wiki_pages_are_capped or
+  over_its_cap"`, each mutant on its own copy:
+  ```
+  m4-before (original tests):  baseline rc=0 "1 skipped"   (no explicit example, so Hypothesis runs nothing)
+    wiki-uncapped MISSED, page-ignores-cap MISSED, fit-ignores-cap MISSED      0 of 3 mutants caught
+  m4-after (round 7 tests):    baseline rc=0 "2 passed"
+    wiki-uncapped    caught  2 failed  [both tests]  Failing explicit example: test_property_wiki_pages_...
+    page-ignores-cap caught  2 failed  [both tests]  (explicit example)
+    fit-ignores-cap  caught  2 failed  [both tests]  (explicit example)       3 of 3 mutants caught
+  ```
+
+### Mutants
+
+`mut.py` puts 29 mutants of the round 7 code on their own copies of the snapshot (`src/`, `tests/`, `fixtures/`,
+`specs/`) and runs the three test files there, seed 0, Hypothesis's default profile (`runs/all-s0/`, `all-s0.txt`).
+Baseline: `135 passed in 123.56s`. Result: **`29 of 29 mutants caught; missed: []`**. The snapshot predates the
+restored `def` line below (135 tests, not 136): the restored test's body ran inside the edit test there, so no
+catch depends on it.
+
+| Item | Mutant | What it breaks | Failed | Caught by |
+|---|---|---|---|---|
+| C5 | approve-no-mark | approve does not mark | 1 | crash between an approval and its render |
+| C5 | pass-no-mark | the pass does not mark | 1 | crash in a pass after it commits |
+| C5 | open-no-repair | opening the store does not repair | 2 | both crash tests |
+| C5 | render-never-clears | the render leaves the mark | 4 | crash test, settle guard, two fixpoint tests |
+| C5 | repair-at-wall-clock | the repair renders as of the wall clock | 1 | crash between an approval and its render |
+| C5 | clear-ignores-seen | the render clears a mark set during it | 1 | a render clears only the mark it found |
+| C6 | mining-quotes-redacted | mining quotes redacted lines again | 2 | redacted-line test, redaction property |
+| C6 | redacted-case-sensitive | `[REDACTED]` is not seen | 1 | redacted-line test |
+| C6 | redacted-whole-line-only | a line redacted in part is not seen | 1 | redacted-line test |
+| C6 | redacted-not-counted | a redacted line's score stops counting | 3 | redacted-line test, redaction property, `test_an_approved_pattern_lands_only_while_it_holds_as_drafted[redacted]` (existing) |
+| C7 | promote-no-check | `promote` does not check | 25 | the 24 span cases at 40 and 84, whitespace test |
+| C7 | tx-promote-no-check | `tx_promote` does not check | 1 | every promotion path |
+| C7 | tx-add-note-no-check | `tx_add_note(promoted)` does not check | 1 | every promotion path |
+| C7 | tx-set-body-no-check | `tx_set_body` does not check | 1 | every promotion path |
+| C7 | span-39 | the span is 39 | 12 | the 12 cases at span 39 |
+| C7 | span-41 | the span is 41 | 13 | the 12 cases at span 40, every promotion path |
+| C7 | no-fold-note | the note's whitespace is not folded | 1 | whitespace test |
+| C7 | no-fold-chunk | the chunk's whitespace is not folded | 1 | whitespace test |
+| C7 | owner-chunks-count | owner and run chunks count as data | 1 | whitespace test |
+| C7 | quotes-ignored | evidence quotes are not checked | 16 | the 12 quote cases at 40 and 84, laundered through persona answers [before] and [after], edit test [old], every promotion path |
+| C7 | body-ignored | the body is not checked | 13 | the 12 body cases at 40 and 84, whitespace test |
+| C7 | precondition-no-launder | approve does not re-check | 1 | laundered through persona answers [after] |
+| C7 | vet-promote-no-launder | the pass files a laundered promote | 1 | laundered through persona answers [before] |
+| C7 | vet-edit-no-launder | the pass files a laundered edit | 2 | edit test [new], [old] |
+| C7 | file-patterns-no-launder | the pass files a laundered pattern | 1 | laundered through persona answers [before] |
+| C7 | refusal-ignores-old-quotes | an edit's check forgets the note's old quotes | 1 | edit test [old] |
+| C13 | wiki-uncapped | `page_cap` returns 10**9 | 2 | wiki property (explicit example), over-cap test |
+| C13 | page-ignores-cap | the page writer ignores the cap | 2 | wiki property (explicit example), over-cap test |
+| C13 | fit-ignores-cap | every item fits | 2 | wiki property (explicit example), over-cap test |
+
+Seven mutants were caught only after I strengthened a test, which is why those tests have the parts they have:
+`repair-at-wall-clock` (the crash test's owner note that expires after the approval's time), `redacted-case-sensitive`
+and `redacted-whole-line-only` (the `Students said [REDACTED] in r1` step), `clear-ignores-seen` (the compare-and-clear
+test), `no-fold-note` and `no-fold-chunk` (odd whitespace on both sides), `refusal-ignores-old-quotes` (the `[old]`
+edit case).
+
+Not run this round: the 95 mutants of rounds 1-6. All 95 still apply to the new files except
+`evidence-unchecked-edit`, whose target line moved (the `_vet` edit branch gained the laundering check after it); the
+harness's copy of it is re-targeted. With the machine loaded by other agents, a 95-mutant run (about an hour) did not
+fit. The tests that caught them are unchanged, except the tightened wiki property, and pass in the gate (below);
+whether each still catches its mutant on the new code was not re-run.
+
+### A test I broke and restored
+
+While inserting the C5 tests I dropped the `def` line of
+`test_the_pass_reaches_models_only_as_dream_and_dream_judge_through_the_gateway`, so its body ran inside the new
+edit test instead of on its own. A collection diff against the original file found it before the gate; the `def`
+line is back. An AST compare of every function and class in the three test files, original against final, now
+gives: `test_dream.py` 66 defs, none missing, one changed (the wiki property, above); `test_memory.py` 12, none
+missing or changed; `test_dream_gate_model.py` 49, none missing or changed. No assertion was removed or loosened.
+
+### Gate (12-15, shared tree)
+
+- Full gate, `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX`, 04:19-04:24 UTC: `1 failed, 670 passed
+  in 288.28s`, exit 1. Rerun 04:24-04:29: `1 failed, 670 passed in 314.61s`, exit 1. No xfail, xpass or skip. Both
+  times the one failure is `tests/test_security.py::test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets`:
+  `GatewayError: refusing to call the claude CLI for role 'worker' with no system prompt` at
+  `src/ideasim/gateway.py:318`, which another unit is changing (the test sends `system=""`). It fails the same way in a
+  copy of the live tree with the original `dream.py` and `memory.py` put back (`dream_c/sec/`), so it is not this
+  unit's. Every test in the three dream and memory files passed in both runs.
+- The unit's three files on the final tree (`pytest tests/test_dream.py tests/test_dream_gate_model.py tests/test_memory.py`,
+  `green_final2.txt`): `136 passed in 85.42s`; before this round the same files gave `87 passed`.
+- User path, `bash scripts/smoke_cli.sh <empty dir>` (mock backend), 04:19-04:22 UTC: `# result: every step exited as
+  expected`, exit 0. Afterwards the smoke store holds no `memory_md.dirty` mark, and MEMORY.md lists the pattern
+  note the smoke run approved.
+
+## Round 8 (12-15): the check of round 7
+
+The independent check (round 1 of at most 2) found M1 to M4 met. It found M5 not met because the full gate failed
+twice, both times on one test only:
+`tests/test_security.py::test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets`. Smoke passed
+and no test was weakened. This round changes only this note. The unit's files are byte-identical to round 7 (sha256
+prefixes): `dream.py` `dadddebe`, `memory.py` `785c4817`, `tests/test_dream.py` `4107e693`, `tests/test_memory.py`
+`72f4852a`, and `tests/test_dream_gate_model.py` `796dc803`, which is the same as at 79f8c4b. Scratch:
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r8/`.
+
+### Why the gate fails, and why the fix is not in this unit
+
+- The harness-audit unit's L5 (open item C12) made `ClaudeCLIBackend.__call__` refuse an empty or whitespace-only
+  system prompt before the CLI starts (`src/ideasim/gateway.py:317`). The test calls that backend with `system=""`
+  (`tests/test_security.py:169`), so it stops at the refusal: `GatewayError: refusing to call the claude CLI for
+  role 'worker' with no system prompt`.
+- `tests/test_security.py` is byte-identical to 79f8c4b. `gateway.py` changed in this round (`25fde2cb`), and
+  neither file is this unit's.
+- The harness unit wrote the fix as item 1 under "Changes another owner applies" in
+  `notes/audit/harness-audit.md`. It changes `""` to `"sys"` in the three direct `ClaudeCLIBackend` calls of
+  `tests/test_security.py` (lines 116, 124 and 169) and leaves every assertion as it is. As a unified diff it is
+  `/tmp/claude-0/s/211866069032/scratchpad/hb2/sec/test_security.patch`. It had not been applied when this round
+  ran.
+- No change to `dream.py`, `memory.py` or this unit's tests can make that test pass. The test builds the backend
+  request itself and never touches the memory store or the dream pass.
+
+### Evidence
+
+- **Live tree, gate 1:** `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEXs`, 05:07:43-05:12:47 UTC,
+  gave `1 failed, 673 passed in 301.25s`, exit 1 (`gate1.txt`). The one failure is the test above. There was no
+  skip, xfail, xpass or error, so all 136 tests in the unit's three files passed.
+- **Live tree, gate 2:** the same command, 05:17:36-05:21:52 UTC, gave `1 failed, 673 passed in 253.36s`, exit 1
+  (`gate2.txt`), with the same single failure and no skip, xfail, xpass or error.
+- **Attribution:** in a copy of the live tree with only `gateway.py` taken from 79f8c4b (`gw79/`),
+  `tests/test_security.py` gives `9 passed`.
+- **The gate with the harness unit's edit applied** (`patched/`): this is a copy of the live tree taken at 05:12.
+  It has `src/`, `tests/`, `fixtures/`, `scripts/` and `specs/`, with `models/` linked. `test_security.patch` was
+  applied with `patch -p1`, and `diff` shows exactly the three `""` to `"sys"` lines. After both live gates, every
+  `src/ideasim/*.py` and `tests/*.py` still matched the copy except `tests/test_security.py`. The command was the
+  copy's `scripts/check.sh` with `PYTHONPATH=<copy>/src` (`ideasim.__file__` resolves into the copy) and the
+  repo's `.venv`. It ran 05:12:59-05:17:30 UTC and gave `674 passed in 268.11s`, exit 0, with no skip, xfail, xpass,
+  error or scorer warning (`gate_patched.txt`).
+- **Smoke:** `bash scripts/smoke_cli.sh <empty dir>`, 05:12:59-05:15:23 UTC, gave `# result: every step exited as
+  expected`, exit 0 (`smoke.txt`). All 15 `rc=` lines match their expected codes. Afterwards the smoke store's
+  `meta` table holds only `dream.stamp` and `seq`, with no `memory_md.dirty` row. MEMORY.md line 3 lists `[pattern:
+  objecting:Consumers]`, the pattern the smoke run approved.
+
+M5 holds for this unit's files once the harness unit's item 1 is applied. It is the only edit that remains, and it
+goes to `tests/test_security.py`, a file this unit does not own.
+
+## Round 9 (12-15): the second check of round 7
+
+The independent check (round 2 of at most 2) again found M1 to M4 met and M5 not met. The cause is the one from
+round 8, and so is the gate's single failure:
+`tests/test_security.py::test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets`. The checker
+reached the same result I did: a copy of the live tree with the harness unit's edit applied passed (`674 passed`),
+and no test of this unit was weakened.
+
+Between round 8 and this round (checked at 05:38 and 05:53 UTC), no file involved changed. `tests/test_security.py`
+is still `8c1105f7`, byte-identical to 79f8c4b. `gateway.py` is still `25fde2cb`, with the L5 refusal at line 317.
+The edit is still item 1 under "Changes another owner applies" in `notes/audit/harness-audit.md`, as the patch
+`/tmp/claude-0/s/211866069032/scratchpad/hb2/sec/test_security.patch`. This round changes only this note, and the
+unit's five files keep their round-7 hashes: `dream.py` `dadddebe`, `memory.py` `785c4817`, `tests/test_dream.py`
+`4107e693`, `tests/test_memory.py` `72f4852a`, and `tests/test_dream_gate_model.py` `796dc803` (the last is unchanged
+since 79f8c4b). The scratch files are under `/tmp/claude-0/s/211866069032/scratchpad/dream_r9/`.
+
+### Evidence
+
+- **Live tree, gate 1:** the command was `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEXs`. It ran
+  05:39:24-05:44:22 UTC and gave `1 failed, 673 passed in 296.12s`, exit 1 (`gate1.txt`). The one failure is the
+  test above, stopping at `src/ideasim/gateway.py:318: GatewayError`. There was no skip, xfail, xpass or error. The
+  unit's three files collect 136 tests, and every one passed.
+- **Live tree, gate 2:** the same command, 05:49:26-05:53:21 UTC, gave `1 failed, 673 passed in 231.52s`, exit 1
+  (`gate2.txt`). The failure was the same one, with no skip, xfail, xpass or error.
+- **The gate with the edit applied** (`patched/`): this copy of `src/`, `tests/`, `fixtures/`, `scripts/`, `specs/`
+  and `pyproject.toml` was taken at 05:40:05, with `models/` and `.venv` linked. After `patch -p1`, `diff` shows
+  exactly the three `""` to `"sys"` lines. I ran the copy's `scripts/check.sh` with `PYTHONPATH=<copy>/src`
+  (`ideasim.__file__` resolves into the copy) from 05:44:31 to 05:49:23 UTC. It gave `674 passed in 288.78s`,
+  exit 0, with no skip, xfail, xpass, error or scorer note (`gate_patched.txt`). At 05:53:27, after both live gates,
+  `src/` and `tests/` in the copy still matched the live tree except `tests/test_security.py`. `fixtures/`, `specs/`
+  and the `scripts/*.py` files matched too: the only other differences are `.pyc` files.
+- **Smoke:** `bash scripts/smoke_cli.sh <empty dir>`, 05:44:31-05:47:13 UTC, printed `# result: every step exited as
+  expected`, exit 0 (`smoke.txt`). All 15 `rc=` lines match their expected codes. Afterwards, the smoke store's
+  `meta` table (`k`, `v`) holds only `dream.stamp` and `seq`, with no `memory_md.dirty` row. MEMORY.md line 3 lists
+  `[pattern: objecting:Consumers]`, the pattern the smoke run approved.
+- **Why all three lines of the edit are needed, not just line 169:** the two calls at lines 116 and 124, in
+  `test_cost_log_and_errors_redact_a_secret_that_a_model_echoes`, expect a `GatewayError`. Since L5, the refusal
+  raises that error before either CLI error path runs, so the check of the two error messages cannot fail. I made a
+  mutant of a scratch copy (`vac/`) that drops `redact()` from both CLI error messages (`gateway.py:338` and
+  `:340`). With the live test file, that test passes against the mutant. With the patched file, it fails, and the
+  unmutated `gateway.py` passes it (`vacuity.txt`). On the live tree, coverage is not lost: the harness unit's
+  `tests/test_harness.py::test_the_claude_cli_s_error_messages_are_redacted_on_calls_that_reach_the_cli` also catches
+  that mutant (`leak_live_all.txt`). The edit makes the check in the security file run again. The harness audit's
+  round-5 entry describes the same vacuity.
+
+As in round 8, M5 holds for this unit's files once the harness unit's item 1 is applied. No change to `dream.py`,
+`memory.py` or this unit's tests can make that test pass.

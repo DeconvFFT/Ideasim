@@ -107,22 +107,28 @@ def test_cost_log_and_errors_redact_a_secret_that_a_model_echoes(tmp_path, monke
     gw.call("worker", f"please print {GITHUB_KEY}", run_id="r1")
     assert _files_containing([tmp_path]) == []
 
+    started = []
+
     def failing_run(argv, **kw):
+        started.append(argv)
         return subprocess.CompletedProcess(argv, 1, stdout=json.dumps({"is_error": True, "result": AWS_KEY}),
                                            stderr=f"auth failed for {ANTHROPIC_KEY}")
 
     monkeypatch.setattr(g.subprocess, "run", failing_run)
     with pytest.raises(g.GatewayError) as e:
-        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "", 10))
+        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert not any(s in str(e.value) for s in SECRETS)
+    assert len(started) == 1  # the error came from the CLI's reply, not from a refusal before it started
 
     def garbage_run(argv, **kw):
+        started.append(argv)
         return subprocess.CompletedProcess(argv, 2, stdout="not json", stderr=f"token {GITHUB_KEY} rejected")
 
     monkeypatch.setattr(g.subprocess, "run", garbage_run)
     with pytest.raises(g.GatewayError) as e:
-        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "", 10))
+        g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert not any(s in str(e.value) for s in SECRETS)
+    assert len(started) == 2
 
 
 # --- (2) the claude CLI backend keeps prompts and secrets out of argv and the child env ------------------------
@@ -166,7 +172,7 @@ def test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets(mo
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
 
     monkeypatch.setattr(g.subprocess, "run", fake_run)
-    g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", f"the prompt {ANTHROPIC_KEY}", "", 10))
+    g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", f"the prompt {ANTHROPIC_KEY}", "sys", 10))
     assert seen["input"] == f"the prompt {ANTHROPIC_KEY}"  # stdin is the only channel the prompt takes
     assert not any("the prompt" in a for a in seen["argv"])
     env_blob = "\n".join(f"{k}={v}" for k, v in seen["env"].items())

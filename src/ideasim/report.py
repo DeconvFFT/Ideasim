@@ -191,9 +191,11 @@ def render_md(rep: dict) -> str:
     L += ["", "## Caveats", ""] + [f"- {x}" for x in rep["caveats"]]
     cost = rep.get("cost", {})
     L += ["", "## Cost", "", f"Notional ${cost.get('usd', 0):.4f}, {cost.get('tokens', 0)} tokens "
-          f"({cost.get('note', '')}).", "", "| Role | Model | Calls | Tokens in | Tokens out | USD |",
-          "|---|---|---|---|---|---|"]
+          f"({cost.get('note', '')}).", "",
+          "| Role | Model | Calls | Tokens in | of which cache read | of which cache write | Tokens out | USD |",
+          "|---|---|---|---|---|---|---|---|"]
     for role, r in sorted(cost.get("by_role", {}).items()):
         L.append(f"| {role} | {rep['models'].get(role, '')} | {r['calls']} | {r['input_tokens']} | "
-                 f"{r['output_tokens']} | {r['usd']:.4f} |")
+                 f"{r.get('cache_read_tokens', 0)} | {r.get('cache_write_tokens', 0)} | {r['output_tokens']} | "
+                 f"{r['usd']:.4f} |")
     return "\n".join(L) + "\n"

@@ -30,6 +30,11 @@ Why it is safe, in one place:
   exactly the change an id names and a pass never files the same change twice.
 - A quiet pass writes nothing; with the gate bypassed a pass is a fixpoint except for its own log row and stamp.
 - dry_run runs the whole pass on a private copy of the store and throws the copy away.
+- MEMORY.md never stays behind the store: approve() and the pass mark it dirty in the transaction of their first
+  change, their render clears the mark, and a store that opens with the mark set renders it again (C5).
+- A mined pattern never quotes a line the owner redacted; the line's score still counts (C6).
+- No promoted note repeats 40+ characters of seed, tool or web data, in its topic, body or quotes: the store refuses
+  it on every promotion path, the pass files such a change rejected, and approve() marks it stale (C7).
 specs/dream_gate.tla models the gate; tests/test_dream_gate_model.py checks that model and this code against it.
 """
 from __future__ import annotations
@@ -61,6 +66,7 @@ STAMP_KEY = "dream.stamp"
 VOLATILE_DAYS = 14                  # a note expiring this soon is re-verified every pass
 DAMAGED_MIN, DAMAGED_RATIO = 3, 0.5  # a run where half of 3+ citations fail looks damaged, not wrong
 MIN_PATTERN_RUNS = 2                # a pattern needs 2+ runs and 2/3 of the runs where it could show
+REDACTED = "[redacted]"             # what the owner's redaction leaves in a transcript line; never quoted by mining
 EVENT_CHARS = 600                   # event text shown to the model per citation
 BODY_MAX = 1000
 MAX_QUOTES = 5
@@ -487,6 +493,7 @@ def _pass(store: MemoryStore, gw: Gateway | None, now: str, caps: Caps, reason: 
         res.caps_hit.append(f"notes: {len(backlog)} left for the next pass")
     budget = _Budget(caps.auto)
     with store.atomic():
+        store.tx_mark_memory_md_dirty(now)  # with the pass's first changes: MEMORY.md is behind until _write_memory
         checked, quarantined = _script_phase(store, corpus, run_id, now, selected, res, budget)
     if budget.hit:
         res.caps_hit.append("auto: the rest waits for the next pass")
@@ -739,6 +746,9 @@ def _vet(item, shown: dict[int, dict], corpus: _Corpus) -> tuple[str, str, dict,
             return "reject", kind, payload, ev, "script: the body is unchanged"
         if not ev or bad:
             return "reject", kind, payload, ev, no_ev
+        laundered = _data_refusal(corpus.store, kind, payload, ev)
+        if laundered:
+            return "reject", kind, payload, ev, "script: " + laundered
         return "ok", kind, payload, ev, why
     if kind == "delete":
         payload = {"note": nid, "before": _before(n)}
@@ -753,6 +763,9 @@ def _vet(item, shown: dict[int, dict], corpus: _Corpus) -> tuple[str, str, dict,
             return "reject", kind, payload, [], f"script: {n['source_type']} notes are never promoted (source rule)"
         if n["status"] != "active" or n["promoted"]:
             return "reject", kind, payload, [], "script: only an active, unpromoted note is promoted"
+        laundered = _data_refusal(corpus.store, kind, payload, [])
+        if laundered:
+            return "reject", kind, payload, [], "script: " + laundered
         return "ok", kind, payload, [], why
     into = item.get("into")  # merge
     if not _is_int(into) or into not in shown:
@@ -907,6 +920,17 @@ def _quote(run: str, off: int, e: dict) -> dict | None:
     return {"run_id": run, "offset": off, "quote": q} if q.strip() else None
 
 
+def _redacted(e: dict) -> bool:
+    """A line the owner redacted, wholly or in part (REDACTED, any case: the gateway's secret mark too)."""
+    return REDACTED in _event_text(e).lower()
+
+
+def _first_quotable(rows: list, key) -> tuple[int, dict] | None:
+    """The first (offset, event) by `key` that is not redacted: mining counts a redacted line's score, but never
+    quotes it (open-items C6)."""
+    return next((r for r in sorted(rows, key=key) if not _redacted(r[1])), None)
+
+
 def _mean(rows) -> float:
     return sum(e["score"] for _, e in rows) / len(rows)
 
@@ -915,7 +939,10 @@ def mine_patterns(store: MemoryStore) -> list[dict]:
     """Cross-run patterns from the transcripts' answer events, each relative within its run (SPEC 3: relative results,
     never absolute levels): segments whose mean intent score on the base variant sits below the run's mean, offers
     that rank first on the base variant, framings (neutral = base, own, competitor) that score highest. A pattern
-    holds in 2+ runs and in 2/3 of the runs where it could show; each carries one quote per supporting run."""
+    holds in 2+ runs and in 2/3 of the runs where it could show; each carries one quote per supporting run, from the
+    line that shows it best among those the owner has not redacted. A redacted line still counts by its score, so a
+    redaction changes which line a pattern quotes, never what it says; a run with no line left to quote supports it
+    unquoted, and a pattern with no quote at all is not mined."""
     tables: dict[str, dict[str, dict]] = {"objecting": {}, "offer": {}, "framing": {}}
 
     def tally(kind: str, label: str, hit: bool, ev: dict | None) -> None:
@@ -948,8 +975,8 @@ def mine_patterns(store: MemoryStore) -> list[dict]:
             overall = _mean([r for v in by_seg.values() for r in v])
             for seg in sorted(by_seg):
                 low = _mean(by_seg[seg]) < overall - 1e-9
-                i, e = min(by_seg[seg], key=lambda r: (r[1]["score"], r[0]))
-                tally("objecting", seg, low, _quote(run, i, e) if low else None)
+                pick = _first_quotable(by_seg[seg], lambda r: (r[1]["score"], r[0])) if low else None
+                tally("objecting", seg, low, _quote(run, *pick) if pick else None)
         by_offer: dict[str, list] = {}
         for i, e in base:
             if _label(e.get("offer")):
@@ -957,8 +984,8 @@ def mine_patterns(store: MemoryStore) -> list[dict]:
         if len(by_offer) >= 2:
             best = winner(by_offer)
             for o in sorted(by_offer):
-                i, e = max(by_offer[o], key=lambda r: (r[1]["score"], -r[0]))
-                tally("offer", o, o == best, _quote(run, i, e) if o == best else None)
+                pick = _first_quotable(by_offer[o], lambda r: (-r[1]["score"], r[0])) if o == best else None
+                tally("offer", o, o == best, _quote(run, *pick) if pick else None)
         fmap = {"base": "neutral", "framing-own": "own", "framing-competitor": "competitor"}
         offers = {e.get("offer") for _, e in rows if e.get("variant") in ("framing-own", "framing-competitor")}
         by_frame: dict[str, list] = {}
@@ -968,8 +995,8 @@ def mine_patterns(store: MemoryStore) -> list[dict]:
         if len(by_frame) >= 2:
             best = winner(by_frame)
             for f in sorted(by_frame):
-                i, e = max(by_frame[f], key=lambda r: (r[1]["score"], -r[0]))
-                tally("framing", f, f == best, _quote(run, i, e) if f == best else None)
+                pick = _first_quotable(by_frame[f], lambda r: (-r[1]["score"], r[0])) if f == best else None
+                tally("framing", f, f == best, _quote(run, *pick) if pick else None)
 
     text = {"objecting": "Segment '{}' scored below the run average in {} of {} runs.",
             "offer": "Offer '{}' ranked first in {} of {} runs.",
@@ -990,7 +1017,8 @@ def _pattern_note(store: MemoryStore, topic: str):
 
 
 def _file_patterns(store: MemoryStore, run_id: str, res: DreamResult, caps: Caps, patterns: list[dict]) -> None:
-    """A mined pattern becomes a gated proposal to add (or refresh) a promoted pattern note: it would reach MEMORY.md."""
+    """A mined pattern becomes a gated proposal to add (or refresh) a promoted pattern note: it would reach MEMORY.md.
+    One whose quotes repeat seed, tool or web data is filed rejected, with the reason, and never waits."""
     room = caps.proposals - len(res.proposed)
     for pat in patterns:
         topic = f"pattern: {pat['key']}"
@@ -1001,6 +1029,11 @@ def _file_patterns(store: MemoryStore, run_id: str, res: DreamResult, caps: Caps
                    "replaces": {"note": cur["id"], "body": cur["body"]} if cur is not None else None}
         pid = _pid("pattern", payload, pat["evidence"])
         if _exists(store, pid):
+            continue
+        laundered = _data_refusal(store, "pattern", payload, pat["evidence"])
+        if laundered:  # its quotes repeat seed, tool or web data: filed as refused, so the owner sees why (C7)
+            _file(store, run_id, pid, "pattern", payload, pat["evidence"], "rejected", "script: " + laundered)
+            res.rejected.append(pid)
             continue
         if room <= 0:
             res.caps_hit.append("proposals: mined patterns left for the next pass")
@@ -1015,7 +1048,37 @@ def _file_patterns(store: MemoryStore, run_id: str, res: DreamResult, caps: Caps
 
 def _precondition(store: MemoryStore, row: dict, mined: dict | None = None) -> str | None:
     """Why a gated change may not apply now (None: it may). The target must be exactly as drafted and the quotes must
-    still check: easerdr's `git apply --check` before a hunk lands."""
+    still check: easerdr's `git apply --check` before a hunk lands. Nor may it leave a promoted note repeating seed,
+    tool or web data, which the store would refuse mid-transaction (open-items C7)."""
+    why = _target_moved(store, row, mined)
+    if why is None:
+        why = _data_refusal(store, row["kind"], row["payload"], row["evidence"])
+    return why
+
+
+def _data_refusal(store: MemoryStore, kind: str, p: dict, ev: list) -> str | None:
+    """Why this change would leave a promoted note repeating seed, tool or web data (None: it would not). It asks the
+    store about exactly the text the store's own promotion check will see when _apply makes the change: tx_promote
+    the note as it is, tx_add_note the new pattern note, tx_set_body a promoted note's old quotes and the new body
+    and quotes. A merge copies quotes but changes no promoted text, and a delete promotes nothing."""
+    if kind not in ("promote", "edit", "pattern"):
+        return None
+    quotes = [e["quote"] for e in ev if isinstance(e, dict) and isinstance(e.get("quote"), str)]
+    if kind == "pattern" and p.get("replaces") is None:
+        why = store.promotion_refusal(p["topic"], p["body"], quotes)
+    else:
+        n = _note(store, p["replaces"]["note"] if kind == "pattern" else p.get("note"))
+        if n is None or (kind == "edit" and not n["promoted"]):
+            return None
+        old = [e["quote"] for e in n["evidence"]]
+        if kind == "promote":
+            why = store.promotion_refusal(n["topic"], n["body"], old)
+        else:  # an edit of a promoted note, or a refresh of a pattern note (promoted by the same approval)
+            why = store.promotion_refusal(n["topic"], p["body"], old + quotes)
+    return f"its text {why}, so it is never promoted" if why else None
+
+
+def _target_moved(store: MemoryStore, row: dict, mined: dict | None = None) -> str | None:
     kind, p, ev = row["kind"], row["payload"], row["evidence"]
     if kind in ("edit", "delete", "pattern") and not (ev and all(
             store.evidence_ok(Evidence(e["run_id"], e["offset"], e["quote"])) for e in ev)):
@@ -1155,10 +1218,10 @@ def approve(store: MemoryStore, pid: str, *, now: str) -> str:
         else:
             _apply(store, row)
             store.db.execute("UPDATE proposals SET status='applied', reason=? WHERE id=?", ("approved by the owner", pid))
+            store.tx_mark_memory_md_dirty(now)  # committed with the change; the render below clears it (C5)
             out = "applied"
     if out == "applied":
-        pages = sum(1 for p in (store.root / "wiki").glob("*.md") if p.read_text(errors="replace").startswith(WIKI_MARKER))
-        _write_memory(store, now, pages)
+        _write_memory(store, now, _wiki_pages(store))
     return out
 
 
@@ -1261,15 +1324,33 @@ def _write_wiki(store: MemoryStore, corpus: _Corpus, res: DreamResult, patterns:
     return kept
 
 
+def _wiki_pages(store: MemoryStore) -> int:
+    return sum(1 for p in (store.root / "wiki").glob("*.md") if p.read_text(errors="replace").startswith(WIKI_MARKER))
+
+
+def rerender_memory_md(store: MemoryStore) -> None:
+    """MEMORY.md as the render a crash cut off would have written it: as of the time the mark holds, with the pointer
+    to the generated wiki pages on disk. MemoryStore calls this when it opens with the mark set; the render clears
+    the mark. A mark that does not parse (a hand edit) renders as of now."""
+    try:
+        now = _utc(json.loads(store.memory_md_dirty() or "")["now"])
+    except (ValueError, TypeError, KeyError):
+        now = _utc(datetime.now(timezone.utc).isoformat())
+    _write_memory(store, now, _wiki_pages(store))
+
+
 def _write_memory(store: MemoryStore, now: str, pages: int) -> tuple[int, int]:
     """MEMORY.md: the store's own renderer (promoted, active, unexpired run/owner notes, in budget), plus a pointer to
-    the wiki only when it still fits the budget. The pointer carries no note text."""
+    the wiki only when it still fits the budget. The pointer carries no note text. Once written, MEMORY.md is in
+    step with the store, so the dirty mark it found is cleared."""
+    seen = store.memory_md_dirty()
     md = store.render_memory_md(now)
     if pages:
         more = md + f"\n## Wiki\n- {pages} generated pages in wiki/, start at wiki/_index.md\n"
         if more.count("\n") <= MEMORY_MAX_LINES and len(more.encode()) <= MEMORY_MAX_BYTES:
             md = more
             _atomic_write(store.root / "MEMORY.md", md)
+    store.clear_memory_md_dirty(seen)
     return md.count("\n"), len(md.encode())
 
 

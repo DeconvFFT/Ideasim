@@ -8,7 +8,13 @@ Layout under `root`:
   ideasim.db                   notes, evidence, chunks, runs, proposals, dream_runs
 
 Every note carries evidence: (run id, event offset, a quote that appears in that event). Notes from seed docs,
-tool output or web pages keep their source type and can never be promoted into MEMORY.md.
+tool output or web pages keep their source type and can never be promoted into MEMORY.md. Nor can a run or owner
+note that repeats such data: one whose topic, body or any evidence quote shares LAUNDER_SPAN or more characters
+verbatim with a seed, tool or web chunk (a persona that obeys an injected seed line repeats it in run data).
+
+A change that alters what MEMORY.md lists marks it dirty (meta key MEMORY_DIRTY_KEY) in the change's own transaction;
+the render after the commit clears the mark, and opening a store with the mark set renders MEMORY.md again. So a
+crash between the commit and the render never leaves MEMORY.md behind the store.
 """
 from __future__ import annotations
 
@@ -24,6 +30,8 @@ SOURCE_TYPES = ("owner", "run", "seed", "tool", "web")
 PROMOTABLE = ("owner", "run")
 MEMORY_MAX_LINES = 200
 MEMORY_MAX_BYTES = 25 * 1024
+LAUNDER_SPAN = 40                    # characters a promoted note may not share verbatim with seed, tool or web data
+MEMORY_DIRTY_KEY = "memory_md.dirty"  # meta key: set while MEMORY.md may be behind the store
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
@@ -100,6 +108,15 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or "misc"
 
 
+def _grams(text: str) -> set[str]:
+    """Every LAUNDER_SPAN-character run of a text, as written and with runs of whitespace folded to one space. Two
+    texts share LAUNDER_SPAN or more characters verbatim (in either form) exactly when their sets meet."""
+    out: set[str] = set()
+    for t in {text, " ".join(text.split())}:
+        out.update(t[i:i + LAUNDER_SPAN] for i in range(len(t) - LAUNDER_SPAN + 1))
+    return out
+
+
 class MemoryStore:
     def __init__(self, root: Path):
         self.root = Path(root)
@@ -111,6 +128,7 @@ class MemoryStore:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.commit()
+        self.repair_memory_md()
 
     # --- transcripts (source of truth) ---
     def _tpath(self, run_id: str) -> Path:
@@ -197,6 +215,7 @@ class MemoryStore:
         n = self.get_note(nid)
         if n["source_type"] not in PROMOTABLE:
             raise NotPromotable(f"note {nid} comes from {n['source_type']!r} data and is never promoted")
+        self._refuse_data(f"note {nid}", n["topic"], n["body"], [e["quote"] for e in n["evidence"]])
         with self.db:
             self.db.execute("UPDATE notes SET promoted=1, updated_seq=? WHERE id=?", (self._seq(), nid))
 
@@ -246,6 +265,39 @@ class MemoryStore:
             "ORDER BY bm25(chunks_fts), c.id LIMIT ?", (_fts_query(query), limit))
         return [dict(r) for r in rows]
 
+    def data_overlap(self, texts) -> dict | None:
+        """The first chunk of seed, tool or web data (any chunk not ingested as run or owner data) that shares
+        LAUNDER_SPAN or more characters verbatim with one of `texts`, as {source_type, doc_path, idx}; None when no
+        chunk does. Runs of whitespace count as one space on both sides: a persona repeating a seed line rarely keeps
+        its line breaks. Read only."""
+        rows = self.db.execute(
+            f"SELECT source_type, doc_path, idx, text FROM chunks WHERE source_type NOT IN "
+            f"({','.join('?' * len(PROMOTABLE))}) ORDER BY id", PROMOTABLE).fetchall()
+        if not rows:
+            return None
+        grams = set().union(*(_grams(t) for t in texts if isinstance(t, str)))
+        if not grams:
+            return None
+        for r in rows:
+            for t in {r["text"], " ".join(r["text"].split())}:
+                if any(t[i:i + LAUNDER_SPAN] in grams for i in range(len(t) - LAUNDER_SPAN + 1)):
+                    return {"source_type": r["source_type"], "doc_path": r["doc_path"], "idx": r["idx"]}
+        return None
+
+    def promotion_refusal(self, topic: str, body: str, quotes: list[str]) -> str | None:
+        """Why a promoted note with this topic, body and these evidence quotes would launder seed, tool or web data
+        into MEMORY.md (None: it would not). It names the chunk, never the shared text."""
+        hit = self.data_overlap([topic, body, *quotes])
+        if hit is None:
+            return None
+        return (f"shares {LAUNDER_SPAN} or more characters verbatim with {hit['source_type']} data "
+                f"({hit['doc_path']}, chunk {hit['idx']})")
+
+    def _refuse_data(self, what: str, topic: str, body: str, quotes: list[str]) -> None:
+        why = self.promotion_refusal(topic, body, quotes)
+        if why:
+            raise NotPromotable(f"{what} {why}, so it is never promoted")
+
     # --- MEMORY.md ---
     def render_memory_md(self, now: str) -> str:
         rows = self.db.execute(
@@ -266,6 +318,37 @@ class MemoryStore:
         md = "\n".join(lines) + "\n"
         (self.root / "MEMORY.md").write_text(md)
         return md
+
+    def memory_md_dirty(self) -> str | None:
+        """The mark a change left for MEMORY.md (a JSON object with the change's `now`), or None when it is in step."""
+        row = self.db.execute("SELECT v FROM meta WHERE k=?", (MEMORY_DIRTY_KEY,)).fetchone()
+        return row[0] if row else None
+
+    def tx_mark_memory_md_dirty(self, now: str) -> None:
+        """Inside the transaction of a change to what MEMORY.md may list: MEMORY.md is behind until a render clears the
+        mark, and a store that opens with the mark set renders it again, as of `now`."""
+        self._in_tx()
+        self.db.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)",
+                        (MEMORY_DIRTY_KEY, json.dumps({"now": now, "seq": self.current_seq()}, sort_keys=True)))
+
+    def clear_memory_md_dirty(self, seen: str | None) -> None:
+        """After a render that began with the mark at `seen`: clear it, unless another writer set it again since."""
+        if seen is None:
+            return
+        if self.db.in_transaction:
+            raise RuntimeError("the mark is cleared after the render, outside any transaction")
+        with self.db:
+            self.db.execute("DELETE FROM meta WHERE k=? AND v=?", (MEMORY_DIRTY_KEY, seen))
+
+    def repair_memory_md(self) -> bool:
+        """Render MEMORY.md again when a change committed but the process died before the render that follows it (the
+        mark is set). The dream pass owns MEMORY.md's layout (its wiki pointer), so it renders; the render clears the
+        mark. Returns whether it rendered."""
+        if self.memory_md_dirty() is None:
+            return False
+        from .dream import rerender_memory_md  # imported here: dream imports this module
+        rerender_memory_md(self)
+        return True
 
     def export_topic_files(self) -> None:
         by_topic: dict[str, list[dict]] = {}
@@ -334,9 +417,14 @@ class MemoryStore:
                         (status, merged_into, self._seq(), nid))
 
     def tx_set_body(self, nid: int, body: str, evidence: list[Evidence], status: str | None = None) -> None:
-        """An approved edit: new body, its evidence added (old rows kept), optional status, full-text row refreshed."""
+        """An approved edit: new body, its evidence added (old rows kept), optional status, full-text row refreshed. A
+        promoted note's new text (its topic, the body, old and new quotes) may not repeat seed, tool or web data."""
         self._in_tx()
         evidence = self._checked(evidence, "an edit")
+        cur = self.db.execute("SELECT topic, promoted FROM notes WHERE id=?", (nid,)).fetchone()
+        if cur is not None and cur["promoted"]:
+            quotes = [r[0] for r in self.db.execute("SELECT quote FROM evidence WHERE note_id=?", (nid,))]
+            self._refuse_data(f"promoted note {nid}, edited,", cur["topic"], body, quotes + [e.quote for e in evidence])
         if status is None:
             self.db.execute("UPDATE notes SET body=?, updated_seq=? WHERE id=?", (body, self._seq(), nid))
         else:
@@ -350,6 +438,7 @@ class MemoryStore:
         n = self.get_note(nid)
         if n["source_type"] not in PROMOTABLE:
             raise NotPromotable(f"note {nid} comes from {n['source_type']!r} data and is never promoted")
+        self._refuse_data(f"note {nid}", n["topic"], n["body"], [e["quote"] for e in n["evidence"]])
         self.db.execute("UPDATE notes SET promoted=1, updated_seq=? WHERE id=?", (self._seq(), nid))
 
     def tx_merge(self, keep: int, drop: int) -> None:
@@ -371,6 +460,8 @@ class MemoryStore:
         if promoted and source_type not in PROMOTABLE:
             raise NotPromotable(f"{source_type!r} data is never promoted")
         evidence = self._checked(evidence, "a note")
+        if promoted:
+            self._refuse_data("a new promoted note", topic, body, [e.quote for e in evidence])
         nid = self.db.execute(
             "INSERT INTO notes(topic, body, source_type, promoted, updated_seq) VALUES (?,?,?,?,?)",
             (topic, body, source_type, int(promoted), self._seq())).lastrowid

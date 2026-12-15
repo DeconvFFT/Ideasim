@@ -32,3 +32,11 @@
   backtest set (O1) waits on the owner. Open decisions and code items: notes/open-items.md.
 - Harness audit check: one finding still missing (usage not logged by billing class) and three note fixes; taken up
   in the next coding round with the C-items from notes/open-items.md.
+- Round after M4 and M5 (three units, each with an independent check and at most two fix rounds): usage is logged
+  and priced by billing class (F12); judge lens notes are kept; the claude CLI backend refuses an empty system
+  prompt; backtest ledger helpers and an atomic output folder; MEMORY.md repair after a crash; no redacted quotes; a
+  promoted note that copies 40+ characters of seed, tool or web text is refused. Closed: C3-C7, C12 L2/L5, C13, the
+  C14 folder part. Details: notes/open-items.md, "Closed in the round after M4 and M5".
+- Integration fixes: three tests/test_security.py calls pass a system prompt (inputs only, so they reach the paths
+  they test again); the backtest's shared dollar cap prices each billing class (it counted Opus cache reads at 20x
+  their rate); report.md shows cache columns. Each has a test that failed first.

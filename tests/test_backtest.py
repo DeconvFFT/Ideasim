@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 from ideasim import backtest as bt, egress, gateway as g, sim, stats
 
@@ -174,6 +174,24 @@ def test_any_change_to_a_frozen_set_refuses_to_run(tmp_path, tamper):
         (d / "split.json").write_text(json.dumps(sp, indent=2, sort_keys=True) + "\n")
         bt._write_manifest(d)
     with pytest.raises(bt.FrozenSetError):
+        bt.load_frozen(d)
+
+
+def test_a_hand_edited_split_is_refused_even_with_its_manifest_and_genesis_line_rewritten_to_match(tmp_path):
+    """The split recompute is the only check left when split.json is edited, the manifest re-hashed and the ledger's
+    genesis line rewritten to the new fingerprint: possible while the ledger holds no scoring, because the hash chain
+    has no secret. (The round-one mutant that removes the recompute survived every other test once the genesis check
+    arrived, because that check also catches the re-hashed manifest alone.)"""
+    d = _write_set(tmp_path / "s", _items(6, 6))
+    bt.freeze(d, seed=5)
+    sp = json.loads((d / "split.json").read_text())
+    sp["dev"].append(sp["test"].pop())  # move one sealed item into dev
+    (d / "split.json").write_text(json.dumps(sp, indent=2, sort_keys=True) + "\n")
+    fingerprint = bt._write_manifest(d)
+    (d / bt.LEDGER_NAME).unlink()
+    bt.Ledger(d / bt.LEDGER_NAME).start(fingerprint, sp["seed"], sp["test"])  # a genesis line that matches the edit
+    assert bt.Ledger(d / bt.LEDGER_NAME).genesis()["fingerprint"] == fingerprint
+    with pytest.raises(bt.FrozenSetError, match="recomputed"):
         bt.load_frozen(d)
 
 
@@ -714,6 +732,91 @@ def test_ledger_tail_truncation_is_not_detected_and_the_head_hash_is_the_record(
     assert led.head() != head_after_scoring  # but the recorded head no longer matches
 
 
+def test_ledger_status_and_scoring_of_read_a_sets_ledger_without_its_line_kinds(tmp_path):
+    """The public reading of the ledger (the CLI's `split` and `gate --set` use it): which attempts count as scorings,
+    which finished and with which metrics file, which aborted, and the head."""
+    d = _write_set(tmp_path / "s", _items(6, 6))
+    fp = bt.freeze(d, seed=5)
+    ids = bt.load_frozen(d).split["test"]
+    led = bt.Ledger(d / bt.LEDGER_NAME)
+    assert led.status() == {"scorings": [], "aborted": [], "head": led.head()} and led.head()
+    e = led.open_sealed(fp, ids, now="t1")
+    led.abort_sealed(e["attempt"], "BudgetExceeded", now="t2")  # failed before any output: not a scoring
+    assert led.status() == {"scorings": [], "aborted": [1], "head": led.head()}
+    led.open_sealed(fp, ids, now="t3")  # killed while scoring: it counts, unfinished, with no metrics file
+    assert led.status()["scorings"] == [{"attempt": 2, "time": "t3", "forced": False, "reason": None,
+                                         "finished": False, "metrics_sha256": None}]
+    with pytest.raises(bt.SealedTestUsed, match="never finished"):
+        led.check(ids)
+    assert led.scoring_of("anything") is None
+    f = led.open_sealed(fp, ids, now="t4", force_reason="  re-score after a kill while writing  ")
+    led.close_sealed(f["attempt"], "sha-3", now="t5")
+    st = led.status()
+    assert st == {"scorings": [{"attempt": 2, "time": "t3", "forced": False, "reason": None, "finished": False,
+                                "metrics_sha256": None},
+                               {"attempt": 3, "time": "t4", "forced": True,
+                                "reason": "re-score after a kill while writing", "finished": True,
+                                "metrics_sha256": "sha-3"}],
+                  "aborted": [1], "head": led.head()}
+    assert led.scoring_of("sha-3") == st["scorings"][1]
+    assert led.scoring_of("sha-2") is None and led.scoring_of(None) is None
+    led.open_sealed(fp, ["not-a-sealed-id"], now="t6")  # another sealed set's attempt does not count for this one
+    assert led.status()["scorings"] == st["scorings"] and led.status()["head"] == led.head() != st["head"]
+    assert [s["attempt"] for s in led.status(["not-a-sealed-id"])["scorings"]] == [4]
+
+
+_LEDGER_OPS = st.lists(st.tuples(st.sampled_from(["open", "force", "close", "abort"]),
+                                 st.sampled_from([("a",), ("b",), ("a", "b"), ("c",)])), max_size=12)
+
+
+@settings(max_examples=150, deadline=None)
+@given(ops=_LEDGER_OPS, ask=st.sampled_from([("a",), ("b",), ("c",), ("a", "c")]))
+# aborts that land out of attempt order (a mutation run found it: status listed them as [2, 1])
+@example(ops=[("open", ("a",)), ("force", ("a",)), ("abort", ("a",)), ("abort", ("a",))], ask=("a",))
+def test_property_ledger_status_counts_exactly_what_the_refusal_counts(tmp_path_factory, ops, ask):
+    """Against a model of the ledger: an attempt counts when it touched the asked ids and was not aborted; it finished
+    when it was scored. status() lists exactly those, check() refuses exactly when there is one, and scoring_of()
+    finds each finished one by its metrics hash."""
+    led = bt.Ledger(tmp_path_factory.mktemp("led") / "ledger.jsonl")
+    model: dict[int, dict] = {}  # attempt -> ids, state, forced
+    for k, (op, ids) in enumerate(ops):
+        if op in ("open", "force"):
+            try:
+                e = led.open_sealed("fp", ids, now=f"t{k}",
+                                    force_reason="a forced re-score, logged" if op == "force" else None)
+            except bt.SealedTestUsed:
+                continue
+            model[e["attempt"]] = {"ids": set(ids), "state": "open", "forced": e["forced"], "time": f"t{k}"}
+        else:
+            open_ = [a for a, v in model.items() if v["state"] == "open"]
+            if not open_:
+                continue
+            a = open_[-1]
+            if op == "close":
+                led.close_sealed(a, f"sha-{a}", now=f"t{k}")
+                model[a]["state"] = "scored"
+            else:
+                led.abort_sealed(a, "Err", now=f"t{k}")
+                model[a]["state"] = "aborted"
+    want = [{"attempt": a, "time": v["time"], "forced": v["forced"],
+             "reason": "a forced re-score, logged" if v["forced"] else None, "finished": v["state"] == "scored",
+             "metrics_sha256": f"sha-{a}" if v["state"] == "scored" else None}
+            for a, v in sorted(model.items()) if v["ids"] & set(ask) and v["state"] != "aborted"]
+    got = led.status(ask)
+    assert got["scorings"] == want
+    assert got["aborted"] == [a for a, v in sorted(model.items()) if v["ids"] & set(ask) and v["state"] == "aborted"]
+    assert got["head"] == led.head()
+    refused = False
+    try:
+        led.check(ask)
+    except bt.SealedTestUsed:
+        refused = True
+    assert refused == bool(want)
+    for a, v in model.items():
+        assert (led.scoring_of(f"sha-{a}", ask) or {}).get("attempt") == (
+            a if v["state"] == "scored" and v["ids"] & set(ask) else None)
+
+
 def test_a_ledger_path_other_than_the_sets_own_is_refused_before_any_model_call(tmp_path):
     sd = _copy_fixture(tmp_path)
     spy = Spy()
@@ -921,6 +1024,34 @@ def test_e2e_the_total_budget_caps_spend_across_every_gateway(tmp_path):
     one_call = max(g.Gateway.cost(mdl, 20000, 10) for mdl in bt.default_probe_models())
     assert sum(paid) <= 1.0 + one_call, sum(paid)  # before the fix: $1.47 against a $1.00 cap
     assert sum(paid) > 0.5  # and it did spend up to the cap rather than stopping early
+
+
+def test_the_shared_cap_prices_cache_reads_at_their_own_rate():
+    calls = []
+
+    def reads(req):  # each call reads 1M tokens from the cache: $0.20 on Opus 5.5, not the $4.00 of plain input
+        calls.append(req.role)
+        return g.Reply("x", 1_000_000, 0, cache_read_tokens=1_000_000)
+
+    spend = bt._Spend(1.0)
+    gws = [spend.gateway(g.ScriptedBackend(reads), 10.0, None) for _ in range(2)]  # two runs open at once
+    for i in range(5):
+        gws[i % 2].call("planner", "p", system="s")
+    with pytest.raises(g.BudgetExceeded, match="backtest budget"):
+        gws[1].call("planner", "p", system="s")  # this run spent $0.40 of its own $1.00; the backtest's $1.00 is spent
+    assert len(calls) == 5 and spend.spent() == pytest.approx(1.0)
+
+
+def test_the_shared_cap_prices_1h_cache_writes_at_their_own_rate():
+    def writes(req):  # 100K tokens written with the 1-hour TTL: $0.80 on Opus 5.5, not the $0.40 of plain input
+        return g.Reply("x", 100_000, 0, cache_write_tokens=100_000, cache_write_1h_tokens=100_000)
+
+    spend = bt._Spend(1.0)
+    gws = [spend.gateway(g.ScriptedBackend(writes), 10.0, None) for _ in range(2)]  # each run's own cap is $1.00
+    gws[0].call("planner", "p", system="s")
+    with pytest.raises(g.BudgetExceeded, match="backtest budget"):
+        gws[1].call("planner", "p", system="s")  # $0.80 spent and the next call would cost $0.80 more: past $1.00
+    assert spend.spent() == pytest.approx(0.8)
 
 
 # ---------------------------------------------------------------- statistics: the paired test and its interval

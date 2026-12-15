@@ -250,8 +250,9 @@ Existing assertions that the conservative test had to keep:
 
 ### Mutation check
 
-The round-one mutation check (13 deliberate bugs, all caught) was not re-run on round two. Mutants 3 and 4 targeted
-the replaced bootstrap. For the new test:
+The round-one mutation check (13 deliberate bugs, all caught) was re-run on the current code by the backtest-cli
+unit (12-15): every mutant that still applies is caught, with DeLong versions of mutants 3 and 4. See "Backtest-cli
+unit (12-15)" at the end. For the new test:
 
 - the formula and direction are pinned by `test_paired_test_matches_the_delong_formula_and_handles_degenerate_splits`;
 - the oracle and anti-oracle e2e tests pin the sign;
@@ -409,4 +410,125 @@ Done by the integration unit. Tests are in `tests/test_integration.py` unless na
   for `--effort`. The B3 and B2 mutants from the final check are among them: `b3_no_head`, `b3_md_no_head`,
   `b3_head_after_scoring`, `b2_eval_no_observed`, `b2_eval_observed_reversed`.
   - `i2_refuses_synthetic` is caught by the existing `test_backtest.py` e2e test.
-  - The round-one 13-mutant check is still not re-run (open-items C4).
+  - The round-one 13-mutant check was re-run by the backtest-cli unit; see the next section (open-items C4).
+
+## Backtest-cli unit (12-15): ledger reading, output folders, mutation re-run
+
+Files: `src/ideasim/backtest.py`, `src/ideasim/cli.py`, `tests/test_backtest.py`, `tests/test_integration.py`,
+`tests/test_cli.py` and this note. Scratch evidence is under `/tmp/claude-0/s/211866069032/scratchpad/btcli/`.
+Checks ran on a copy of HEAD with only these files swapped in (`btcli/overlay.sh`), because another unit was editing
+`gateway.py` on the shared tree at the same time. The full gate on the shared tree is under "Gate" below.
+
+- **A forced re-score's ledger head is pinned** (open-items test gap).
+  - `test_once_the_sealed_test_is_spent_a_forced_rescore_is_not_refused_for_a_closed_gate` now reads the ledger.
+  - It asserts that the forced scoring's `ledger_head` is the sha256 of its own `opened` line (line 4).
+  - That hash must equal line 5's `prev`, differ from the first scoring's head, and appear in the forced run's
+    metrics.json and metrics.md.
+  - Red: the mutant `"ledger_head": Ledger.line_sha(ledger.entries()[0])` passes all three test files at HEAD
+    (`btcli/k1_old_result.txt`). With the new assertions it fails that test (`btcli/k1_result.txt`).
+- **The CLI reads the ledger through two public methods (C3)**:
+  - `Ledger.status(test_ids=None)` returns `{"scorings", "aborted", "head"}`.
+    - `scorings` lists exactly the attempts a plain re-score is refused for.
+    - Each scoring has `attempt`, `time`, `forced`, `reason`, `finished` and `metrics_sha256`. An attempt killed
+      while scoring counts, unfinished.
+    - `aborted` holds attempt numbers in ascending order.
+    - `test_ids` defaults to the genesis line's sealed ids.
+  - `Ledger.scoring_of(metrics_sha, test_ids=None)` returns the finished scoring that recorded that metrics.json,
+    or None.
+  - `backtest split` calls `status`, and `backtest gate --set` calls `scoring_of`. `cli.py` no longer reads a line
+    kind or calls `entries()`, and its output is unchanged. No existing CLI test was edited.
+  - Tests:
+    - `test_ledger_status_and_scoring_of_read_a_sets_ledger_without_its_line_kinds`.
+    - `test_property_ledger_status_counts_exactly_what_the_refusal_counts`: 150 examples against a model of the
+      ledger, and it passed at 25 hypothesis seeds. It has one pinned `@example`, described below.
+    - `tests/test_cli.py::test_backtest_split_counts_the_scorings_the_ledger_refuses_through_its_public_reading`:
+      `split` shows an aborted attempt as "not scored yet" and an unfinished one as "scored 1 time". It also checks
+      that cli.py's source never reads a line kind, `.entries()`, `._prior(` or `.aborted(`.
+  - Red:
+    - `AttributeError: 'Ledger' object has no attribute 'status'` in both library tests (`btcli/red_k2.txt`).
+    - The CLI test fails on HEAD's cli.py at `.entries()` (`btcli/red_k2_cli.txt`).
+  - The first mutation run found a real inconsistency in the new method: `status()["aborted"]` listed attempts in
+    the order they were aborted. Hypothesis found `[2, 1]` for attempts aborted newest first. It now returns them
+    ascending, and that case is pinned as an `@example`. Red on the unsorted version:
+    `assert [2, 1] == [1, 2]`.
+- **Two evaluate commands cannot share an output folder (C14, folder part).**
+  - The new `cli._claim_dir` creates the folder with `mkdir()` without `exist_ok`. On `FileExistsError` it moves
+    on to the next suffix.
+  - `_claimed_dir` removes the folder again if the command fails while the folder is still empty. So a refusal
+    before any model call leaves no folder, as before.
+  - `backtest evaluate` and `backtest probe` both use it. Before this change, probe failed with exit 2 on a
+    collision; it now takes the next name.
+  - Test: `tests/test_cli.py::test_two_evaluate_commands_started_at_the_same_moment_keep_their_outputs_apart`.
+    - It forces the collision: two `cli.main` evaluate commands run in threads, and a barrier at the start of
+      `bt.evaluate` holds each until both have their folder.
+    - It asserts two folders, each holding its own seed's random predictions.
+    - Red on HEAD's cli.py: `assert ['synthetic-v1-validation'] == ['synthetic-v1-validation',
+      'synthetic-v1-validation-2']`. Both commands wrote into one folder, and both exited 0 (`btcli/red_k3.txt`).
+  - Tightened: the CLI refusal test (`test_the_cli_refuses_a_sealed_scoring_with_the_selfcheck_off...`) now also
+    asserts that no `real-v1-test*` folder is left.
+  - Limit: the test runs two commands as threads of one process, not two processes. The atomic `mkdir` is the
+    operating system's guarantee, so it holds across processes too, but no test starts two processes.
+
+### Round-one mutants re-run (open-items C4)
+
+Each mutant is a fresh copy with one textual change, run against all three test files with `-x` (`btcli/mut.py`,
+spec `btcli/k4.json`, results `btcli/k4_result2.txt` and `btcli/k4_r1_08_after.txt`). The unmutated copy gave
+155 passed (`btcli/k4_baseline.txt`). Numbering follows the round-one list above.
+
+| # | Mutant | Result | First failing test |
+|---|---|---|---|
+| 1 | AUROC CI as percentile | caught | `test_sbc_auroc_95_ci_covers_the_truth_about_95_percent[10-10-1.0-102]` |
+| 2 | Brier CI as percentile | caught | `test_sbc_brier_95_ci_covers_the_truth_about_95_percent[20-2.0-302]` |
+| 3 | Paired test with unpaired resamples | does not apply: the bootstrap is gone. DeLong version: the variance of the difference without the covariance term, caught | `test_sbc_paired_test_false_positive_rate_is_about_ten_percent[10-10-501]` |
+| 4 | Paired test in the wrong direction | does not apply as written. DeLong version: `t_sf(-est / se)`, caught | `test_accept_rule_uses_paired_bootstrap_p_below_point_one` |
+| 5 | Platt fitted on dev plus the scored split | caught | `test_e2e_calibration_and_base_rate_are_fitted_on_dev_only` |
+| 6 | Base rate fitted on dev plus the scored split | caught | same |
+| 7 | Labels misaligned (reversed) | caught | `test_e2e_oracle_and_anti_oracle_baselines_prove_labels_line_up` |
+| 8 | Split recompute check removed | **survived**; caught by a new test | `test_a_hand_edited_split_is_refused_even_with_its_manifest_and_genesis_line_rewritten_to_match` |
+| 9 | Ledger hash chain unchecked | caught | `test_ledger_tampering_is_detected` |
+| 10 | Sealed ledger never refuses a plain re-score | caught | `test_sealed_split_scores_once_then_refuses_unless_forced_with_a_reason` |
+| 11 | Leakage probe never drops | caught | `test_leakage_probe_drops_items_a_pinned_model_names_correctly_and_records_why` |
+| 12 | All-Opus swarm with default pins | caught | `test_e2e_swarms_use_the_right_models_and_cost_is_by_role` |
+| 13 | Gate ignores the base-rate comparison | caught | `test_selfcheck_reports_coverage_fpr_and_power_at_a_given_size` |
+
+- **Why mutant 8 survived.** Round two's genesis check also refuses a hand-edited split whose manifest was re-hashed,
+  because the fingerprint in the genesis line no longer matches. So the existing `split_hand_edit_rehashed` case
+  passed without the recompute check.
+- The mutant is not equivalent. While the ledger holds no scoring, its genesis line can be rewritten to the new
+  fingerprint: the chain has no secret. After that, only the recompute check refuses the set.
+- The new test does exactly that and expects the "recomputed" refusal. It fails on the mutant with
+  `DID NOT RAISE FrozenSetError`.
+
+The same run also checked this unit's own code with 11 mutants, all caught (including the K1 mutant above):
+
+| Mutant | First failing test |
+|---|---|
+| `k1_head_of_first_attempt` | `test_once_the_sealed_test_is_spent_a_forced_rescore_is_not_refused_for_a_closed_gate` |
+| `k2_status_counts_aborted`, `k2_status_unfinished_is_finished`, `k2_status_ignores_the_sets_ids`, `k2_status_aborted_wrong`, `k2_scoring_of_matches_unfinished` | `test_ledger_status_and_scoring_of_read_a_sets_ledger_without_its_line_kinds` |
+| `k2_cli_gate_accepts_any_scoring` (gate --set takes the last scoring whatever the file) | `test_backtest_sealed_test_scores_once_and_the_gate_command_checks_it_against_the_ledger` |
+| `k2_cli_split_counts_every_attempt` (aborted attempts counted) | `test_backtest_split_counts_the_scorings_the_ledger_refuses_through_its_public_reading` |
+| `k3_claim_exist_ok` | `test_backtest_probe_checks_every_candidate_before_freezing_and_never_the_sealed_test_after` |
+| `k3_claim_check_then_create` (the old check-then-create, with a 50 ms gap) | `test_two_evaluate_commands_started_at_the_same_moment_keep_their_outputs_apart` |
+| `k3_no_cleanup_on_refusal` | `test_the_cli_refuses_a_sealed_scoring_with_the_selfcheck_off_before_any_model_call` |
+
+`btcli/k4_result.txt` is the first run, before the ordering fix. Four mutants there (8, k1, `k2_cli_gate...`,
+`k3_claim_check...`) were caught only by the then-failing property test. That is why the table cites the second run.
+
+### Gate and smoke (backtest-cli unit)
+
+The unit's last code or test change was `tests/test_backtest.py`, at 03:38:47 UTC.
+
+- **Copy of HEAD with this unit's five code and test files** (`btcli/gate_overlay.txt`): `bash scripts/check.sh -o
+  addopts= -q -p no:cacheprovider -rfEX` gave `608 passed in 207.09s`, exit 0. That is 603 plus 5 new tests, with no
+  xfail and no skip.
+- **Shared tree, run twice** (`btcli/gate1.txt`, `btcli/gate2.txt`, the second at 03:42-03:46 UTC): `1 failed, 621
+  passed` both times. Every test in this unit's files passed.
+  - The one failure is `tests/test_security.py::test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets`.
+  - Its error is `GatewayError: refusing to call the claude CLI for role 'worker' with no system prompt`, from
+    another unit's in-progress `gateway.py` change (open-items C12, L5). The test sends `system=""`.
+  - Neither file is this unit's to edit.
+- **`bash scripts/smoke_cli.sh <empty dir>` on the shared tree**: exit 0, "every step exited as expected", in 64 s
+  (`btcli/smoke.txt`). The refused second sealed scoring left no empty `set-test-2` folder behind.
+- **No existing assertion was removed or loosened.** Changes to existing tests:
+  - two assertion blocks added to existing tests: the forced re-score's head, and the refusal's leftover folder;
+  - `example` added to the hypothesis import.
