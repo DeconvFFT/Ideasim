@@ -251,6 +251,11 @@ def _bt_probe(args, bt) -> int:
           "no model named an outcome correctly")
     for r in dropped:
         print(f"  {r['id']}: {r['reason']}")
+    problems = bt.probe_problems(rows)  # a model saw an item that looks broken (harness-audit F7)
+    if problems:
+        print(f"probe models reported {len(problems)} problem{'s' if len(problems) > 1 else ''} with the items:")
+        for line in problems:
+            print(f"  {line}")
     print(f"details: {out / 'leakage.jsonl'}")
     return 0
 

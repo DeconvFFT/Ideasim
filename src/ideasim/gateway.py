@@ -139,6 +139,18 @@ def redact(text: str) -> str:
     return SECRET_RE.sub("[REDACTED]", text)
 
 
+# C0 and C1 controls (ESC starts the sequences that clear a screen or set the clipboard) and the bidi controls that
+# reorder the text around them (the "Trojan Source" characters).
+_UNSAFE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def one_line(text, n: int) -> str:
+    """Model or owner text shown on one line of a terminal or file: whitespace runs become one space, each control
+    or bidi character left becomes U+FFFD (visible, and inert on a terminal), and secrets are redacted before the cut
+    to n characters, so a secret that straddles the cut is still masked."""
+    return redact(_UNSAFE_RE.sub("\ufffd", " ".join(str(text).split())))[:n]
+
+
 def read_env_file(path: Path) -> dict[str, str]:
     """Parse KEY=VALUE lines. Values stay in the returned dict; nothing is exported to os.environ."""
     out: dict[str, str] = {}

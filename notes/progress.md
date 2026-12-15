@@ -40,3 +40,15 @@
 - Integration fixes: three tests/test_security.py calls pass a system prompt (inputs only, so they reach the paths
   they test again); the backtest's shared dollar cap prices each billing class (it counted Opus cache reads at 20x
   their rate); report.md shows cache columns. Each has a test that failed first.
+- Problem-channel round (2026-12-15):
+  - Unattended runs can now report what stopped them (harness audit items 6 and 7, F7). The dream drafter's
+    `problems` become dream warnings. The leak probe's `problems` go to `leakage.jsonl`, `metrics.md` and the
+    `backtest probe` printout.
+  - The backtest's per-role cost shows the cache classes (item 5).
+  - The `paired_spearman` pairing is pinned by a test.
+  - At integration:
+    - Events cut for the model are marked `event_cut`.
+    - Model text shown on one line has its terminal control and bidi characters replaced with U+FFFD.
+    - Three gaps the second check found are now pinned by tests.
+  - Gate: 724 passed. Smoke: every step exited as expected.
+

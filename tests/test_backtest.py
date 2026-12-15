@@ -287,6 +287,137 @@ def test_leakage_probe_drops_items_a_pinned_model_names_correctly_and_records_wh
     assert "leak_probe" in log and "I remember" not in log  # cost log has counts, not text
 
 
+# The probe runs unattended over every item before a set is frozen, the last point at which a broken item can be
+# fixed or dropped. The probe model reads each item's title, brief and outcome question, so it can see an ambiguous
+# question or a title and brief about different ventures; "problems" is its way to say so (harness-audit F7, item 7).
+
+PLAIN = {"knows": False, "outcome": "unknown", "evidence": "I do not remember this venture"}
+SECRET = "sk-ant-api03-" + "Q" * 40  # matches gateway.SECRET_RE
+
+
+def _reply(**extra) -> str:
+    return json.dumps({**PLAIN, **extra})
+
+
+def test_the_probe_prompt_ends_with_one_sentence_that_invites_a_problems_list():
+    it = _items(1, 0)[0]
+    flat = " ".join(bt.probe_prompt(it).split())
+    sentence = ('If the item itself looks broken (the outcome question is ambiguous, or the title and brief describe '
+                'different ventures), add "problems": ["one sentence"].')
+    assert flat.endswith('"evidence": "one sentence on what you remember"} ' + sentence)
+    assert bt.PROBE_TEMPLATE.count("problems") == 1
+
+
+@pytest.mark.parametrize("extra", [{}, {"problems": []}, {"problems": None}, {"problems": ""}, {"problems": " \n\t"},
+                                   {"problems": ["", "  ", "\n"]}, {"problems": {}}, {"problems": False}])
+def test_a_probe_reply_without_problems_parses_to_exactly_the_old_shape(extra):
+    assert bt.parse_probe(_reply(**extra)) == PLAIN
+
+
+def test_a_probe_model_can_report_a_broken_item_and_the_answer_keeps_it():
+    probs = ["The outcome question does not say which funding goal counts.",
+             "The title names a desk lamp but the brief describes a bike lock."]
+    assert bt.parse_probe(_reply(problems=probs)) == {**PLAIN, "problems": probs}
+
+
+@pytest.mark.parametrize("given,want", [
+    ("The question is ambiguous.", ["The question is ambiguous."]),           # a bare string is one problem
+    ({"question": "ambiguous"}, ['{"question": "ambiguous"}']),               # another shape: its JSON, one line
+    (["first\nsecond", "", 7], ["first second", "7"]),                        # blanks dropped, non-strings kept
+    (["", " ", "\n", "the fourth entry is real"], ["the fourth entry is real"]),  # blanks never use up the cap of 3
+    (["the brief\x1b[2J is\u202e broken"], ["the brief\ufffd[2J is\ufffd broken"]),  # no terminal control survives
+])
+def test_a_probe_problem_in_another_shape_is_kept_not_dropped(given, want):
+    assert bt.parse_probe(_reply(problems=given))["problems"] == want
+
+
+def test_probe_problems_are_redacted_one_line_each_and_capped_at_three_of_300_characters():
+    probs = [f"Brief and title\r\ndisagree; the key {SECRET} was pasted in\tthe brief.",
+             "y" * 290 + SECRET,  # the secret starts at character 290: it has to be redacted before the cut
+             "z" * 1000, "a fourth problem", "a fifth problem"]
+    got = bt.parse_probe(_reply(problems=probs))["problems"]
+    assert got == ["Brief and title disagree; the key [REDACTED] was pasted in the brief.",
+                   "y" * 290 + "[REDACTED]", "z" * 300]
+    assert "sk-ant" not in json.dumps(got)
+
+
+def test_problems_never_change_knows_outcome_or_the_leak_decision(tmp_path):
+    items = _items(2, 2)  # T0 and T1 reached the outcome, T2 and T3 did not
+    plain = {"T0": {"knows": True, "outcome": "yes", "evidence": "I remember it funded"},  # correct -> drop
+             "T1": {"knows": True, "outcome": "no", "evidence": "I think it failed"},      # wrong -> keep
+             "T2": {"knows": True, "outcome": "unknown", "evidence": ""},                  # no outcome -> keep
+             "T3": PLAIN}
+    noted = {t: {**a, "problems": ["The title and brief describe different ventures."]} for t, a in plain.items()}
+    models = ("claude-opus-5-5", "claude-haiku-5-5")
+    before = bt.leakage_probe(items, Spy(knows=plain), models=models, log_dir=tmp_path / "a")
+    after = bt.leakage_probe(items, Spy(knows=noted), models=models, log_dir=tmp_path / "b")
+    assert [r["dropped"] for r in before] == [True, False, False, False]
+    for b, a in zip(before, after):
+        assert {k: v for k, v in a.items() if k != "answers"} == {k: v for k, v in b.items() if k != "answers"}
+        for m in models:
+            assert a["answers"][m] == {**b["answers"][m], "problems": noted[items[0].title]["problems"]}
+    assert bt.probe_problems(before) == []
+    assert bt.probe_problems(after)[:2] == [
+        f"{items[0].id} (claude-haiku-5-5): The title and brief describe different ventures.",
+        f"{items[0].id} (claude-opus-5-5): The title and brief describe different ventures."]
+    assert len(bt.probe_problems(after)) == 8
+    s_before, s_after = bt._probe_summary(before), bt._probe_summary(after)
+    assert s_before.pop("items_with_problems") == [] and s_after.pop("items_with_problems") == [i.id for i in items]
+    assert s_after == s_before  # claims, accuracy, drops and unparseable counts are the same
+
+
+def test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model():
+    rows = [{"id": "s-001", "answers": {"m-b": {**PLAIN, "problems": ["first", "second"]}, "m-a": None}},
+            {"id": "s-002", "answers": {"m-b": PLAIN, "m-a": {**PLAIN, "problems": ["third"]}}}]
+    assert bt.probe_problems(rows) == ["s-001 (m-b): first", "s-001 (m-b): second", "s-002 (m-a): third"]
+
+
+class ReportingMock(sim.MockSim):
+    """The plain `--backend mock` MockSim, except that every probe model reports a problem with the item titled T2."""
+
+    def _leak_probe(self, req):
+        ans = json.loads(super()._leak_probe(req))
+        if "<title>T2</title>" in req.prompt:
+            ans["problems"] = ["The title names one venture\nand the brief another."]
+        return json.dumps(ans)
+
+
+def test_a_problem_a_probe_model_reports_reaches_the_file_the_probe_command_writes(tmp_path, capsys, monkeypatch):
+    from ideasim import cli
+    items = _items(3, 3)
+    sd = _write_set(tmp_path / "candidates", items)
+    monkeypatch.setattr(sim, "MockSim", ReportingMock)  # what `--backend mock` builds
+    rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert rc == 0
+    details = Path(next(x for x in out.splitlines() if x.startswith("details:")).split("details:", 1)[1].strip())
+    rows = {r["id"]: r for r in map(json.loads, details.read_text().splitlines())}
+    broken = next(i.id for i in items if i.title == "T2")
+    want = ["The title names one venture and the brief another."]
+    assert {m: a.get("problems") for m, a in rows[broken]["answers"].items()} == {
+        m: want for m in bt.default_probe_models()}
+    assert not any("problems" in a for r in rows.values() if r["id"] != broken for a in r["answers"].values())
+    assert not any(r["dropped"] for r in rows.values())
+    assert bt.probe_problems(list(rows.values())) == [f"{broken} ({m}): {want[0]}" for m in bt.default_probe_models()]
+
+
+def test_the_probe_command_prints_each_problem_a_probe_model_reports(tmp_path, capsys, monkeypatch):
+    from ideasim import cli
+    items = _items(3, 3)
+    sd = _write_set(tmp_path / "candidates", items)
+    rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "plain")])
+    assert rc == 0 and "problem" not in capsys.readouterr().out  # the plain mock reports none
+    monkeypatch.setattr(sim, "MockSim", ReportingMock)  # what `--backend mock` builds
+    rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert rc == 0
+    broken = next(i.id for i in items if i.title == "T2")
+    models = bt.default_probe_models()
+    lines = [f"  {broken} ({m}): The title names one venture and the brief another." for m in models]
+    assert f"probe models reported {len(models)} problems with the items:\n" + "\n".join(lines) + "\n" in out
+    assert out.index("problems with the items") < out.index("details:")
+
+
 # ---------------------------------------------------------------- predictors
 
 def test_base_rate_is_learned_on_dev_only_and_smoothed():
@@ -382,6 +513,24 @@ def test_identical_predictors_never_beat_each_other():
     p = rng.random(20)
     d = bt.paired_auroc(p, p.copy(), y, seed=0)
     assert d.estimate == 0.0 and d.p == 1.0
+
+
+@pytest.mark.parametrize("outcome", ["binary", "continuous"])
+def test_paired_spearman_resamples_both_predictors_with_one_index(outcome):
+    # Paired: each bootstrap resample takes the same items for a and b. Two predictors with the same ranking then
+    # have the same correlation in every resample, so the interval of the difference is exactly [0, 0]. Separate
+    # resamples for a and b would give an interval about 0.8 wide here.
+    rng = np.random.default_rng(11)
+    n = 24
+    v = (np.arange(n) < n // 2).astype(float) if outcome == "binary" else rng.normal(size=n)
+    a = rng.normal(size=n) + v
+    d = bt.paired_spearman(a, 3 * np.exp(a) + 1, v, seed=4)  # other numbers, same ranking
+    assert (d.estimate, d.lo, d.hi, d.p) == (0.0, 0.0, 0.0, 1.0)
+    b = a.copy()
+    o = np.argsort(a)
+    b[o[5]], b[o[6]] = b[o[6]], b[o[5]]  # two neighbours swap ranks: a small difference in every resample
+    d = bt.paired_spearman(a, b, v, seed=4)
+    assert d.lo <= d.estimate <= d.hi and d.hi - d.lo < 0.25, d
 
 
 def test_wilson_interval_known_values():
@@ -541,6 +690,22 @@ def test_e2e_leakage_drop_is_recorded_and_the_item_is_not_scored(val_run):
     assert known.id not in {p["id"] for p in preds}
     assert m["items"]["dropped_leakage"] == [known.id]
     assert known.id in (out / "metrics.md").read_text()
+
+
+def test_e2e_metrics_show_the_cache_classes_by_role_and_which_items_a_probe_model_reported(val_run):
+    m, out = val_run["m"], val_run["out"]
+    assert m["leakage"]["items_with_problems"] == []  # the Spy's probe answers carry no problems
+    md = (out / "metrics.md").read_text()
+    assert "| Calls/run | Tokens/run | of which cache read | of which cache write | $/run |" in md
+    assert "reported a problem" not in md
+    hybrid = json.loads(json.dumps(m["cost"]["hybrid"]))
+    hybrid["by_role"]["worker"].update(cache_read_tokens_per_run=60, cache_write_tokens_per_run=20)
+    ids = sorted(m["items"]["dropped_leakage"] + [val_run["fs"].split["dev"][0]])
+    md = bt.render_md({**m, "cost": {**m["cost"], "hybrid": hybrid},
+                       "leakage": {**m["leakage"], "items_with_problems": ids}})
+    row = next(x for x in md.splitlines() if x.startswith("| hybrid | worker |"))
+    assert row.split(" | ")[5:7] == ["60", "20"], row
+    assert f"A probe model reported a problem with {', '.join(ids)}" in md
 
 
 def test_e2e_calibration_and_base_rate_are_fitted_on_dev_only(val_run):
@@ -1052,6 +1217,27 @@ def test_the_shared_cap_prices_1h_cache_writes_at_their_own_rate():
     with pytest.raises(g.BudgetExceeded, match="backtest budget"):
         gws[1].call("planner", "p", system="s")  # $0.80 spent and the next call would cost $0.80 more: past $1.00
     assert spend.spent() == pytest.approx(0.8)
+
+
+def test_the_per_role_cost_summary_shows_cache_reads_and_writes_and_reads_old_rows_as_zero():
+    old = ({"worker": {"calls": 2, "input_tokens": 100, "output_tokens": 10, "usd": 0.5}},  # logged before caching
+           {"worker": "claude-haiku-5-5"})
+    spend = bt._Spend(10.0)
+    gw = spend.gateway(g.ScriptedBackend(lambda req: g.Reply("x", 300, 30, cache_read_tokens=120,
+                                                               cache_write_tokens=40, cache_write_1h_tokens=10)),
+                       5.0, None)
+    gw.call("worker", "p", system="s")
+    new = (gw.by_role(), {"worker": gw.model_for("worker")})  # what _usage records for a run today
+    assert new[0]["worker"]["cache_read_tokens"] == 120
+    by_old = bt._cost([old])["by_role"]["worker"]
+    assert (by_old["cache_read_tokens_per_run"], by_old["cache_write_tokens_per_run"]) == (0, 0)
+    both = bt._cost([old, new])
+    w = both["by_role"]["worker"]
+    assert (w["cache_read_tokens_per_run"], w["cache_write_tokens_per_run"]) == (60, 20)
+    assert w["tokens_per_run"] == (110 + 330) / 2 and both["tokens_total"] == 440  # input already counts the cache
+    for runs in ([new, old], [new, new, old, old]):  # summed over runs, in any order, then divided by the runs
+        w = bt._cost(runs)["by_role"]["worker"]
+        assert (w["cache_read_tokens_per_run"], w["cache_write_tokens_per_run"]) == (60, 20)
 
 
 # ---------------------------------------------------------------- statistics: the paired test and its interval

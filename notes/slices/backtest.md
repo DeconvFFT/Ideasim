@@ -532,3 +532,289 @@ The unit's last code or test change was `tests/test_backtest.py`, at 03:38:47 UT
 - **No existing assertion was removed or loosened.** Changes to existing tests:
   - two assertion blocks added to existing tests: the forced re-score's head, and the refusal's leftover folder;
   - `example` added to the hypothesis import.
+
+## Backtest-problems unit (12-15): the probe's problem channel, cache classes, paired Spearman pin
+
+Files: `src/ideasim/backtest.py`, `tests/test_backtest.py`, this note. `sim.py` and `tests/test_integration.py` are
+unchanged: MockSim's probe answer did not have to change, because the CLI test uses a MockSim subclass. Evidence files
+are under `/tmp/claude-0/s/211866069032/scratchpad/btprob/` (named `btprob/...` below).
+
+### What changed
+
+1. **The probe can report a broken item (harness-audit F7, item 7).** The probe runs unattended over every item
+   before a set is frozen, the last point at which a broken item can be fixed or dropped.
+   - `PROBE_TEMPLATE` gains one sentence after the `Return JSON` object: `If the item itself looks broken (the
+     outcome question is ambiguous, or the title and brief describe different ventures), add "problems": ["one
+     sentence"].` The template grows from 459 to 614 characters. `PROBE_SYSTEM` is unchanged.
+   - `parse_probe` reads `problems` as the planner and the drafter do. A string is one problem; a list is kept; any
+     other value becomes its JSON on one line. Blank entries are dropped. Each problem is collapsed to one line,
+     passed through `gateway.redact`, then cut to 300 characters (redaction comes before the cut, so a secret that
+     straddles the cut is still caught). At most 3 are kept. The key is added only when at least one problem is
+     left, so an answer without problems has exactly its old shape.
+   - Problems never touch `knows`, `outcome`, `evidence`, `dropped` or `reason`.
+   - `probe_problems(rows)` gives one line per problem, `<item id> (<model>): <problem>`, for the CLI summary.
+   - `_probe_summary` adds `items_with_problems` (item ids, in id order), so `evaluate` also records the sealed and
+     scored items a probe model flagged. `metrics.md` names them under "Leakage probe" when there are any.
+   - Where the owner reads them: `leakage.jsonl` (both `backtest probe` and `backtest evaluate`), under each model's
+     answer; `metrics.json` and `metrics.md` for `evaluate`. The `backtest probe` printout needs a `cli.py` change,
+     which is not this unit's file. The exact change and its test are under "Exact wiring (this unit)" below.
+2. **The per-role cost summary shows caching (item 5).** `_cost` also sums `cache_read_tokens` and
+   `cache_write_tokens` per role, reading a missing field as 0 (usage logged before F12). `by_role` gains
+   `cache_read_tokens_per_run` and `cache_write_tokens_per_run`. `tokens_per_run` is unchanged, since `input_tokens`
+   already includes both cache classes. The `metrics.md` cost table gains "of which cache read" and "of which cache
+   write" columns, as `report.py` has.
+3. **`paired_spearman`'s pairing is pinned.** No behaviour change. With one resample index for both predictors, two
+   predictors with the same ranking have the same correlation in every resample, so the interval is exactly
+   [0, 0]. With separate resamples it is about 0.8 wide.
+
+### Red then green
+
+- **Red** (`btprob/red.txt`, tests written before any code change): `10 failed, 10 passed`. Every new-behaviour test
+  failed for the expected reason: no sentence in the prompt, `KeyError: 'problems'`, the probe file's answers
+  without problems, `KeyError: 'items_with_problems'`, `KeyError: 'cache_read_tokens_per_run'`. The 10 that passed
+  pin behaviour that must not move: the 8 cases of
+  `test_a_probe_reply_without_problems_parses_to_exactly_the_old_shape` and the 2 cases of
+  `test_paired_spearman_resamples_both_predictors_with_one_index`. Each of them fails on a mutant below.
+- **Green** (`btprob/green.txt`): `20 passed`. The four test files that touch the backtest
+  (`test_backtest.py`, `test_integration.py`, `test_cli.py`, `test_harness.py`): `221 passed`
+  (`btprob/related.txt`).
+- **The pairing mutant survived every test before this unit.** On a copy with separate resamples for a and b
+  (`spearman_two_draws` below), the full suite gave `1 failed, 676 passed`
+  (`btprob/mut_sep_fullsuite_before_newtest.txt`). The one failure is a copy artifact: `specs/` was not copied, so
+  `test_spec_and_checker_stay_in_step` raised `FileNotFoundError`. Later copies include `specs/`.
+
+### Mutants (each on a copy of the tree, `PYTHONPATH` on the copy's `src`)
+
+`btprob/mutants.py` holds each mutant as an exact text replacement; `btprob/run_mutants.sh` runs the 20 new tests
+on each copy (`btprob/mutants_result.txt`). All 18 were caught; the unmutated copy passed all 20.
+
+| Mutant | Caught by |
+|---|---|
+| `no_redact`: problems not passed through `redact` | `test_probe_problems_are_redacted_one_line_each_and_capped_at_three_of_300_characters` |
+| `cut_then_redact`: cut to 300, then redact | same (a secret starting at character 290 leaks as `sk-ant-api`) |
+| `no_300_cap` | same |
+| `no_3_cap` | same |
+| `no_one_line`: newlines kept | same, `test_a_probe_problem_in_another_shape_is_kept_not_dropped[given2-want2]`, the CLI file test |
+| `always_key`: `problems` added even when empty | all 8 cases of `test_a_probe_reply_without_problems_parses_to_exactly_the_old_shape`, the CLI file test |
+| `other_shape_dropped`: an object value is dropped | `test_a_probe_problem_in_another_shape_is_kept_not_dropped[given1-want1]` |
+| `problems_unset_knows`: a problem sets `knows` false | `test_problems_never_change_knows_outcome_or_the_leak_decision` |
+| `problems_drop_item`: a problem drops the item | same, and the CLI file test |
+| `summary_ignores_problems` | `test_problems_never_change_knows_outcome_or_the_leak_decision` |
+| `md_hides_problems` | `test_e2e_metrics_show_the_cache_classes_by_role_and_which_items_a_probe_model_reported` |
+| `template_unchanged` | `test_the_probe_prompt_ends_with_one_sentence_that_invites_a_problems_list` |
+| `cost_no_cache` | `test_the_per_role_cost_summary_shows_cache_reads_and_writes_and_reads_old_rows_as_zero` |
+| `cost_strict_keys`: `r["cache_read_tokens"]` (an old row raises `KeyError`) | same |
+| `cost_read_write_swapped` | same |
+| `md_no_cache_columns` | `test_e2e_metrics_show_the_cache_classes_by_role_and_which_items_a_probe_model_reported` |
+| `spearman_two_draws`: two index draws from one generator | `test_paired_spearman_resamples_both_predictors_with_one_index[binary, continuous]` |
+| `spearman_two_seeds`: a generator per predictor, seeds `seed` and `seed + 1` | same |
+
+### What a template change could invalidate (checked, nothing is)
+
+`btprob/b5_check.py` printed the same lines before and after the change (`btprob/b5_before.txt`,
+`btprob/b5_after.txt`), except the two that have to move: the probe request's replay key and the template's hash.
+
+- **Frozen set** `fixtures/backtest/synthetic-v1`: the sha256 of all five files is unchanged, `load_frozen` passes,
+  and the fingerprint is still `eeaa409d...ca059`. The manifest covers `items.jsonl` and `split.json` only, so no
+  prompt text is in it.
+- **Sealed ledger:** the genesis line and head (`80e2c509...d18da6`) are unchanged, the chain checks, and it holds
+  no scoring. `VERSION` stays `ideasim-backtest-0.1`: nothing compares it on load, and the genesis line records the
+  version that froze the set. `backtest gate` re-derives a verdict from comparisons, failures and the self-check,
+  not from the leakage or cost blocks, so a metrics.json written before this change still reads.
+- **Recorded-backend keys:** `Request.key()` hashes role, model, system prompt and prompt, so every probe request's
+  key changes (`bfad4a43...` to `e61c3064...` for `syn-001` on Opus). A scan of every `.json` and `.jsonl` file in
+  the working tree (`.venv`, `models`, `.git` and `.hypothesis` excluded) found no recorded-backend row at all, and
+  `fixtures/replies/` is empty. A recording kept outside the repository would raise `MissingRecording` on replay,
+  which fails loudly.
+- `git status --short fixtures/` is empty.
+
+### Exact wiring (this unit): the `backtest probe` printout
+
+`cli.py` belongs to another unit. `btprob/cli_probe_problems.patch` is the change as a unified diff; `git apply
+--check` accepts it on the shared tree. It prints the problems after the dropped items and before `details:`:
+
+```python
+    problems = bt.probe_problems(rows)  # a model saw an item that looks broken (harness-audit F7)
+    if problems:
+        print(f"probe models reported {len(problems)} problem{'s' if len(problems) > 1 else ''} with the items:")
+        for line in problems:
+            print(f"  {line}")
+```
+
+Its test, `btprob/cli_summary_test.py`, goes into `tests/test_backtest.py` at the same time (it uses
+`ReportingMock` and `_items` from there); round 2 below puts both in one patch that applies with one command.
+Without the `cli.py` change it fails (`btprob/cli_summary_red.txt`); with it, `test_backtest.py`, `test_cli.py` and
+`test_integration.py` give `179 passed` on a copy (`btprob/cli_summary_green_count.txt`).
+`btprob/cli_summary_demo.txt` is the printout on a six-item set where every probe model flags one item;
+`btprob/cli_live_demo.txt` is the same run on the shared tree today, where the problems are in `leakage.jsonl` but
+not on screen.
+
+### Gate and smoke (backtest-problems unit)
+
+- **Shared tree, the full gate** (`bash scripts/check.sh -rfE`, run twice): `717 passed in 249.31s`, exit 0
+  (`btprob/gate1.txt`, started 06:44:57 UTC), and `717 passed in 281.51s`, exit 0 (`btprob/gate2.txt`, started
+  06:49:17 UTC, on the final `backtest.py` and `tests/test_backtest.py`; their md5 sums are in the file). No xfail
+  and no skip. 717 is 677 plus this unit's 20 cases plus the tests another unit is adding to `tests/test_dream.py`
+  in the same round. The first run began before a whitespace-only fix in `backtest.py` (a space after `"note":`).
+- **`bash scripts/smoke_cli.sh <empty dir>`** on the shared tree, after the second gate: exit 0, "every step exited
+  as expected", in 2 min 4 s (`btprob/smoke.txt`). Its `backtest probe` step prints no problem line, because the
+  plain MockSim reports none.
+- **Mutants re-run on a copy of the final tree** (`btprob/mutants_result.txt`): the unmutated copy gave `20 passed`,
+  and each of the 18 mutants failed the tests in the table above.
+
+### Existing tests
+
+No existing assertion was removed or loosened, and no existing test was edited. Ten tests were added (20 cases
+with their parameters), plus the `PLAIN`, `SECRET`, `_reply` and `ReportingMock` helpers.
+
+### Round 2 (after the independent check): the `backtest probe` printout
+
+The check found every criterion met except one part of B2. Problems reach the probe output file (`leakage.jsonl`),
+`metrics.json` and `metrics.md`, but the summary that `backtest probe` prints does not list them. That summary is
+printed by `_bt_probe` in `src/ideasim/cli.py`, which is not this unit's file. No source or test file changed in
+round 2; only this note did. Evidence files for round 2 are under `/tmp/claude-0/s/211866069032/scratchpad/bp2/`
+(named `bp2/...` below).
+
+Two ways to get the problems on screen from this unit's files were considered and rejected:
+
+- **`leakage_probe` prints the problems itself.** `backtest.py` prints nothing today: it returns data or raises
+  `BacktestError`, and `cli.py` decides what the owner sees. A print in the library would also fire inside
+  `evaluate` and in every test that probes, and would put the lines before `probed N items`. It would get past the
+  ownership rule rather than make the change the criterion names.
+- **Folding the problems into `reason`.** `reason` records the leak decision, which problems must never change (B1).
+  The CLI also prints `reason` only for dropped items, so a problem with a kept item would still not show.
+
+So the printout stays routed to the orchestrator, now as one patch that holds the `cli.py` change and its test.
+
+- **The patch:** `bp2/cli_probe_problems_with_test.patch`. The `cli.py` hunk is the same as round 1's
+  `btprob/cli_probe_problems.patch`. The test, `test_the_probe_command_prints_each_problem_a_probe_model_reports`, is
+  inserted in `tests/test_backtest.py` right after
+  `test_a_problem_a_probe_model_reports_reaches_the_file_the_probe_command_writes`. From the repository root:
+  `git apply /tmp/claude-0/s/211866069032/scratchpad/bp2/cli_probe_problems_with_test.patch`. `git apply --check -v`
+  accepts both hunks on the shared tree.
+- **What the test checks:** a run with the plain mock prints no line with "problem". A run with `ReportingMock` prints
+  `probe models reported 3 problems with the items:` and one indented line per probe model,
+  `<item id> (<model>): <problem>`, with the problem on one line. All of it comes before `details:`.
+- **Red, then green, on copies of the shared tree** (`bp2/red`, `bp2/green`; `PYTHONPATH` on each copy's `src`): with
+  the test only, it fails (`1 failed, 1 passed`; the output has no problem lines, `bp2/red.txt`). With the whole
+  patch it passes (`2 passed`, `bp2/green.txt`).
+- **Mutants of the `cli.py` hunk** (`bp2/cli_mutants.py`, `bp2/cli_mutants.txt`), each on a copy of `bp2/green`. The
+  new test fails on every one: the header printed with no problems; the block printed after `details:`; only the
+  first problem printed; problems taken from dropped items only.
+- **The full gate on the patched copy** (`bp2/gate_green.txt`): `718 passed in 272.64s`, exit 0. That is the shared
+  tree's 717 plus the new test.
+- **The shared tree today:** the full gate gives `717 passed in 273.57s`, exit 0 (`bp2/gate_shared.txt`, with the
+  md5 sums of `backtest.py`, `tests/test_backtest.py` and `cli.py` it ran on). `bash scripts/smoke_cli.sh` on an
+  empty folder gives "every step exited as expected", exit 0, in 2 min 3 s (`bp2/smoke.txt`).
+- **B5 again:** `btprob/b5_check.py` on the shared tree prints exactly `btprob/b5_after.txt` (`bp2/b5_now.txt`): the
+  same fixture hashes, fingerprint, ledger genesis and head, and probe key. No `.json` or `.jsonl` file in the working
+  tree holds a `leak_probe` row (`.venv`, `.git`, `models` and `.hypothesis` excluded), and `fixtures/replies/` is
+  empty.
+
+### Round 3 (after the second check): the printout still waits on `cli.py`
+
+The second check found the same gap and nothing else. B1 and B3 to B6 hold, and it caught all 33 of its mutants of
+`backtest.py` and its 3 pairing mutants. The summary that `backtest probe` prints comes from `_bt_probe` in
+`src/ideasim/cli.py`, which is unchanged since 3a6b55e (md5 `af3d639a...`). The check applied the routed patch to a
+copy, where the gate passed with 718 tests, and wrote that B2 stays unmet until the orchestrator applies it. No
+source or test file changed in round 3; only this note did. Evidence for round 3 is under
+`/tmp/claude-0/s/211866069032/scratchpad/bp3/` (named `bp3/...` below).
+
+**Why nothing changed in this unit's files.** Round 2 rejected two options, for the reasons given there. Round 3
+considered one more: adding the CLI test to `tests/test_backtest.py` now, without its `cli.py` hunk. As a plain test
+it fails the gate. As an `xfail` it would be the gate's only expected failure, and it would hide the gap instead of
+closing it. So the test stays with its `cli.py` hunk, and the change stays with the orchestrator.
+
+**The change to apply.** This is all of `bp2/cli_probe_problems_with_test.patch`, written out here because a scratch
+folder can be cleared. From the repository root, `git apply
+/tmp/claude-0/s/211866069032/scratchpad/bp2/cli_probe_problems_with_test.patch` applies it. Or by hand:
+
+1. In `src/ideasim/cli.py`, `_bt_probe`, insert these lines after the `for r in dropped:` loop and before
+   `print(f"details: {out / 'leakage.jsonl'}")`:
+
+   ```python
+       problems = bt.probe_problems(rows)  # a model saw an item that looks broken (harness-audit F7)
+       if problems:
+           print(f"probe models reported {len(problems)} problem{'s' if len(problems) > 1 else ''} with the items:")
+           for line in problems:
+               print(f"  {line}")
+   ```
+
+2. In `tests/test_backtest.py`, insert this test right after
+   `test_a_problem_a_probe_model_reports_reaches_the_file_the_probe_command_writes`:
+
+   ```python
+   def test_the_probe_command_prints_each_problem_a_probe_model_reports(tmp_path, capsys, monkeypatch):
+       from ideasim import cli
+       items = _items(3, 3)
+       sd = _write_set(tmp_path / "candidates", items)
+       rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "plain")])
+       assert rc == 0 and "problem" not in capsys.readouterr().out  # the plain mock reports none
+       monkeypatch.setattr(sim, "MockSim", ReportingMock)  # what `--backend mock` builds
+       rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "out")])
+       out = capsys.readouterr().out
+       assert rc == 0
+       broken = next(i.id for i in items if i.title == "T2")
+       models = bt.default_probe_models()
+       lines = [f"  {broken} ({m}): The title names one venture and the brief another." for m in models]
+       assert f"probe models reported {len(models)} problems with the items:\n" + "\n".join(lines) + "\n" in out
+       assert out.index("problems with the items") < out.index("details:")
+   ```
+
+**Evidence, on the shared tree as it stands today** (the md5 sums it ran on are in `bp3/gate_shared.txt`):
+
+- `git apply --check -v` on the shared tree accepts both hunks.
+- **Red, then green, on fresh copies of today's tree** (`bp3/red`, `bp3/green`). Each copy has `PYTHONPATH` on its
+  own `src`, links `models`, and leaves out `.git`, `.venv`, `private/` and caches. With the test hunk only, the
+  result is `1 failed, 1 passed`: the output has `no model named an outcome correctly` and `details:`, and no
+  problem line (`bp3/red.txt`). With the whole patch, `2 passed` (`bp3/green.txt`).
+- **The printout itself** (`bp3/demo.py`, six candidate items, where `ReportingMock` has every probe model flag
+  `s-002`). On the shared tree the command prints three lines, and the three problems are only in `leakage.jsonl`
+  (`bp3/demo_shared.txt`). On the patched copy, these four lines come between `no model named an outcome correctly`
+  and `details:` (`bp3/demo_green.txt`):
+
+  ```
+  probe models reported 3 problems with the items:
+    s-002 (claude-haiku-5-5): The title names one venture and the brief another.
+    s-002 (claude-opus-5-5): The title names one venture and the brief another.
+    s-002 (claude-sonnet-5-5): The title names one venture and the brief another.
+  ```
+
+- **Round 2's four `cli.py` mutants, re-run on the patched copy of today's tree** (`bp3/cli_mutants.txt`): the new
+  test fails on each one.
+- **The full gate on the patched copy** (`bp3/gate_green.txt`, the copy's md5 sums included): `718 passed in
+  231.26s`, exit 0, with no skip or xfail. That is the shared tree's 717 tests plus the new one.
+- **The full gate on the shared tree**, run twice: `bash scripts/check.sh -rfEsx -q` printed 717 dots and nothing
+  else, exit 0 (`bp3/gate_shared.txt`; the second `-q` hides the count line). `bash scripts/check.sh -rfEsx` gave
+  `717 passed in 257.46s`, exit 0, with no skip or xfail (`bp3/gate_shared2.txt`). The md5 sums of `backtest.py`,
+  `tests/test_backtest.py` and `cli.py` are the same before and after each run, and the same as round 2's.
+- **Smoke:** `bash scripts/smoke_cli.sh` on the empty folder `bp3/smoke_empty` gives "every step exited as
+  expected", exit 0, in 68 s (`bp3/smoke.txt`, `bp3/smoke_transcript.txt`). Its `backtest probe` step prints the
+  same three lines as before, because the plain MockSim reports no problem.
+- **B5 again:** `btprob/b5_check.py` on the shared tree prints exactly `btprob/b5_after.txt` (`bp3/b5_now.txt`).
+  Against `btprob/b5_before.txt`, only the probe request key and the template's hash differ. `git status --short
+  fixtures/` is empty, and `fixtures/replies/` is empty. No `.json` or `.jsonl` file in the working tree holds a
+  `leak_probe` row (`.venv`, `.git`, `models`, `.hypothesis` and `private` excluded; the `private` files were searched
+  separately, with the same result).
+
+### Applied at integration (12-15, orchestrator)
+
+- **The `backtest probe` printout (B2).** The routed patch is applied as written. Its test failed on the shared tree
+  with only the test hunk applied, and passed once the `cli.py` hunk was in. B2 is now met.
+- **The second check's three test gaps are pinned.**
+  - `test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model`: an answer with two problems gives
+    two lines, and a `None` answer gives none. This catches `a.get("problems", ())[:1]`.
+  - A new loop in `test_the_per_role_cost_summary_shows_cache_reads_and_writes_and_reads_old_rows_as_zero` runs
+    `[new, old]` and `[new, new, old, old]`. This catches assignment in place of the sum.
+  - A new case in `test_a_probe_problem_in_another_shape_is_kept_not_dropped`: `["", " ", "\n", "the fourth entry
+    is real"]` keeps the fourth entry. This catches the cap being applied before blanks are dropped.
+- **Problems cannot drive a terminal.** `parse_probe` now passes each problem through `gateway.one_line`, which
+  works in this order:
+  1. Collapse whitespace.
+  2. Show each C0 or C1 control character, and each bidi control character, as U+FFFD.
+  3. Redact.
+  4. Cut to 300 characters.
+
+  An escape sequence in a problem (to clear the screen, or OSC 52 to set the clipboard) prints as visible, inert
+  text. The new case in the same parametrized test failed before the change.
+

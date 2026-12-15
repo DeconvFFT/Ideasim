@@ -92,6 +92,17 @@ def test_redact_masks_known_secret_shapes():
     assert "sk-ant" not in out and "ghp_" not in out
 
 
+def test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut():
+    # Model text printed on one line (a dream warning, a probe problem) could carry an escape sequence that clears the
+    # screen, sets the clipboard (OSC 52) or reverses the text around it. Each control or bidi character shows as U+FFFD.
+    s = "a\r\n b\t\x1b[31mred\x1b[0m\x07 \x00\x7f\x9b \u202eevil\u2069 \x1b]52;c;aGk=\x07"
+    assert g.one_line(s, 100) == ("a b \ufffd[31mred\ufffd[0m\ufffd \ufffd\ufffd\ufffd \ufffdevil\ufffd "
+                                  "\ufffd]52;c;aGk=\ufffd")
+    secret = "sk-ant-api03-" + "Q" * 40
+    assert g.one_line("y" * 290 + secret, 300) == "y" * 290 + "[REDACTED]"  # redacted first, then cut
+    assert g.one_line(7, 10) == "7" and g.one_line("plain words, unchanged", 300) == "plain words, unchanged"
+
+
 def test_env_file_is_read_without_exporting_to_os_environ(tmp_path, monkeypatch):
     p = tmp_path / ".env"
     p.write_text("ANTHROPIC_API_KEY=sk-ant-api03-zzzzzzzzzzzzzzzzzzzzzzzz\n# comment\nOTHER = 1\n")

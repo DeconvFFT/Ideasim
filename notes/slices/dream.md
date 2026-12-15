@@ -1,12 +1,22 @@
 # Slice: dream
 
 The dream pass (M5; SPEC 4.2, 4.3; PLAN T5.1-T5.2): offline consolidation of the local memory store, with a review
-gate. Files: `src/ideasim/dream.py` (new, 1389 lines), `src/ideasim/memory.py` (135 lines added in rounds 1-6;
-round 7 added 93 and changed 2, and changed five existing methods, D4), `tests/test_dream.py` (new, 77 cases),
+gate. Files: `src/ideasim/dream.py` (new, 1389 lines; 1413 after round 10), `src/ideasim/memory.py` (135 lines added
+in rounds 1-6; round 7 added 93 and changed 2, and changed five existing methods, D4), `tests/test_dream.py` (new, 77
+cases; 97 after round 10),
 `tests/test_dream_gate_model.py` (new, 10 cases including the state machine), `tests/test_memory.py` (49 cases, 38 of
 them new in round 7), `specs/dream_gate.tla` and `specs/dream_gate.cfg` (new).
 
 **Status: done.** The one open item is the owner's: TLC needs a `tla2tools.jar`, which is not on this machine.
+- **Round 10 (12-15): the drafter can report what stopped it (harness audit item 6, finding F7).** A pass runs
+  unattended, and until now an empty proposal list was the drafter's only answer, so the owner could not learn why a
+  pass filed nothing. `DRAFTER_SYSTEM` gains one sentence that offers an optional `"problems"` list. Each problem
+  becomes one warning line on the pass's result: redacted, at most 300 characters, and at most 5 are kept. The
+  warnings already reach the owner in two places: `ideasim dream` prints them, and the pass's `dream_runs` row keeps
+  them. The summary now never hides a problem behind its first five warnings. Problems change nothing the pass files
+  or `approve` applies. There are 20 new tests. The 14 that need the new behaviour failed before the change. The
+  other 6 check that an empty value gives no warning, which was already true. All 18 mutants were caught. The gate
+  gave `717 passed`, exit 0, and smoke exited 0 (section "Round 10" at the end).
 - **Round 9 (12-15): the second check of round 7 found the same result as round 8.** M1 to M4 are met. M5 is not
   met on the live tree for one reason only: the harness unit's three-line edit to `tests/test_security.py` has
   still not been applied. Neither that file nor `gateway.py` changed after round 8, and this unit's files did not
@@ -1353,3 +1363,167 @@ since 79f8c4b). The scratch files are under `/tmp/claude-0/s/211866069032/scratc
 
 As in round 8, M5 holds for this unit's files once the harness unit's item 1 is applied. No change to `dream.py`,
 `memory.py` or this unit's tests can make that test pass.
+
+## Round 10 (12-15): the drafter's problem channel (harness audit item 6, finding F7)
+
+**Why.** The pass runs unattended at night. The drafter is the one role that reads the notes together with the
+events they cite. It can see what no script checks: an event that is missing or cut short, or two notes that
+contradict each other with no event to settle it. Until now its only output was a list of proposals, and an empty list
+read as "every note holds", so the owner never learned why a pass filed nothing. The owner's post ("Unhobbling agent
+harnesses") says unattended runs need a way to report such problems. The harness audit proposed this change as item 6
+under "Changes another owner applies" in `notes/audit/harness-audit.md`.
+
+**What changed** (`src/ideasim/dream.py` only, sha256 `1236e5b7`, was `dadddebe`; `tests/test_dream.py` `530a268a`,
+was `4107e693`):
+- **Prompt.** `DRAFTER_SYSTEM` gains the audit's one sentence after "an empty list when every note holds.": `If
+  something you were shown stops you from checking a note (an event that is missing or cut short, or notes that
+  contradict each other with no event to settle it), add "problems":["one sentence for the owner"].` That is 211
+  characters, as the audit said. `JUDGE_SYSTEM` and every other string constant are unchanged.
+- **`_problems(reply)`.** It reads the drafter's optional `problems` key and returns the warnings:
+  - Each problem becomes one warning, `drafter reports a problem: <text>`. Whitespace is collapsed, so each one is a
+    single line. The text goes through `gateway.redact` (in `_one_line`) before the line is cut to 300 characters,
+    prefix included, so a secret that straddles the cut leaves no prefix of itself behind.
+  - At most 5 are kept: the first five that are not blank.
+  - A string counts as one problem. Any other value, whether the whole `problems` value or one item of a list, is
+    kept as its JSON. A null item, a blank string and an empty value give nothing.
+- **`_model_phase`.** The parsed reply is kept, and its problems are added to `res.warnings` before the proposals are
+  checked. So a reply that brings only `{"problems": [...]}` still records the usual error and is retried by the next
+  pass, and the owner also sees why. The checks on `proposals` are the same as before. Nothing else reads the
+  problems: they are not sent to the judge, and they change no proposal, ledger row or `dream_checks` row.
+- **`_summary`.** It shows the first five warnings, as before, and also every drafter problem after them, so a pass
+  with several damaged transcripts cannot hide the drafter's reason behind `...`. The docstring now names this one
+  exception to "ids and counts only": problem text is model text that may name a note. It is redacted and capped on
+  one line, as `describe()` treats the text it shows.
+- The module docstring's "model" step mentions the channel.
+
+**Where the warnings go (A3).** Nothing new was needed to make them visible. `res.warnings` already reaches two places
+the owner reads:
+- `_summary`, which `cmd_dream` prints (`cli.py:114`, `print(res.summary)`).
+- `_log`, which the pass writes into its `dream_runs` row (`summary` column, `"warnings"`, all of them).
+
+`cli.py` and `tests/test_cli.py` are unchanged. The test that drives `ideasim.cli.main` (below) lives in
+`tests/test_dream.py`, next to the existing CLI test of this unit.
+
+**Where this differs from the audit's text, and why:**
+- The whole warning line is capped at 300 characters. The audit cut only the problem text, so a line could reach
+  327 characters.
+- Problems are read even when `proposals` is unusable. A drafter stopped by a broken event may answer with problems
+  only, and that is when the owner most needs the reason. The audit read them only after a valid proposal list.
+- A non-string item in a list is kept as JSON rather than as Python's `str()`, and null items are skipped. The audit
+  used `str(x)`, which would have kept `None` as a problem.
+- The summary change above is not in the audit.
+
+**Tests** (all in `tests/test_dream.py`, 20 cases, models scripted through `ScriptedBackend` or `MockSim`):
+- `test_the_drafter_prompt_offers_the_problems_key_in_the_shape_the_pass_reads`: the prompt names the three cases.
+  The example key it shows, sent back as the reply, becomes the warning `drafter reports a problem: one sentence for
+  the owner`.
+- `test_each_drafter_problem_becomes_one_warning_line_and_a_reply_without_the_key_gives_none`: `\n`, `\r\n` and
+  `\u2028` inside a problem are collapsed. A reply without the key leaves `res.warnings == []` and no `warnings:` line.
+- `test_drafter_problems_are_redacted_cut_to_300_characters_and_at_most_5_are_kept`: seven problems. They include a
+  secret, a 700-character problem and a secret that straddles character 300. The test checks the exact five warnings,
+  and that no `sk-ant-` reaches the result, the summary or the `dream_runs` row.
+- `test_a_drafter_problem_in_any_shape_is_reported_and_an_empty_one_is_not` (10 cases): a string, an object, a
+  number, a list with an object in it, and six empty shapes.
+- `test_a_drafter_that_reports_a_problem_without_proposals_is_heard_and_still_retried`: the error is as before, the
+  warning is added, no `dream_checks` row is written, and no model proposal is filed.
+- `test_drafter_problems_never_change_what_the_pass_files_or_what_approve_applies` (4 cases): two seeded stores, one
+  drafter with problems and one without. Before the pass the two stores are equal. After it, every table and file is
+  equal except the pass's own `dream_runs` row: proposals, ledger statuses and reasons, `dream_checks`, notes,
+  MEMORY.md, the wiki and the stamp. The judge's prompts are identical, and approving the waiting edit in both leaves
+  both stores equal again.
+- `test_drafter_problems_show_in_the_summary_even_after_five_other_warnings`: six missing transcripts give six
+  warnings before the drafter's. The summary line shows five of them, then the problem, then ` ...`.
+- `test_a_drafter_problem_reaches_the_dream_command_s_output_and_the_pass_record`: `ideasim.cli.main(["dream",
+  "--backend", "mock", ...])` on the seeded store, with `MockSim._dream` patched to report two problems: a two-line
+  one and one with a secret. Both appear on the `warnings:` line of stdout, each on one line and redacted. The
+  `dream_runs` row's `warnings` holds exactly those two, and no `sk-ant-` is in stdout or the row.
+
+**Red, then green** (`/tmp/claude-0/s/211866069032/scratchpad/dream_problems/`):
+```
+# tests first, dream.py as at 3a6b55e                                   (red_tests.txt)
+$ pytest tests/test_dream.py -k problem
+14 failed, 6 passed, 77 deselected in 1.81s
+  the 6 that passed are the "empty shape gives no warning" cases, true before the change as well
+  e.g. AssertionError: missing  (the prompt);  assert [] == ['drafter reports a problem: ...'];
+       ValueError: not enough values to unpack (expected 1, got 0)  (no warnings: line in the CLI output)
+# after the change                                                     (green_tests.txt)
+20 passed, 77 deselected in 1.35s
+```
+The prompt check (`prompt_diff.py`, `prompt_diff.txt`) compares every module-level string constant at 3a6b55e with
+the tree. Only `DRAFTER_SYSTEM` changed, plus the new `PROBLEM` constant. The old prompt is a prefix of the new one,
+and the 211 added characters are the one sentence. `JUDGE_SYSTEM` is unchanged. The prompt pins in
+`tests/test_harness.py` (unchanged file) pass: `11 passed` with `-k "prompt or booster or dream or system"`
+(`harness_pins.txt`). Those include `test_no_prompt_uses_boosters_scripted_reasoning_or_effort_wording` and
+`test_dream_prompts_ask_for_a_one_sentence_reason_for_the_owner`.
+
+**Mutants** (`mutants.py`). Each one runs all of `tests/test_dream.py` from a scratch copy, with
+`PYTHONPATH=<copy>/src`, and the script asserts that `ideasim.__file__` is in the copy. 18 of 18 were caught
+(`mutants_run.txt`; `handling-removed` was run again on the final file, in `mut2/`):
+
+| Mutant | Tests that fail |
+|---|---|
+| `handling-removed` (no problem becomes a warning) | 14, including the CLI test |
+| `no-redact` (problem text not redacted) | 2: the cap and redaction test, the CLI test |
+| `cut-before-redact` | 1: the cap and redaction test (the straddling secret) |
+| `no-300-cap` / `no-5-cap` | 1 each: the cap and redaction test |
+| `not-one-line` (newlines kept) | 3 |
+| `string-split-into-chars` / `other-type-dropped` / `item-of-other-type-dropped` | 1 / 3 / 4: the shape cases |
+| `no-key-warns` (a missing key gives a warning) | 5 |
+| `blank-kept` / `null-kept` | 2 / 1: the empty shapes |
+| `problem-stops-filing` (a problem ends the model phase) | 5: the 4 "never change" cases, problems-without-proposals |
+| `problem-skips-check-rows` (no `dream_checks` row when there are warnings) | 5: the 4 "never change" cases, and the existing `test_property_running_twice_equals_running_once` |
+| `problem-goes-to-judge` (problems added to the judge's `why`) | 4: the "never change" cases |
+| `only-after-valid-proposals` (the audit's placement) | 1: the problems-without-proposals test |
+| `summary-hides-past-five` | 1: the summary test |
+| `prompt-sentence-removed` | 1: the prompt test |
+
+Under every mutant but `problem-skips-check-rows`, only the new tests failed. No existing assertion changed:
+`git diff --numstat` gives `153 0 tests/test_dream.py`. `tests/test_harness.py`, `src/ideasim/cli.py` and
+`tests/test_cli.py` are unchanged.
+
+**Gate and smoke** (shared tree; the backtest unit's uncommitted edits to `backtest.py` and `test_backtest.py` were in
+it too):
+- `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEXs`, 06:45:49-06:50:06 UTC: `717 passed in
+  254.23s`, exit 0. There was no skip, xfail, xpass or error (`gate.txt`). The sha256 of every `src/ideasim/*.py`
+  and `tests/*.py` file was the same at the start and the end of the run (`gate_tree_hashes_*.txt`).
+- `bash scripts/smoke_cli.sh <empty dir>`, 06:50:20-06:52:12 UTC: `# result: every step exited as expected`, exit 0.
+  All 15 `rc=` lines match their expected codes (`smoke2.txt`).
+- After the gate, one string in a new test held a literal U+2028 character. I replaced it with the escape `\u2028`,
+  which is the same string. `ast.dump` of the file before and after is identical, and `tests/test_dream.py` then
+  gave `97 passed` (`test_dream_final.txt`). The mutants ran on `c3429763`, the file before that edit. The gate was
+  run again on the final tree, 06:54:05-06:58:42 UTC: `717 passed in 274.61s`, exit 0, with no skip, xfail, xpass or
+  error, and no source or test file changed during the run (`gate2.txt`).
+
+**Limits:**
+- A note the drafter reported a problem about is still marked checked, as after any reply that parses, so the drafter
+  is not asked about it again until the note or its cited event changes. The problem is reported once: in that pass's
+  output and in its `dream_runs` row. No CLI command reads `dream_runs`; the owner reads the `ideasim dream` output,
+  or the table with sqlite3.
+- The drafter sees each event cut at `EVENT_CHARS` (600) with no mark that it was cut. A longer event can therefore
+  look "cut short", and the drafter may report the harness's own cut as a problem. Mock runs never show this: in the
+  smoke store, none of 4608 events is over 600 characters, and the longest is 69. Real worker answers or seed
+  excerpts can be longer. The fix changes the data the drafter is shown, which this round's criteria leave alone, so
+  it is proposed to the orchestrator instead.
+- A problem is redacted only for the secret patterns `gateway.redact` knows. It is collapsed to one line but not
+  otherwise filtered: a control character that is not whitespace, such as an ANSI escape, reaches the terminal. This
+  is the same as the model text that `describe()` prints.
+- The smoke run's dream pass checks 0 notes (its store holds no notes yet, only patterns to mine), so the smoke
+  does not reach the drafter. The CLI path is covered by the CLI test above.
+
+### Applied at integration (12-15, orchestrator): the two limits above
+
+- **Events the pass cuts are marked.** `_shown(corpus, run_id, off)` gives `{"event": text[:EVENT_CHARS]}`, plus
+  `"event_cut": true` only when the text is longer than `EVENT_CHARS`. It is used for the drafter's evidence and
+  context and for the judge's evidence. `DRAFTER_SYSTEM` gains one sentence of fact after the quote rule: `An event
+  longer than 600 characters is shown cut, with "event_cut": true.` A drafter can now tell the harness's cut from an
+  event cut short in the transcript. When the cut is what stops it from checking a note, it can still say so, and
+  that report is now accurate. Test: `test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_data`.
+  It failed before the change, and it pins the prompt's 600 to `EVENT_CHARS`.
+- **No control character reaches the terminal.** `_one_line` now calls `gateway.one_line`. That function collapses
+  whitespace, shows each C0 or C1 control character and each bidi control character as U+FFFD, then redacts, then
+  cuts. For text without such characters, the output is exactly the old `redact(" ".join(s.split()))[:n]`. This
+  covers the drafter's problems, `describe()`, the judge's reasons and the wiki pages. Tests:
+  `test_a_drafter_problem_cannot_drive_the_owner_s_terminal` (dream) and
+  `test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut` (gateway). Both failed
+  before the change.
+

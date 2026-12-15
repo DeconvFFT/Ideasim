@@ -990,6 +990,198 @@ def test_no_secret_reaches_the_model_the_summary_or_the_log(tmp_path):
     assert secret not in s.db.execute("SELECT summary FROM dream_runs").fetchone()[0]
 
 
+# --- the drafter's problem channel (harness audit F7, item 6) -----------------------------------------------
+# A pass runs unattended. When what the drafter was shown stops it from checking a note, it says so in an optional
+# "problems" list, and each problem reaches the owner as one warning line: in `ideasim dream`'s output and in the
+# pass's dream_runs row. A problem is only reported: it never changes what the pass files or what approve applies.
+
+PROBLEM = "drafter reports a problem: "
+NO_KEY = object()
+
+
+def problems_reply(problems=NO_KEY) -> Reply:
+    """A drafter reply that files nothing and carries `problems` (no "problems" key at all for NO_KEY)."""
+    d: dict = {"proposals": []}
+    if problems is not NO_KEY:
+        d["problems"] = problems
+    return Reply(json.dumps(d), 10, 10)
+
+
+def pass_with(root: Path, reply: Reply) -> tuple[MemoryStore, dream.DreamResult]:
+    """A first pass over two sound notes (no script warning) whose drafter answers `reply`."""
+    s = MemoryStore(root)
+    _fresh_notes(s, 2)
+    return s, dream.dream(s, Gateway(backend=ScriptedBackend(lambda req: reply)), now=NOW)
+
+
+def test_the_drafter_prompt_offers_the_problems_key_in_the_shape_the_pass_reads(tmp_path):
+    p = dream.DRAFTER_SYSTEM
+    for case in ("missing", "cut short", "contradict each other", "no event to settle"):
+        assert case in p, case
+    m = re.search(r'"problems":\[[^\]]*\]', p)
+    assert m, "the drafter is not offered a problems key"
+    # the example the prompt shows, sent back as the reply, reaches the owner as it reads
+    _, res = pass_with(tmp_path, Reply('{"proposals":[],' + m.group(0) + "}", 10, 10))
+    assert res.warnings == [PROBLEM + "one sentence for the owner"] and not res.errors
+
+
+def test_each_drafter_problem_becomes_one_warning_line_and_a_reply_without_the_key_gives_none(tmp_path):
+    _, res = pass_with(tmp_path / "a", problems_reply([
+        "the event cited by note 1 is cut short",
+        "notes 1 and 2 contradict each other\nand no event settles it,\r\nso neither\u2028was checked"]))
+    assert res.warnings == [PROBLEM + "the event cited by note 1 is cut short",
+                            PROBLEM + "notes 1 and 2 contradict each other and no event settles it, so neither was "
+                                      "checked"]
+    assert all(len(w.splitlines()) == 1 and w in res.summary for w in res.warnings) and not res.errors
+    _, res = pass_with(tmp_path / "b", problems_reply())
+    assert res.warnings == [] and not res.errors and "warnings:" not in res.summary
+
+
+def test_drafter_problems_are_redacted_cut_to_300_characters_and_at_most_5_are_kept(tmp_path):
+    secret = "sk-ant-" + "Q" * 30
+    long = "the event for note 2 is cut short, " * 20
+    edge = "x" * (290 - len(PROBLEM)) + " " + secret  # the secret straddles the cut: redacted first, then cut
+    s, res = pass_with(tmp_path, problems_reply([f"run r1 event 0 shows a key: {secret}", long, edge,
+                                                 "four", "five", "six", "seven"]))
+    assert res.warnings == [PROBLEM + "run r1 event 0 shows a key: [REDACTED]",
+                            (PROBLEM + " ".join(long.split()))[:300],
+                            (PROBLEM + "x" * (290 - len(PROBLEM)) + " [REDACTED]")[:300],
+                            PROBLEM + "four", PROBLEM + "five"]
+    assert all(len(w) <= 300 and len(w.splitlines()) == 1 for w in res.warnings)
+    row = s.db.execute("SELECT summary FROM dream_runs WHERE id=?", (res.run_id,)).fetchone()[0]
+    for text in (res.summary, row, *res.warnings):
+        assert "sk-ant-" not in text
+
+
+@pytest.mark.parametrize("problems,want", [
+    ("One problem,\n stated as a string.", ["One problem, stated as a string."]),
+    ({"note": 4, "why": "its event is\ncut short"}, ['{"note": 4, "why": "its event is\\ncut short"}']),
+    (7, ["7"]),
+    ([{"note": 4}, "a plain one"], ['{"note": 4}', "a plain one"]),
+    ([], []), (None, []), ("", []), (" \n ", []), (["", "  ", None], []), ({}, []),
+])
+def test_a_drafter_problem_in_any_shape_is_reported_and_an_empty_one_is_not(tmp_path, problems, want):
+    _, res = pass_with(tmp_path, problems_reply(problems))
+    assert res.warnings == [PROBLEM + w for w in want] and not res.errors
+
+
+def test_a_drafter_that_reports_a_problem_without_proposals_is_heard_and_still_retried(tmp_path):
+    s, res = pass_with(tmp_path, Reply(json.dumps({"problems": ["the event cited by note 1 is missing"]}), 10, 10))
+    assert res.errors == ['dream: the drafter reply is not {"proposals": [...]}']  # as before
+    assert res.warnings == [PROBLEM + "the event cited by note 1 is missing"]
+    assert s.db.execute("SELECT count(*) FROM dream_checks").fetchone()[0] == 0  # the notes are asked about again
+    assert not [p for p in dream.proposals(s) if p["kind"] in dream.MODEL_KINDS]
+
+
+@pytest.mark.parametrize("problems", [["the event cited by note 6 is cut short"], "notes 3 and 4 disagree",
+                                      {"note": 6}, ["a problem"] * 9])
+def test_drafter_problems_never_change_what_the_pass_files_or_what_approve_applies(tmp_path, problems):
+    def without_log(root: Path) -> dict:
+        d = dump(root)
+        d.pop("table:dream_runs")  # the pass's own log row: it carries the warnings
+        return d
+
+    runs = {}
+    for name, extra in (("plain", NO_KEY), ("problems", problems)):
+        s, ids = seeded(tmp_path / name)
+        seen: list = []
+        inner = seeded_gateway(ids, seen).backend
+
+        def fn(req, inner=inner, extra=extra):
+            rep = inner(req)
+            if req.role != "dream" or extra is NO_KEY:
+                return rep
+            return Reply(json.dumps(dict(json.loads(rep.text), problems=extra)), rep.input_tokens, rep.output_tokens)
+
+        before = without_log(s.root)
+        res = dream.dream(s, Gateway(backend=ScriptedBackend(fn), budget=Budget(usd=5.0)), now=NOW)
+        runs[name] = (s, res, seen, before)
+    (a, ra, seen_a, before_a), (b, rb, seen_b, before_b) = runs["plain"], runs["problems"]
+    assert before_a == before_b
+    assert not [w for w in ra.warnings if w.startswith(PROBLEM)] and [w for w in rb.warnings if w.startswith(PROBLEM)]
+    assert (ra.proposed, ra.rejected, ra.applied, ra.auto, ra.errors, ra.caps_hit) == \
+           (rb.proposed, rb.rejected, rb.applied, rb.auto, rb.errors, rb.caps_hit)
+    judged = [[r.prompt for r in seen if r.role == "dream_judge"] for seen in (seen_a, seen_b)]
+    assert judged[0] and judged[0] == judged[1]  # the judge sees the same proposals, and no problem
+    assert without_log(a.root) == without_log(b.root)
+    fix = one(dream.proposals(a, "waiting"), kind="edit")["id"]
+    assert dream.approve(a, fix, now=NOW) == dream.approve(b, fix, now=NOW) == "applied"
+    assert without_log(a.root) == without_log(b.root)
+
+
+def test_drafter_problems_show_in_the_summary_even_after_five_other_warnings(tmp_path):
+    s = MemoryStore(tmp_path / "memory")
+    for i in range(6):
+        off = answer(s, f"r{i}", "p1", "A", f"remark {i} about topic {i}", 3.0)
+        s.add_note(f"t{i}", f"Remark {i} on topic {i}.", [Evidence(f"r{i}", off, f"remark {i}")], "run")
+    for i in range(6):
+        (s.root / "transcripts" / f"r{i}.jsonl").unlink()
+    why = "every cited event is missing, so no note could be checked"
+    res = dream.dream(s, Gateway(backend=ScriptedBackend(lambda req: problems_reply([why]))), now=NOW)
+    assert len(res.warnings) == 7 and res.warnings[-1] == PROBLEM + why
+    [line] = [x for x in res.summary.splitlines() if x.startswith("warnings: ")]
+    assert line.count("transcript r") == 5 and line.endswith(PROBLEM + why + " ...")  # the sixth stays hidden
+
+
+def test_a_drafter_problem_reaches_the_dream_command_s_output_and_the_pass_record(tmp_path, capsys, monkeypatch):
+    mem = tmp_path / "memory"
+    s, _ = seeded(mem)
+    s.db.close()
+    secret = "sk-ant-" + "Q" * 30
+    probs = ["the event cited by note 3 is cut short,\nso its quote cannot be checked",
+             f"run-a event 5 holds a key: {secret}"]
+    monkeypatch.setattr(MockSim, "_dream", lambda self, req: json.dumps({"proposals": [], "problems": probs}))
+    rc = cli.main(["dream", "--backend", "mock", "--memory", str(mem), "--now", NOW, "--out", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    want = [PROBLEM + "the event cited by note 3 is cut short, so its quote cannot be checked",
+            PROBLEM + "run-a event 5 holds a key: [REDACTED]"]
+    assert rc == 0 and out.startswith("dream dream-")
+    [line] = [x for x in out.splitlines() if x.startswith("warnings: ")]
+    assert all(w in line for w in want) and "sk-ant-" not in out
+    assert not [x for x in out.splitlines() if x.startswith("so its quote")]
+    row = MemoryStore(mem).db.execute("SELECT summary FROM dream_runs").fetchone()[0]
+    assert [w for w in json.loads(row)["warnings"] if w.startswith(PROBLEM)] == want and "sk-ant-" not in row
+
+
+def test_a_drafter_problem_cannot_drive_the_owner_s_terminal(tmp_path):
+    _, res = pass_with(tmp_path, problems_reply(["note 1\x1b]52;c;aGk=\x07 is \x1b[2Jcut\u202e short"]))
+    assert res.warnings == [PROBLEM + "note 1\ufffd]52;c;aGk=\ufffd is \ufffd[2Jcut\ufffd short"]
+    assert "\x1b" not in res.summary
+
+
+def test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_data(tmp_path):
+    # Each event reaches the drafter and the judge cut at EVENT_CHARS. Unmarked, a cut event reads as one that is cut
+    # short in the transcript, and the drafter is invited to report that as a problem with the data.
+    s = MemoryStore(tmp_path / "memory")
+    long = "remark about pricing " + "x" * dream.EVENT_CHARS + " end of the remark"
+    texts = {answer(s, "r1", "p0", "A", long, 3.0): long,
+             answer(s, "r1", "p1", "A", "a short remark about pricing", 3.0): "a short remark about pricing"}
+    (long_off, short_off) = texts
+    nid = s.add_note("t0", "Remark about pricing.", [Evidence("r1", long_off, "remark about pricing")], "run")
+    s.add_note("t1", "A short remark about pricing.", [Evidence("r1", short_off, "a short remark")], "run")
+    seen = []
+
+    def fn(req):
+        seen.append(req)
+        if req.role == "dream":
+            return Reply(json.dumps({"proposals": [{
+                "kind": "edit", "note": nid, "body": "A remark about pricing.", "why": "rewording",
+                "evidence": [{"run_id": "r1", "offset": long_off, "quote": "remark about pricing"}]}]}), 10, 10)
+        ps = json.loads(between(req.prompt, "proposals"))
+        return Reply(json.dumps({"decisions": [{"id": p["id"], "accept": False, "reason": "r"} for p in ps]}), 10, 10)
+
+    dream.dream(s, Gateway(backend=ScriptedBackend(fn)), now=NOW)
+    shown = [e for n in json.loads(between(seen[0].prompt, "notes")) for e in n["evidence"] + n["context"]]
+    judged = [e for p in json.loads(between(seen[1].prompt, "proposals")) for e in p["evidence"]]
+    assert [r.role for r in seen] == ["dream", "dream_judge"]
+    assert {e["offset"] for e in shown} == set(texts) and {e["offset"] for e in judged} == {long_off}
+    for e in shown + judged:
+        full = texts[e["offset"]]
+        assert e["event"] == full[:dream.EVENT_CHARS]
+        assert e.get("event_cut") is (True if len(full) > dream.EVENT_CHARS else None)  # no key on a whole event
+    assert f'longer than {dream.EVENT_CHARS} characters is shown cut, with "event_cut": true' in dream.DRAFTER_SYSTEM
+
+
 # --- merge rule ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("a,b,same", [

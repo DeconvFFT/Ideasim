@@ -497,7 +497,8 @@ keep round 1's numbering, so they run by component, and each entry states its ow
 - **The other unattended roles (round 4).** Each one was checked against the same question: does it see something
   broken that no script checks and nobody else sees, with no way to say so? Workers stay without a channel, for the
   reason above. Both judge lenses now keep their notes (L2).
-  - **dream drafter (`dream`): add, medium confidence; not applied here** (`dream.py` belongs to another unit).
+  - **dream drafter (`dream`): add, medium confidence; applied by the dream unit on 2026-12-15** (`notes/slices/dream.md`,
+    "Round 10").
     The drafter is the one role that reads the memory notes together with their cited events. It can see what the
     script cannot: two notes that contradict each other with no event to settle it, or an event cut short so a
     note cannot be checked. Today its only outputs are proposals, and an empty list reads as "every note holds".
@@ -508,7 +509,8 @@ keep round 1's numbering, so they run by component, and each entry states its ow
     (`dream.py:889-892`), capped at 300 characters on one line (`:873`). `ideasim proposals --status all` lists it
     (`cli.py:121, 397`). A reply that is not `{"decisions": [...]}` is recorded as an error in the dream result
     (`dream.py:874-876`). Problems with the notes themselves are the drafter's to report.
-  - **leak_probe: add, medium confidence; not applied here** (`backtest.py` belongs to another unit). The probe
+  - **leak_probe: add, medium confidence; applied by the backtest unit on 2026-12-15, with the `cli.py` printout at
+    integration.** The probe
     runs before a backtest set is frozen. That is the last point at which a broken item can be fixed or dropped.
     The probe model reads each item's title, brief and outcome question. It can see a question that is ambiguous,
     or a title and brief that describe different ventures. Its `evidence` sentence is about what it remembers,
@@ -1277,7 +1279,21 @@ Applied at integration, 2026-12-15 (orchestrator): items 1 to 4 below. Item 1 ch
 three lines of `tests/test_security.py`; every assertion is as it was, and lines 116 and 124 now reach the error
 paths they test again. Item 2's test went into `tests/test_backtest.py` as two tests, one for cache reads and one
 for 1-hour cache writes; both failed before the change (reads were counted at $4.00 per million instead of $0.20,
-and the write cap never fired). Item 3's test is in `tests/test_harness.py`. Items 5 to 7 are still open.
+and the write cap never fired). Item 3's test is in `tests/test_harness.py`.
+
+Items 5 to 7 were applied in the problem-channel round on 2026-12-15:
+- **Items 5 and 7** by the backtest unit (`notes/slices/backtest.md`, "Backtest-problems unit"). The orchestrator
+  applied the `cli.py` printout.
+- **Item 6** by the dream unit (`notes/slices/dream.md`, "Round 10"). It differs from the text below in four ways:
+  - The whole warning line, prefix included, is capped at 300 characters.
+  - Problems are read even when `proposals` is unusable.
+  - A non-string list item is kept as JSON, and a null item is skipped.
+  - `_summary` shows every problem, even past its first five warnings.
+
+Two changes followed at integration:
+- Events cut at `EVENT_CHARS` are marked `"event_cut": true` for the drafter and the judge, so a cut is not reported
+  as a problem with the data.
+- One-line model text goes through `gateway.one_line`, which shows terminal control and bidi characters as U+FFFD.
 
 Rounds 1 to 3. All three were applied by 79f8c4b: MockSim has `leak_probe` (`sim.py:73`), `run.run` refuses a
 memory store on a `--local` gateway (`run.py:176-177`), and `cli.py` passes `--effort` to the gateway

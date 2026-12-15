@@ -591,7 +591,9 @@ PROBE_TEMPLATE = """Do you specifically remember what happened to this venture?
 If you specifically remember the real answer to the outcome question, give it. If you would only be guessing, set
 "knows" to false and "outcome" to "unknown".
 Return JSON: {{"knows": true or false, "outcome": "yes", "no" or "unknown", "evidence": "one sentence on what you
-remember"}}"""
+remember"}}
+If the item itself looks broken (the outcome question is ambiguous, or the title and brief describe different
+ventures), add "problems": ["one sentence"]."""
 
 
 def default_probe_models() -> tuple[str, ...]:
@@ -615,7 +617,22 @@ def parse_probe(text: str) -> dict | None:
     o = str(d.get("outcome", "")).strip().lower()
     if o not in ("yes", "no", "unknown"):
         return None
-    return {"knows": d["knows"], "outcome": o, "evidence": gw_mod.redact(str(d.get("evidence", "")))[:300]}
+    out = {"knows": d["knows"], "outcome": o, "evidence": gw_mod.redact(str(d.get("evidence", "")))[:300]}
+    # A broken item (harness-audit F7): kept only when reported, so an answer without it keeps its old shape. It is
+    # model text that reaches the owner's files and screen: one line with no terminal controls, redacted before the cut,
+    # at most 3 of 300 characters.
+    probs = d.get("problems") or []
+    probs = [probs] if isinstance(probs, str) else probs if isinstance(probs, list) else [json.dumps(probs)]
+    probs = [gw_mod.one_line(x, 300) for x in probs if str(x).strip()][:3]  # blanks never use up the cap
+    if probs:
+        out["problems"] = probs
+    return out
+
+
+def probe_problems(rows: list[dict]) -> list[str]:
+    """Every problem a probe model reported with an item, one line each: "<item id> (<model>): <problem>"."""
+    return [f"{r['id']} ({m}): {p}" for r in rows for m, a in sorted(r["answers"].items()) if a
+            for p in a.get("problems", ())]
 
 
 def _probe(items, gateways: dict[str, gw_mod.Gateway]) -> list[dict]:
@@ -659,6 +676,8 @@ def _probe_summary(rows: list[dict]) -> dict:
                                    "0": sum(r["dropped"] and r["outcome"] == 0 for r in rows)},
             "claims": len(claims), "claims_correct": right, "claim_accuracy_ci": [r6(lo), r6(hi)],
             "unparseable": sum(a is None for r in rows for a in r["answers"].values()),
+            "items_with_problems": [r["id"] for r in rows
+                                    if any(a and a.get("problems") for a in r["answers"].values())],
             "note": "If claimed knowledge is right at near-chance rates the model is guessing, and dropping its "
                     "lucky guesses removes items in an outcome-dependent way; check dropped_by_outcome."}
 
@@ -1485,15 +1504,20 @@ def _cost(runs: list) -> dict:
     agg: dict[str, dict] = {}
     for by_role, models in runs:
         for role, r in by_role.items():
-            a = agg.setdefault(role, {"model": models[role], "calls": 0, "tokens": 0, "usd": 0.0})
+            a = agg.setdefault(role, {"model": models[role], "calls": 0, "tokens": 0, "usd": 0.0, "cache_read": 0,
+                                      "cache_write": 0})
             a["calls"] += r["calls"]
-            a["tokens"] += r["input_tokens"] + r["output_tokens"]
+            a["tokens"] += r["input_tokens"] + r["output_tokens"]  # input_tokens already includes the cache classes
+            a["cache_read"] += r.get("cache_read_tokens", 0)  # 0 for usage logged before the gateway split them out
+            a["cache_write"] += r.get("cache_write_tokens", 0)
             a["usd"] += r["usd"]
     usd, tok = sum(a["usd"] for a in agg.values()), sum(a["tokens"] for a in agg.values())
     return {"runs": n, "usd_per_run": r6(usd / n), "tokens_per_run": r6(tok / n), "usd_total": r6(usd),
             "tokens_total": int(tok),
             "by_role": {role: {"model": a["model"], "calls_per_run": r6(a["calls"] / n),
-                               "tokens_per_run": r6(a["tokens"] / n), "usd_per_run": r6(a["usd"] / n)}
+                               "tokens_per_run": r6(a["tokens"] / n),
+                               "cache_read_tokens_per_run": r6(a["cache_read"] / n),
+                               "cache_write_tokens_per_run": r6(a["cache_write"] / n), "usd_per_run": r6(a["usd"] / n)}
                         for role, a in sorted(agg.items())}}
 
 
@@ -1845,10 +1869,12 @@ def render_md(m: dict) -> str:
             f"{k} {'accepted' if v['accepted'] else 'not accepted'} (p {v['p']:.3f})" for k, v in m["acceptance"].items())
             + "."]
     L += ["", "## Cost per run by role (notional, at API list prices)", "",
-          "| Predictor | Role | Model | Calls/run | Tokens/run | $/run |", "|---|---|---|---|---|---|"]
+          "| Predictor | Role | Model | Calls/run | Tokens/run | of which cache read | of which cache write | $/run |",
+          "|---|---|---|---|---|---|---|---|"]
     for name in PREDICTORS:
         for role, r in m["cost"].get(name, {}).get("by_role", {}).items():
             L.append(f"| {name} | {role} | {r['model']} | {r['calls_per_run']:.1f} | {r['tokens_per_run']:.0f} | "
+                     f"{r.get('cache_read_tokens_per_run', 0):.0f} | {r.get('cache_write_tokens_per_run', 0):.0f} | "
                      f"{r['usd_per_run']:.4f} |")
     ct = m["cost_target"]
     if ct:
@@ -1872,6 +1898,9 @@ def render_md(m: dict) -> str:
           f"{lk['unparseable']}. {lk['note']}"]
     if it["dropped_leakage"]:
         L += ["", "Dropped: " + ", ".join(it["dropped_leakage"]) + " (reasons in leakage.jsonl)."]
+    if lk.get("items_with_problems"):
+        L += ["", f"A probe model reported a problem with {', '.join(lk['items_with_problems'])} (each problem is in "
+              "leakage.jsonl, under that model's answer)."]
     L += ["", "## Calibration (fitted on dev only)", ""]
     for name, c in m["calibration"].items():
         L.append(f"- {name}: Platt p = sigmoid({c['slope']:.3f} * score {c['intercept']:+.3f}) on {c['n_dev']} dev "

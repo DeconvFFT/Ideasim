@@ -110,11 +110,22 @@ its change and that the price table matches the bundled reference.
 
 Still open from this round:
 - C12 L3: fencing planner-written questions. Measure it first, because it changes every worker prompt.
-- Harness audit items 5 to 7 (optional and proposed): per-role cache sums in the backtest's `_cost`, and a
-  `problems` channel for the dream drafter and the leak probe, so unattended runs can report what stopped them (F7).
-- `paired_spearman` still uses a paired bootstrap, and no test pins its pairing: a mutant that resamples `a` and `b`
-  separately survives. It only feeds a reported interval in `metrics.md`, not the gate.
 - C14's timing windows and its per-connection (not per-client) cap, as documented.
+
+## Closed in the problem-channel round (2026-12-15)
+
+| Item | What changed | Test (failed before the change, unless marked as a pin) |
+|---|---|---|
+| Harness audit item 5 | The backtest's `_cost` sums cache reads and writes per role; `metrics.md` shows them | `tests/test_backtest.py::test_the_per_role_cost_summary_shows_cache_reads_and_writes_and_reads_old_rows_as_zero`, `::test_e2e_metrics_show_the_cache_classes_by_role_and_which_items_a_probe_model_reported` |
+| Harness audit item 6 (F7) | The dream drafter can report `problems`; each becomes one redacted, capped warning, shown in `ideasim dream` and kept in `dream_runs` | `tests/test_dream.py::test_each_drafter_problem_becomes_one_warning_line_and_a_reply_without_the_key_gives_none` and 9 more (`notes/slices/dream.md`, "Round 10") |
+| Harness audit item 7 (F7) | The leak probe can report `problems` with an item; they go to `leakage.jsonl`, `metrics.json`/`metrics.md`, and the `backtest probe` printout | `tests/test_backtest.py::test_a_probe_problem_in_another_shape_is_kept_not_dropped`, `::test_the_probe_command_prints_each_problem_a_probe_model_reports` and more |
+| `paired_spearman` pairing | Pinned: both predictors are resampled with one index | `tests/test_backtest.py::test_paired_spearman_resamples_both_predictors_with_one_index` (pin; a mutant shown) |
+| Events cut for the model (dream limit) | Events cut at `EVENT_CHARS` carry `"event_cut": true` for the drafter and the judge, and the drafter's prompt says so | `tests/test_dream.py::test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_data` |
+| Terminal control characters in model text | `gateway.one_line` shows C0/C1 and bidi control characters as U+FFFD before redacting and cutting; used by the dream pass and the probe's problems | `tests/test_gateway.py::test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut`, `tests/test_dream.py::test_a_drafter_problem_cannot_drive_the_owner_s_terminal` |
+| Check gaps | Pins for keeping every problem, summing (not assigning) cache tokens, and dropping blanks before the cap | `tests/test_backtest.py::test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model` and the cases added to the two tests above (pins) |
+
+Gate: `bash scripts/check.sh` gave 724 passed, exit 0, with no skip or xfail. `bash scripts/smoke_cli.sh` on an empty
+folder: every step exited as expected.
 
 ## Done in this unit (with the test that shows it)
 
@@ -142,6 +153,9 @@ None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test
 `test_local_backend.py` library refusal) were deleted with their fixes (D1, D4); no assertion changed.
 
 ## Gate
+
+The latest gate is in "Closed in the problem-channel round" above (724 passed). This section records the
+integration unit's own gate.
 
 `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,
 after every code and test change of this unit (the last was backtest.py at 02:32:50): `603 passed in 232.37s`,
