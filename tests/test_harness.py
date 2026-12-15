@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import dataclasses
 import http.server
 import json
 import re
@@ -583,7 +584,9 @@ def test_a_recorded_reply_keeps_its_billing_classes_so_a_replay_is_priced_the_sa
     req = g.Request("judge", "claude-opus-5-5", "p", "s", 10, effort="medium")
     reply = g.Reply("ok", 35_120, 800, cache_read_tokens=30_000, cache_write_tokens=5_000, cache_write_1h_tokens=1_000)
     g.RecordedBackend(tmp_path / "r.jsonl").record(req, reply)
-    assert g.RecordedBackend(tmp_path / "r.jsonl")(req) == reply  # read back from the file
+    # read back from the file: every field as recorded, and marked as answered from the recording
+    assert g.RecordedBackend(tmp_path / "r.jsonl")(req) == dataclasses.replace(reply, replayed=True)
+    assert "replayed" not in (tmp_path / "r.jsonl").read_text()
 
 
 def test_a_reply_whose_billing_classes_do_not_add_up_is_an_error_not_a_wrong_price():

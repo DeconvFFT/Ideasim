@@ -1456,3 +1456,12 @@ def test_gate_needs_a_clean_selfcheck_when_one_is_given():
     assert not gt["open"] and "two_levels" in gt["words"]
     near = bt.gate(**{**ok, "comparisons": _comp(0.02, 0.08)})  # 0.08 passes the validation rule, not the gate
     assert not near["open"] and f"needs p < {bt.GATE_P}" in near["words"]
+
+
+def test_every_sampled_call_of_a_backtest_carries_its_seed_so_a_shared_recording_keeps_seeds_apart(tmp_path):
+    sd = _copy_fixture(tmp_path)
+    spy = Spy()
+    bt.evaluate(_cfg(sd, tmp_path / "o", seed=5, predictors=("hybrid", "single_call", "base_rate", "random")), spy)
+    assert {"baseline", "planner", "worker", "writer"} <= {r.role for r in spy.calls}
+    assert {r.role for r in spy.calls if r.seed != 5} <= {bt.PROBE_ROLE}  # the probe asks about the item, not a sample
+

@@ -49,6 +49,15 @@ def make_backend(spec: str):
     raise SystemExit(f"unknown backend {spec!r} (mock, recorded:<file>, record:<file>, claude-cli)")
 
 
+def backend_label(spec: str, local: bool) -> str:
+    """The backend a report names. Recording (record:) and replaying (recorded:) name the same source, the Claude
+    CLI through a recording: the judges read this label, so if it differed a replay would ask them something new.
+    Which calls were replayed is in the cost log (`replayed`)."""
+    name = spec.split(":", 1)[0]
+    name = "claude-cli+recording" if name in ("record", "recorded") else name
+    return name + ("+local" if local else "")
+
+
 def _gateway(args) -> g.Gateway:
     backend, budget, log = make_backend(args.backend), g.Budget(usd=args.budget_usd), Path(args.out) / "cost.jsonl"
     efforts = dict(args.effort or []) or None
@@ -76,7 +85,7 @@ def cmd_run(args) -> int:
     cfg = run_mod.RunConfig(idea_path=Path(args.idea), grounding_path=Path(args.grounding), out_dir=Path(args.out),
                             seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
                             founder_names=args.founder or [], memory_dir=Path(args.memory) if args.memory else None,
-                            backend_name=args.backend.split(":", 1)[0] + ("+local" if args.local else ""))
+                            backend_name=backend_label(args.backend, bool(args.local)))
     try:
         res = run_mod.run(cfg, gw)
     except g.BudgetExceeded as e:

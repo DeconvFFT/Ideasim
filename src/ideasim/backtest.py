@@ -1482,7 +1482,7 @@ def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend,
         row = _row("single_call", split, it)
         try:
             p = parse_probability(gw.call("baseline", baseline_prompt(it), system=BASELINE_SYSTEM,
-                                          run_id=f"single:{it.id}"))
+                                          run_id=f"single:{it.id}", seed=cfg.seed))
         except gw_mod.BudgetExceeded:
             raise
         except gw_mod.GatewayError as e:

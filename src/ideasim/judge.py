@@ -176,7 +176,7 @@ def lens_notes(value) -> str:
 
 def _ask(ctx, role: str, md: str, answers: list[dict] | None) -> dict | None:
     """One lens: its check and its one-sentence note, or None when the reply holds no valid checklist."""
-    raw = ctx.gw.call(role, judge_prompt(md, answers), system=JUDGE_SYSTEM, run_id=ctx.run_id)
+    raw = ctx.gw.call(role, judge_prompt(md, answers), system=JUDGE_SYSTEM, run_id=ctx.run_id, seed=ctx.cfg.seed)
     try:
         reply = plan_mod.extract_json(raw)
     except plan_mod.PlanError:

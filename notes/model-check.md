@@ -46,8 +46,8 @@ It prints one JSON summary and exits 0 only if every seed passed. The summary ho
 - `per_role`, from each seed's `cost.jsonl` with all seeds pooled: `calls`; `cut_off`, `refused` and `empty` replies
   and their `unusable_share`; the `efforts` that ran; `p99_seconds` and `max_seconds` per call; and `usd`. The p99 is
   by nearest rank, so with fewer than 100 calls it is the slowest call. A log written before per-call times were
-  recorded gives `null` for both times. A replay (`--backend recorded:<file>`) times the replay, not the model, so
-  read call times only from a live run (`claude-cli` or `record:<file>`).
+  recorded gives `null` for both times. A call answered from a recording (a replay, or a resumed `record:` run) is
+  counted in `replayed` and never timed, so the times are those of calls that reached a model.
 
 To re-check a finished folder, run `scripts/model_check.py verify runs/model-check/<label>` with the same `--expect`
 flags.
@@ -75,5 +75,16 @@ Ask the owner before a real run, as for any spending. Use the same seeds and bud
 | date | label | backend | models | pass rate | usd | tokens | seconds |
 |---|---|---|---|---|---|---|---|
 | 2026-12-15 | mock-baseline | mock | pinned set above | 2/2 (seeds 0, 1) | 0.127 | 429,211 | 42.1 |
+| 2026-12-15 | real-2026-12-15 | claude-cli, recorded | pinned set above | 0/1 (seed 0) | 1.862 | 4,857,525 | 2,301.7 |
 
-There is no real-model baseline yet. The first real run of the pinned set becomes it.
+There is no real-model baseline yet. The first real run failed for two reasons, neither of them the model's:
+
+- `order_wording` failed because record mode answered the identical re-run from the recording, so its noise floor
+  was 0. Fixed; see `notes/slices/record-mode.md`. That run's other three controls passed.
+- The planner flagged five true problems with this fixture and its grounding (notes/open-items.md, O17), and a
+  planner problem is a flag. Until O17 is settled, a careful real planner cannot pass this task.
+
+Its figures, for the record: 2,164 calls reached a model (worker p99 13.2 s, planner 20.2 s); none was cut off,
+refused or empty; self-serve ranked first, clearly ahead (+0.64, 95% CI 0.50 to 0.78); 37 percent of the $5 cap.
+Each seed needs its own recording only if it predates the seed key: from this fix on, seeds sharing a file stay
+independent.

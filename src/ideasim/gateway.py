@@ -287,16 +287,24 @@ class Request:
     system: str = ""
     max_tokens: int = DEFAULT_MAX_TOKENS
     effort: str | None = None  # None: the backend's own default
+    seed: int = 0  # the run's seed: runs with other seeds are other samples, even of a request that reads no seed
+    draw: int = 0  # the k-th repeat of the same request within one run, which must be a new sample
 
     def key(self) -> str:
         """What a recorded reply is replayed for. max_tokens is a backstop and not part of it; effort changes the
-        reply, so it is (left out when unset, so recordings made without one still match)."""
+        reply, so it is (left out when unset, so recordings made without one still match). seed and draw name which
+        sample the request is, so a recording never answers one sample with another's reply; they are never sent to
+        a model, and at 0 they are left out, so every key made before they existed is unchanged."""
         h = hashlib.sha256()
         for part in (self.role, self.model, self.system, self.prompt):
             h.update(part.encode())
             h.update(b"\x00")
         if self.effort:
             h.update(b"effort=" + self.effort.encode() + b"\x00")
+        if self.seed:
+            h.update(b"seed=" + str(self.seed).encode() + b"\x00")
+        if self.draw:
+            h.update(b"draw=" + str(self.draw).encode() + b"\x00")
         return h.hexdigest()
 
 
@@ -309,6 +317,7 @@ class Reply:
     cache_read_tokens: int = 0      # the part of input_tokens served from the prompt cache
     cache_write_tokens: int = 0     # the part of input_tokens written to the prompt cache (any TTL)
     cache_write_1h_tokens: int = 0  # the part of cache_write_tokens written with the 1-hour TTL
+    replayed: bool = False  # answered from a recording, not by a model (so its time says nothing about the model)
 
 
 # The billing classes the cost log and by_role carry, next to input_tokens (all input classes together).
@@ -369,6 +378,14 @@ class Budget:
 Backend = Callable[[Request], Reply]
 
 
+def _mark_sample(row: dict, req: Request, reply: Reply) -> None:
+    """Cost-log fields for a repeat within a run (its draw) and for a call answered from a recording."""
+    if req.draw:
+        row["draw"] = req.draw
+    if reply.replayed:
+        row["replayed"] = True
+
+
 class ScriptedBackend:
     """Test stand-in for the Claude API: a pure function of the request."""
 
@@ -393,7 +410,8 @@ class RecordedBackend:
                     self._rows[row["key"]] = row
 
     def record(self, req: Request, reply: Reply) -> None:
-        row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort, **asdict(reply)}
+        row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort,
+               **{k: v for k, v in asdict(reply).items() if k != "replayed"}}
         self._rows[row["key"]] = row
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
@@ -410,7 +428,7 @@ class RecordedBackend:
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
                      row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
-                     row.get("cache_write_1h_tokens", 0))
+                     row.get("cache_write_1h_tokens", 0), replayed=True)
 
 
 _CLI_CAP_ERROR = re.compile(r"exceeded the \d[\d,]* output token maximum")
@@ -592,15 +610,16 @@ class Gateway:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False) -> str:
-        """One model call. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone
+             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
+        """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone
         surrogate in the prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
         strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
         logged), for a caller that cannot go on without it; otherwise it is only counted (incidents)."""
         model = self.model_for(role)
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
-                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
+                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
+                      seed=seed, draw=draw)
         with self._lock:
             self._check_budget(role)
         t0 = time.monotonic()
@@ -617,6 +636,7 @@ class Gateway:
                        "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens, "seconds": seconds}
                 if kind:
                     row["incident"] = kind
+                _mark_sample(row, req, reply)
                 self._log(row)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
@@ -1091,7 +1111,7 @@ class RoutedGateway(Gateway):
         return Fraction(0) if model in self._local_models else price(model, usage)
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False) -> str:
+             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
         # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
@@ -1106,7 +1126,8 @@ class RoutedGateway(Gateway):
             system, b = self._taint.scrub(system)
             withheld = a + b
         req = Request(role=role, model=model, prompt=prompt, system=system,
-                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
+                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
+                      seed=seed, draw=draw)
         key = f"{role}@{model}"
         with self._lock:
             self._check_budget(key)
@@ -1137,6 +1158,7 @@ class RoutedGateway(Gateway):
                     row["endpoint"] = backend.endpoint
                 if withheld:
                     row["withheld"] = withheld
+                _mark_sample(row, req, reply)
                 self._log(row)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)

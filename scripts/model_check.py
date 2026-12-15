@@ -38,19 +38,20 @@ UNUSABLE = ("cut_off", "refused", "empty")
 
 
 def call_stats(rows: list[dict]) -> dict[str, dict]:
-    """Per role, from cost-log rows: calls; unusable replies by kind and their share; the efforts that ran; p99 and
-    slowest seconds per call (nearest rank, so with fewer than 100 calls the p99 is the slowest call; None when no row
-    has a time); notional USD."""
+    """Per role, from cost-log rows: calls, and how many a recording answered (`replayed`); unusable replies by kind
+    and their share; the efforts that ran; p99 and slowest seconds per call that reached a model (nearest rank, so with
+    fewer than 100 calls the p99 is the slowest call; None when no such row has a time); notional USD."""
     out: dict[str, dict] = {}
     for r in rows:
-        t = out.setdefault(str(r.get("role")), {"calls": 0, **dict.fromkeys(UNUSABLE, 0), "efforts": set(),
-                                                 "times": [], "usd": 0.0})
+        t = out.setdefault(str(r.get("role")), {"calls": 0, "replayed": 0, **dict.fromkeys(UNUSABLE, 0),
+                                                 "efforts": set(), "times": [], "usd": 0.0})
         t["calls"] += 1
+        t["replayed"] += bool(r.get("replayed"))
         if r.get("incident") in UNUSABLE:
             t[r["incident"]] += 1
         if r.get("effort") is not None:
             t["efforts"].add(str(r["effort"]))
-        if isinstance(r.get("seconds"), (int, float)):
+        if isinstance(r.get("seconds"), (int, float)) and not r.get("replayed"):
             t["times"].append(float(r["seconds"]))
         t["usd"] += r.get("usd") or 0.0
     for t in out.values():

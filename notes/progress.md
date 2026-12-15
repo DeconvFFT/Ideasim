@@ -89,3 +89,10 @@
   (guard seen blocking in-session); v1 playbook research files removed; TLC installed outside the repo and run on
   `specs/dream_gate.tla` via `scripts/tlc_check.py` (clean, 42,921 states, 7 of 7 mutations caught). The draft PR
   could not be opened: the remote has no `main` branch (this branch is the default), so it waits on the owner.
+- First real model check (2026-12-15, one seed, `record:`, $1.86 notional of the $5 cap, 38 minutes): failed.
+  2,164 calls reached a model with no cut-off, refusal or empty reply, and self-serve won clearly. Three read-only
+  agents found why it failed: record mode answered the identical re-run from the recording (order_wording's noise
+  floor was 0), the replay stopped at the judge (backend label), and seeds would share samples. Fixed test-first
+  (`notes/slices/record-mode.md`, 17 of 17 mutants caught). The planner's five problems with the fixture are true
+  and stay open for the owner (O17), with the CLI's unused 1-hour cache writes (O18) and the unredacted recording
+  (O19). Per-call seconds are now in every cost-log row, and the model check reports per-role figures (O15 M1-M4).

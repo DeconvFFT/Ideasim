@@ -132,7 +132,7 @@ def test_the_summary_gives_each_role_s_calls_unusable_replies_effort_and_p99_sec
              {"role": "writer", "usd": 0.25, "effort": "medium", "incident": "empty"}]
     _log(copy, rows)
     s = mc.verify(copy, {})["per_role"]
-    assert s["worker"] == {"calls": 100, "cut_off": 1, "refused": 1, "empty": 0, "unusable_share": 0.02,
+    assert s["worker"] == {"calls": 100, "replayed": 0, "cut_off": 1, "refused": 1, "empty": 0, "unusable_share": 0.02,
                            "efforts": ["medium"], "p99_seconds": 99.0, "max_seconds": 100.0, "usd": 1.0}
     assert (s["planner"]["calls"], s["planner"]["p99_seconds"], s["planner"]["efforts"]) == (1, 7.0, ["high"])
     assert (s["writer"]["p99_seconds"], s["writer"]["unusable_share"]) == (None, 1.0)
@@ -151,3 +151,12 @@ def test_per_role_figures_pool_every_seed(copy):
 def test_a_seed_records_its_cap_and_the_share_of_it_spent(copy):
     s = mc.verify(copy, {})["per_seed"][0]
     assert s["budget_usd"] == 5.0 and s["cap_share"] == round(s["usd"] / 5.0, 4)
+
+
+def test_a_call_answered_from_a_recording_is_counted_but_never_timed(copy):
+    _log(copy, [{"role": "worker", "usd": 0.01, "seconds": 9.0, "effort": "medium"},
+                {"role": "worker", "usd": 0.01, "seconds": 0.0, "effort": "medium", "replayed": True},
+                {"role": "judge", "usd": 0.05, "seconds": 0.0, "effort": "medium", "replayed": True}])
+    s = mc.verify(copy, {})["per_role"]
+    assert (s["worker"]["calls"], s["worker"]["replayed"], s["worker"]["p99_seconds"]) == (2, 1, 9.0)
+    assert (s["judge"]["replayed"], s["judge"]["p99_seconds"], s["judge"]["max_seconds"]) == (1, None, None)

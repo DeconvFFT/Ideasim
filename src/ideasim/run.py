@@ -103,6 +103,7 @@ class Context:
         self.plan: dict = {}
         self.personas: list[dict] = []
         self.reply_issues: dict[str, dict[str, int]] = {}  # role -> {"not_json": n}: replies the run could not parse
+        self._draws: dict[tuple[str, str], int] = {}  # (system, prompt) -> how many times this run has sent it
         self._issues_lock = threading.Lock()
 
     def note_reply_issue(self, role: str, kind: str) -> None:
@@ -140,13 +141,21 @@ class Context:
             personas: list[dict] | None = None) -> dict[tuple[str, str], dict]:
         """Ask each persona about each offer. Returns {(persona_id, offer_key): {qid: text, '_score': float}}."""
         personas = personas if personas is not None else self.personas
-        jobs = [(p, k, _redact_names(t, self.cfg.founder_names)) for k, t in offers.items() for p in personas]
+        jobs = []
+        for k, t in offers.items():
+            text = _redact_names(t, self.cfg.founder_names)
+            prompt = worker_prompt(text, self.plan["questions"], framing, order, wording)
+            for p in personas:
+                sysmsg = WORKER_SYSTEM.format(profile=json.dumps({"id": p["id"], "traits": p["traits"]},
+                                                                 sort_keys=True))
+                # Numbered here, in job order, so a repeat (the identical re-run) is a new sample and replays alike.
+                draw = self._draws.get((sysmsg, prompt), 0)
+                self._draws[(sysmsg, prompt)] = draw + 1
+                jobs.append((p, k, sysmsg, prompt, draw))
 
         def one(job):
-            p, k, text = job
-            sysmsg = WORKER_SYSTEM.format(profile=json.dumps({"id": p["id"], "traits": p["traits"]}, sort_keys=True))
-            reply = self.gw.call("worker", worker_prompt(text, self.plan["questions"], framing, order, wording),
-                                 system=sysmsg, run_id=self.run_id)
+            p, k, sysmsg, prompt, draw = job
+            reply = self.gw.call("worker", prompt, system=sysmsg, run_id=self.run_id, seed=self.cfg.seed, draw=draw)
             try:
                 ans = plan_mod.extract_json(reply)
                 ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
@@ -181,7 +190,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     ctx = Context(cfg, gw)
     # strict: nothing can run without a plan, so a cut-off, refused or empty reply stops the run and says which
     raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
-                  system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True)
+                  system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True, seed=cfg.seed)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
     ctx.personas = plan_mod.sample_personas(ctx.plan, ctx.grounding, cfg.per_segment, cfg.seed)
@@ -197,7 +206,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
 
     rep = report_mod.build(ctx, base, scores, controls)
     rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
-                             run_id=ctx.run_id).strip()
+                             run_id=ctx.run_id, seed=cfg.seed).strip()
     if cfg.judge and cfg.controls:
         from . import judge as judge_mod
         rep["judge"] = judge_mod.judge(ctx, rep)
