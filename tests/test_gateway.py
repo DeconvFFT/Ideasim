@@ -132,6 +132,39 @@ def test_a_lone_surrogate_from_a_json_escape_is_shown_as_u_fffd_so_printing_and_
     g.one_line(lone, 9).encode("utf-8")  # raises UnicodeEncodeError if a surrogate is left
 
 
+def test_a_lone_surrogate_a_model_writes_as_a_json_escape_is_u_fffd_once_decoded_and_a_valid_pair_is_kept():
+    # Every reply parser decodes through plan.extract_json, and the --local taint through _json_objects: both must
+    # give the same text, or the taint's fingerprints would miss what the run keeps.
+    from ideasim import plan as plan_mod
+
+    reply = '{"a": "x\\ud83d", "b": ["\\udc00y", 4, null], "\\ud800k": {"c": "\\ud83d\\ude00"}}'
+    want = {"a": "x\ufffd", "b": ["\ufffdy", 4, None], "\ufffdk": {"c": "\U0001F600"}}
+    assert plan_mod.extract_json(reply) == want
+    assert plan_mod.extract_json("```json\n" + reply + "\n```") == want
+    assert g._json_objects("say " + reply + " then {\"d\": \"\\udfff\"}") == [want, {"d": "\ufffd"}]
+
+
+def test_a_lone_surrogate_in_a_prompt_or_a_reply_cannot_stop_a_call(tmp_path):
+    # A cost row hashes the prompt, a file or a pipe encodes it: none of them takes a lone surrogate.
+    sent = []
+
+    def backend(req):
+        sent.append(req)
+        return g.Reply("an answer \ud83d with no pair", 3, 2)
+
+    for gw in (g.Gateway(backend=backend, budget=g.Budget(usd=1), log_path=tmp_path / "plain.jsonl"),
+               g.RoutedGateway(backend=backend, budget=g.Budget(usd=1), log_path=tmp_path / "routed.jsonl")):
+        assert gw.call("judge", "the report \udc00 says", system="judge \ud800 rules") == \
+            "an answer \ufffd with no pair"
+        assert (sent[-1].prompt, sent[-1].system) == ("the report \ufffd says", "judge \ufffd rules")
+    assert len((tmp_path / "plain.jsonl").read_text().splitlines()) == 1
+    assert len((tmp_path / "routed.jsonl").read_text().splitlines()) == 1
+
+
+def test_an_item_of_only_kept_format_characters_has_nothing_visible_and_is_skipped():
+    assert g.one_line_items(["\u200d\u00ad\u200c", " \u200d ", "real"], 300, 5) == ["real"]
+
+
 def test_printable_keeps_newlines_and_tabs_and_shows_every_other_control_and_format_character_as_u_fffd():
     assert g.printable("line one\r\n\tline two\rx\x1b[2J\u202ey\U000e0041\n") == \
         "line one\n\tline two\ufffdx\ufffd[2J\ufffdy\ufffd\n"  # CRLF is a newline; a lone CR is not

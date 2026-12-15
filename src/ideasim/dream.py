@@ -963,8 +963,11 @@ def _quote(run: str, off: int, e: dict) -> dict | None:
 
 
 def _redacted(e: dict) -> bool:
-    """A line the owner redacted, wholly or in part (REDACTED, any case: the gateway's secret mark too)."""
-    return REDACTED in _event_text(e).lower()
+    """A line the owner redacted, wholly or in part (REDACTED, any case: the gateway's secret mark too), or one that
+    holds a key the gateway would redact. A quote is the line's first 100 characters, checked against the stored line,
+    so it cannot be redacted itself, and a key crossing character 100 would leave a part too short to match."""
+    t = _event_text(e)
+    return REDACTED in t.lower() or redact(t) != t
 
 
 def _first_quotable(rows: list, key) -> tuple[int, dict] | None:

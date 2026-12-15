@@ -660,6 +660,28 @@ def test_report_md_on_disk_holds_no_control_character_and_the_judges_read_the_re
     assert "Buyers\x1b[2J" in judge_b.prompt
 
 
+def test_a_lone_surrogate_in_a_persona_answer_does_not_stop_a_default_run(tmp_path):
+    # A worker writes "\ud83d" with no pair in its JSON. The answer reaches report.md and, raw, the judges' prompts;
+    # each cost row hashes the prompt. Judges are on by default.
+    spy = Spy()
+
+    def backend(req):
+        r = spy(req)
+        if req.role != "worker":
+            return r
+        d = json.loads(r.text)
+        d = {k: v + " \ud83d" if isinstance(v, str) else v for k, v in d.items()}
+        return g.Reply(json.dumps(d), r.input_tokens, r.output_tokens, r.stop)
+
+    res, _ = _full_run(tmp_path, backend, controls=True, log_path=tmp_path / "cost.jsonl")
+    md = (res.out_dir / "report.md").read_text()
+    assert " \ufffd" in md
+    roles = {json.loads(line)["role"] for line in (tmp_path / "cost.jsonl").read_text().splitlines()}
+    assert {"judge", "judge_b", "worker"} <= roles
+    judge_b = next(r for r in spy.requests if r.role == "judge_b")
+    assert " \ufffd" in judge_b.prompt and not any(0xD800 <= ord(c) <= 0xDFFF for c in judge_b.prompt)
+
+
 # --- text inside a prompt's data block can never close it -----------------------------------------------------------
 
 def test_planner_prompt_keeps_each_input_inside_its_own_block():

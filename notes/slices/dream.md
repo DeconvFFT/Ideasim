@@ -1568,3 +1568,15 @@ it too):
   Test: `test_a_gateway_error_in_a_pass_is_one_line_in_the_summary`.
 - **Limit, not changed.** `_check_key` does not re-check notes promoted before the window existed. Their quotes were
   checked against the full event then, as now.
+
+### Fourth check (2026-12-15)
+
+- **Mining skips a line that holds a key.** `_quote` keeps a line's first 100 characters, and the quote must match
+  the stored line, so it cannot be redacted. A key crossing character 100 left a part too short for `SECRET_RE`.
+  `_redacted` now also counts a line that `redact` would change, so `_first_quotable` passes over it, as it does a
+  line the owner redacted. Test: `test_a_mined_pattern_never_quotes_a_line_holding_a_key_even_where_the_quote_cuts_through_it`.
+- **The quote search is pinned.** `test_a_quote_holding_a_key_is_found_in_the_redacted_event_and_the_window_is_centred_on_it`
+  catches searching for the raw quote and centring by the raw quote's length.
+- **Correction to the third check.** The 600-character boundary was already right on 56a2be9; its test is a pin.
+- **Limit.** A quote that starts or ends inside a key is not found in the redacted event, and the first part is
+  shown. Only a quote that checks against the raw event can do this.

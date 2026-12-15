@@ -179,6 +179,23 @@ def _visible(t: str) -> bool:
     return any(not c.isspace() and unicodedata.category(c) not in UNSAFE_CATEGORIES for c in t)  # kept ZWJ is unseen
 
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def no_lone_surrogates(x):
+    """x with each lone surrogate in its strings (dict keys too) shown as U+FFFD. A model can write one as a JSON
+    escape ("\\ud83d" with no pair), and Python decodes it into a string that no UTF-8 file, hash, pipe, database or
+    tokenizer takes. A valid pair decodes to one character and is kept. Every model reply's JSON is decoded through
+    this (plan.extract_json, and the --local taint's _json_objects, so both keep the same text)."""
+    if isinstance(x, str):
+        return _LONE_SURROGATE.sub("\ufffd", x)
+    if isinstance(x, list):
+        return [no_lone_surrogates(v) for v in x]
+    if isinstance(x, dict):
+        return {no_lone_surrogates(k): no_lone_surrogates(v) for k, v in x.items()}
+    return x
+
+
 def one_line_items(value, n: int, k: int, prefix: str = "") -> list[str]:
     """A model's optional list of one-sentence items (the planner's, the dream drafter's or a probe model's
     "problems"), as the owner reads them. An absent or falsy value (null, false, 0, "", [], {}) gives none. A string
@@ -501,8 +518,10 @@ class Gateway:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
-        """One model call. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for."""
+        """One model call. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone
+        surrogate in the prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call."""
         model = self.model_for(role)
+        prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
         with self._lock:
@@ -520,7 +539,7 @@ class Gateway:
                 if kind:
                     row["incident"] = kind
                 self._log(row)
-        return reply.text
+        return no_lone_surrogates(reply.text)
 
     def by_role(self) -> dict[str, dict]:
         """Per-role totals: calls, tokens by billing class (USAGE_FIELDS) and USD. USD is the exact sum of each call's
@@ -793,7 +812,7 @@ def _json_objects(text: str) -> list[dict]:
         except ValueError:
             end = i + 1
         else:
-            out.append(obj)
+            out.append(no_lone_surrogates(obj))  # as plan.extract_json keeps it
         i = text.find("{", end)
     return out
 
@@ -992,16 +1011,19 @@ class RoutedGateway(Gateway):
             prompt, a = self._taint.scrub(prompt)
             system, b = self._taint.scrub(system)
             withheld = a + b
+        # After the scrub, which matches raw text.
+        prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
         key = f"{role}@{model}"
         with self._lock:
             self._check_budget(key)
         reply = backend(req)
+        text = no_lone_surrogates(reply.text)
         if self._taint is not None and role in self.private_roles:
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)
-            self._taint.add_answer(reply.text)
+            self._taint.add_answer(text)
         usage = billing_classes(reply)
         usd = self._price(model, usage)
         with self._lock:
@@ -1021,7 +1043,7 @@ class RoutedGateway(Gateway):
                 if withheld:
                     row["withheld"] = withheld
                 self._log(row)
-        return reply.text
+        return text
 
     def by_role(self) -> dict[str, dict]:
         """Per-role totals with the model(s) each role ran on, each with tokens by billing class. USD is the exact sum

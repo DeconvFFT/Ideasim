@@ -377,3 +377,11 @@ Done by the integration unit. The open list is `notes/open-items.md` (O7-O10, C8
   removed or weakened, including the whole prompt split into lines.
 - **Still open:** questions 2 and 3, `RecordedBackend` for private routes, and `PRICES["local"]` (open-items O8,
   O9, C8, C10). `--local` in the backtest is O10.
+
+### Lone surrogates (2026-12-15, fourth check of the problem-channel round)
+
+A worker can write a lone surrogate as a JSON escape. `plan.extract_json` (what `run.py` keeps) and the taint's
+`_json_objects` (what `add_answer` fingerprints) both decode through `gateway.no_lone_surrogates`, so both hold the
+same U+FFFD text, and the scrub still matches. The gateway replaces lone surrogates in a cloud prompt only after the
+scrub. Tests: `tests/test_local_backend.py::test_answers_with_a_lone_surrogate_stay_on_this_machine_and_do_not_stop_the_run`
+(a mutant that decodes the taint raw leaks) and its positive control.

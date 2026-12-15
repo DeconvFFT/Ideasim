@@ -805,6 +805,46 @@ def test_without_the_privacy_promise_answers_with_format_characters_would_reach_
     assert {v for r, v in found if r == "judge_b"} & raw_quotes
 
 
+# Each answer holds a lone surrogate, which the worker writes as a JSON escape with no pair.
+LONE = {"q_intent": [4, "Fine by me \ud83d"],
+        "q_objection": ["Too dear \ud83d for us", "\udc00Nope at all", "Bad fit\ud800"],
+        "q_current": ["Paper\ud800 and pen"]}
+LONE_STRINGS = sorted({v.strip() for vs in LONE.values() for v in vs if isinstance(v, str)})
+
+
+def _lone_brain(req):
+    qids = [q for q in re.findall(r"^\d+\. \[(\w+)\]", req.prompt, re.M)]
+    pick = {q: LONE[q][int(hashlib.sha256((req.system + q).encode()).hexdigest(), 16) % len(LONE[q])]
+            for q in qids}
+    text = json.dumps(pick)  # ASCII: the lone surrogate travels as its escape
+    return g.Reply(text, len(req.prompt + req.system) // 4 + 1, len(text) // 4 + 1)
+
+
+def test_answers_with_a_lone_surrogate_stay_on_this_machine_and_do_not_stop_the_run(tmp_path):
+    srv = FakeOpenAI(brain=_lone_brain)
+    try:
+        cloud = Cloud()
+        res = run_mod.run(_cfg(tmp_path), _routed(srv, cloud, tmp_path))
+    finally:
+        srv.stop()
+    assert sorted({r.role for r in cloud.requests}) == ["judge", "judge_b", "planner", "writer"]
+    assert _leaks(cloud.requests, _forms(LONE_STRINGS)) == []
+    assert res.report["objections"][0]["quotes"]
+
+
+def test_without_the_privacy_promise_answers_with_a_lone_surrogate_would_reach_both_judges_as_u_fffd(tmp_path):
+    """Positive control for the test above, and the form the run keeps: U+FFFD, never the lone surrogate."""
+    srv = FakeOpenAI(brain=_lone_brain)
+    try:
+        cloud = Cloud()
+        run_mod.run(_cfg(tmp_path), _routed(srv, cloud, tmp_path, private=()))
+    finally:
+        srv.stop()
+    found = _leaks(cloud.requests, _forms(LONE_STRINGS))
+    assert {r for r, _ in found} >= {"judge", "judge_b"}
+    assert {v for _, v in found} <= {g.printable(s)[:60] for s in LONE_STRINGS}
+
+
 def _persona_ids(srv) -> set[str]:
     return {json.loads(e["body"]["messages"][0]["content"].split("PROFILE_JSON:", 1)[1].split("\n", 1)[0])["id"]
             for e in srv.chats()}

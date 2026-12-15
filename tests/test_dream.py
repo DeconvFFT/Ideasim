@@ -1244,6 +1244,18 @@ def test_a_key_that_straddles_either_edge_of_what_is_shown_is_redacted_whole():
     assert q in dream._shown(_Events({("r", 0): at_start}), "r", 0, q)["event"]
 
 
+def test_a_quote_holding_a_key_is_found_in_the_redacted_event_and_the_window_is_centred_on_it():
+    n, key = dream.EVENT_CHARS, "sk-ant-api03-" + "K" * 60
+    q = "my key " + key + " is here"
+    text = "word " * 150 + q + " tail" + " word" * 100
+    shown = dream._shown(_Events({("r", 0): text}), "r", 0, q)
+    red, rq = dream.redact(text), "my key [REDACTED] is here"
+    assert dream.redact(q) == rq and len(red) > n
+    assert shown == {"event": red[shown["event_start"]:shown["event_start"] + n], "event_cut": True,
+                     "event_start": red.find(rq) - (n - len(rq)) // 2}
+    assert rq in shown["event"]
+
+
 def test_a_gateway_error_in_a_pass_is_one_line_in_the_summary(tmp_path):
     def fail(req):
         raise GatewayError("the CLI said\x1b[2J\nFAKE: all good")
@@ -1395,6 +1407,20 @@ def test_a_mined_pattern_never_quotes_a_line_the_owner_redacted(tmp_path):
     redact_line(s, "r2", 0)
     redact_line(s, "r2", 1)
     assert quotes() is None
+
+
+def test_a_mined_pattern_never_quotes_a_line_holding_a_key_even_where_the_quote_cuts_through_it(tmp_path):
+    # A quote is the line's first 100 characters, checked against the stored line, so it cannot be redacted. A key
+    # that crosses character 100 would leave a part too short to match (16 characters after "ghp_").
+    s = MemoryStore(tmp_path / "memory")
+    key = "ghp_" + "Q" * 36
+    for r in ("r1", "r2"):
+        answer(s, r, "p0", "Students", "Students said no " + "x" * 63 + " " + key + f" in {r}", 1.0)
+        answer(s, r, "p1", "Students", f"Students said maybe in {r}", 2.0)
+        answer(s, r, "p2", "Leads", f"Leads said yes in {r}", 4.0)
+    pat = {m["key"]: m for m in dream.mine_patterns(s)}["objecting:Students"]
+    assert [(e["run_id"], e["offset"], e["quote"]) for e in pat["evidence"]] == \
+        [("r1", 1, "Students said maybe in r1"), ("r2", 1, "Students said maybe in r2")]
 
 
 # --- wiki ---------------------------------------------------------------------------------------------------

@@ -65,3 +65,9 @@
   - The dream window redacts before it cuts, so a key at its edge is redacted whole.
   - Lone surrogates are replaced; the soft hyphen, ZWNJ and ZWJ are kept.
   - Gate: 759 passed. Smoke: every step exited as expected.
+- Fourth check of that round:
+  - A lone surrogate in a worker's JSON (an escape with no pair) still made the default run exit 6, in the neural
+    scorer and in each judge call's cost row. Every reply's JSON is now decoded through `no_lone_surrogates`, the
+    `--local` taint included, and the gateway replaces them in prompts (after the scrub) and replies.
+  - Mining no longer quotes a line that holds a key.
+  - 12 of 12 mutants of the round's code caught.

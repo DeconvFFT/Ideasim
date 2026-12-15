@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .gateway import one_line_items
+from .gateway import no_lone_surrogates, one_line_items
 from .idea import Idea
 
 REQUIRED_KINDS = {"intent", "objection"}
@@ -113,7 +113,7 @@ def extract_json(text: str):
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
     s = m.group(1) if m else text[text.find("{"): text.rfind("}") + 1]
     try:
-        return json.loads(s)
+        return no_lone_surrogates(json.loads(s))
     except json.JSONDecodeError as e:
         raise PlanError(f"reply is not JSON: {e}") from e
 
