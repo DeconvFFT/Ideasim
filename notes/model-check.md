@@ -56,6 +56,8 @@ It prints one JSON summary and exits 0 only if every seed passed. The summary ho
   recorded gives `null` for both times. A call answered from a recording (a replay, or a resumed `record:` run) is
   counted in `replayed` and never timed, so the times are those of calls that reached a model.
 
+A real seed takes 40 to 60 minutes (2026-12-15), so give any launcher with a time limit room for that: a background job stopped at a 30-minute default that day. A run stopped part-way loses nothing it finished when it ran with `--backend record:<file>`: run again into a new folder with the same file, and every finished call replays for free.
+
 To re-check a finished folder, run `scripts/model_check.py verify runs/model-check/<label>` with the same `--expect`
 flags.
 
@@ -83,15 +85,71 @@ Ask the owner before a real run, as for any spending. Use the same seeds and bud
 |---|---|---|---|---|---|---|---|
 | 2026-12-15 | mock-baseline | mock | pinned set above | 2/2 (seeds 0, 1) | 0.127 | 429,211 | 42.1 |
 | 2026-12-15 | real-2026-12-15 | claude-cli, recorded | pinned set above | 0/1 (seed 0) | 1.862 | 4,857,525 | 2,301.7 |
+| 2026-12-15 | real-2026-12-15b (resumed on that recording) | claude-cli, recorded | pinned set above | 0/1 (seed 0) | 1.855 (0.210 live) | 4,856,225 | 451.6 |
+| 2026-12-15 | solo-real-2026-12-15 + 15b (the new task) | claude-cli, recorded | pinned set above | 0/1 (seed 1) | 3.121 (3.044 live) | 7,977,386 | 2,598.6 + about 1,800 |
 
-There is no real-model baseline yet. The first real run failed for two reasons, neither of them the model's:
+`usd` counts every call at list price, replayed ones included; "live" is what reached a model in that folder. There
+is no passing real-model baseline yet.
+
+### The first run, on the old fixture (seed 0)
+
+It failed for two reasons, neither of them the model's:
 
 - `order_wording` failed because record mode answered the identical re-run from the recording, so its noise floor
   was 0. Fixed; see `notes/slices/record-mode.md`. That run's other three controls passed.
 - The planner flagged five true problems with this fixture and its grounding (notes/open-items.md, O17), and a
-  planner problem is a flag. Until O17 is settled, a careful real planner cannot pass this task.
+  planner problem is a flag.
 
 Its figures, for the record: 2,164 calls reached a model (worker p99 13.2 s, planner 20.2 s); none was cut off,
-refused or empty; self-serve ranked first, clearly ahead (+0.64, 95% CI 0.50 to 0.78); 37 percent of the $5 cap.
-Each seed needs its own recording only if it predates the seed key: from this fix on, seeds sharing a file stay
-independent.
+refused or empty; self-serve ranked first, clearly ahead (+0.64, 95% CI 0.50 to 0.78); 37 percent of the $5 cap. Its
+summary file says 2,308 calls and a worker p99 of 13.1 s: it predates the `replayed` marker, so it also counts the
+144 re-runs the recording answered in 0 s. Each seed needs its own recording only if it predates the seed key: from
+this fix on, seeds sharing a file stay independent.
+
+Resumed after the fix (`real-2026-12-15b`), 147 calls reached a model: the 144 order-wording re-runs, the writer and
+both judges. `order_wording` now passes on a real noise floor (identical re-runs flip 0.32 and 0.24, perturbed 0.36
+and 0.26). The seed still fails only on the five planner problems.
+
+### The new task (seed 1)
+
+Run in two parts: the first stopped at the launcher's 30-minute limit after 1,320 calls, and the resume into
+`solo-real-2026-12-15b` replayed those and made 1,499 more. The planner call was replayed from a planner-only probe
+(`solo-planner-probe-2`, seed 1). Seed 1 was chosen because its probe named no problem; seeds 0 and 2 named 3 and 5
+(O20), so this run says nothing about how often the planner passes.
+
+What held:
+
+- No call was cut off, refused or empty (worker p99 16.8 s). 62 percent of the $5 cap.
+- The known answer: self-serve 3.31 against done-for-you 2.65, +0.66 (95% CI 0.53 to 0.79), clearly ahead.
+- `degraded_variant` (+0.72, CI 0.60 to 0.85), `known_bad_reference` and `order_wording` (flip 0.47 against 0.40 and
+  0.18 against 0.17) passed. Neither judge found an absolute market claim.
+
+What failed: `framing_flip`, under the shipped SPEC rule. For the reference probe, competitor framing moved the mean
+by +0.15 against a same-framing interval of +/-0.14.
+
+### The proposed control rules on the same answers (offline)
+
+`notes/control_rules.md` proposes paired tests against the identical re-run instead of the SPEC rules. Applied after
+the fact to both real runs' saved answers with `scripts/controls_offline.py <seed folder>` (same alpha splits and
+bootstrap seeds as `scripts/control_rules_experiment.py`; the one identical re-run serves both tests, as a saved run
+has only one):
+
+| run | check | target | shift against the re-run | CI | result |
+|---|---|---|---|---|---|
+| new task, seed 1 | framing, own | reference probe | -0.04 | -0.17 to +0.09 (98.75%) | pass |
+| new task, seed 1 | framing, competitor | reference probe | +0.11 | -0.04 to +0.26 | pass |
+| new task, seed 1 | framing, own | self-serve | -0.11 | -0.21 to -0.02 | FAIL |
+| new task, seed 1 | framing, competitor | self-serve | -0.03 | -0.16 to +0.09 | pass |
+| new task, seed 1 | order and wording | reference probe | +0.29 | +0.17 to +0.41 (97.5%) | FAIL |
+| new task, seed 1 | order and wording | self-serve | -0.05 | -0.16 to +0.06 | pass |
+| old fixture, seed 0 | framing, all four | both | 0.00 to +0.08 | each includes 0 | pass |
+| old fixture, seed 0 | order and wording | reference probe | +0.06 | -0.06 to +0.17 | pass |
+| old fixture, seed 0 | order and wording | self-serve | +0.07 | -0.06 to +0.21 | pass |
+
+So the new task's seed fails under either rule, on different checks. The SPEC rule's failure is a shift just past an
+interval from 5 resamples; the proposed rules find two shifts that clear re-run noise: "your own product" framing
+lowers self-serve by about 0.1, and reversed order with reworded questions raises the reference probe by about 0.3
+(means 2.94 base, 2.98 re-run, 3.27 perturbed), a change the flip rule did not see. One seed cannot say whether
+these are stable effects of this task or chance: the alpha split holds each control's false alarms on an honest seed
+near 5% (measured on the mock), so up to about 1 honest seed in 10 fails one of the two. Two failures in one seed,
+the order one well clear of its interval, are less likely to be chance. The rule choice is O21.

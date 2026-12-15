@@ -96,3 +96,23 @@
   (`notes/slices/record-mode.md`, 17 of 17 mutants caught). The planner's five problems with the fixture are true
   and stay open for the owner (O17), with the CLI's unused 1-hour cache writes (O18) and the unredacted recording
   (O19). Per-call seconds are now in every cost-log row, and the model check reports per-role figures (O15 M1-M4).
+- Resumed that run on its recording after the fix (`runs/model-check/real-2026-12-15b`): 147 calls reached a model
+  (the 144 order-wording re-runs, the writer, both judges), $0.21; the rest replayed. order_wording now passes on a
+  real noise floor: identical re-runs flip 0.32 and 0.24 against 0.36 and 0.26 perturbed (it showed 0.00 before), which
+  also shows real samples differ between identical calls. The seed still fails only on the old fixture's five planner
+  problems.
+- O17 option (a): the model check runs its own task (`fixtures/ideas/solo-bookkeeping.md` on
+  `fixtures/grounding/solo_bookkeeping_population.csv`), with tests on its inputs. Real planner-only probes, three
+  seeds a round ($0.19, $0.22): none of the old five problems came back, but a careful planner kept naming new, finer
+  ones (3 of 3 seeds, then 2 of 3). Stopped after two rounds as planned; the pass rule is the owner's (O20).
+- The full gate failed once on the UI's SIGTERM test. It was a real race, 1 stop in 60 hung: fixed test-first
+  (`notes/slices/web-security.md`, "A SIGTERM stop that hung"). Long lines needed fixing by hand a second time, so
+  `tests/test_line_length.py` now fails on any new one.
+- The new task's first real seed (seed 1, `runs/model-check/solo-real-2026-12-15` then `-15b`, $3.04 live, 62
+  percent of the cap): no reply cut off, refused or empty; self-serve clearly ahead (+0.66, CI 0.53 to 0.79);
+  degraded, known-bad and order_wording passed; framing_flip failed (probe, competitor framing +0.15 against an
+  interval of +/-0.14). Seed 1 was picked because its planner probe named no problem, so the planner was replayed.
+  The proposed control rules, applied offline with the new `scripts/controls_offline.py` (8 of 8 mutants caught,
+  `notes/evidence/controls-offline-mutants.md`), pass the old fixture's seed and fail this one on two other tests:
+  own framing lowers self-serve by 0.11, and reversed order with reworded questions raises the probe by 0.29. The
+  rule choice is O21.

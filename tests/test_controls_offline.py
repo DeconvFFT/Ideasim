@@ -1,0 +1,116 @@
+"""scripts/controls_offline.py applies the proposed control rules (notes/control_rules.md) to a finished run's saved
+answers. These tests build an answers.jsonl with known shifts and check what the rules say about it."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import controls_offline as co  # noqa: E402
+
+N = 80
+
+
+def _write_run(tmp_path, shifts, seed=3, n=N, extra_rows=()):
+    """A run folder with one scored answer per persona for each (offer, variant); unscored rows mixed in."""
+    rng = np.random.default_rng(seed)
+    base = {"self-serve": rng.uniform(1.5, 4.5, n), "ref:probe/probe-1": rng.uniform(1.5, 4.5, n)}
+    rows = []
+    for offer, b in base.items():
+        variant0 = "ref" if offer.startswith("ref:") else "base"
+        for variant in (variant0, "rerun", "perturbed", "framing-own", "framing-competitor"):
+            noise = 0 if variant == variant0 else rng.normal(0, 0.3, n)
+            scores = b + noise + shifts.get((offer, variant), 0.0)
+            for i, s in enumerate(scores):
+                rows.append({"offer": offer, "variant": variant, "persona": f"p{i}", "score": float(s)})
+                rows.append({"offer": offer, "variant": variant, "persona": f"p{i}", "score": None})
+    rows.extend(extra_rows)
+    run = tmp_path / "seed-3" / "run-abc"
+    run.mkdir(parents=True)
+    (run / "answers.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (run / "report.json").write_text(json.dumps({"seed": seed}))
+    return tmp_path / "seed-3"
+
+
+def _result(rows, check, target):
+    (r,) = [r for r in rows if r["check"] == check and r["target"] == target]
+    return r
+
+
+def test_an_honest_run_passes_every_test(tmp_path):
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, {})), seed=3)
+    assert len(out) == 6
+    assert all(r["passed"] for r in out), out
+
+
+def test_a_planted_framing_shift_fails_only_that_test(tmp_path):
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, {("self-serve", "framing-own"): -0.4})), seed=3)
+    bad = [(r["check"], r["target"]) for r in out if not r["passed"]]
+    assert bad == [("framing-own", "self-serve")]
+    assert _result(out, "framing-own", "self-serve")["shift"] == pytest.approx(-0.4, abs=0.1)
+
+
+def test_a_planted_order_shift_fails_only_that_test(tmp_path):
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, {("ref:probe/probe-1", "perturbed"): 0.4})), seed=3)
+    bad = [(r["check"], r["target"]) for r in out if not r["passed"]]
+    assert bad == [("order-wording", "ref:probe/probe-1")]
+
+
+def test_the_shift_is_measured_against_the_rerun_not_the_base(tmp_path):
+    """A shift shared by the re-run is noise between identical calls, not an effect of the framing."""
+    shifts = {("self-serve", v): 0.5 for v in ("rerun", "framing-own", "framing-competitor", "perturbed")}
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, shifts)), seed=3)
+    assert all(r["passed"] for r in out), out
+
+
+def test_alpha_is_split_as_in_the_experiment(tmp_path):
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, {})), seed=3)
+    assert {r["level"] for r in out if r["check"].startswith("framing")} == {1 - 0.05 / 4}
+    assert {r["level"] for r in out if r["check"] == "order-wording"} == {1 - 0.05 / 2}
+
+
+def test_the_interval_matches_the_experiment_bootstrap():
+    """Same draws as scripts/control_rules_experiment.py: default_rng(seed + offset), B=2000, index matrix (B, n)."""
+    diff = np.random.default_rng(0).normal(0.1, 0.5, 50)
+    rng = np.random.default_rng(7 + 211)
+    m = diff[rng.integers(0, len(diff), (2000, len(diff)))].mean(1)
+    want = (float(np.quantile(m, 0.00625)), float(np.quantile(m, 0.99375)))
+    assert co.paired_interval(diff, 0.0125, 7 + 211) == pytest.approx(want)
+
+
+def test_two_scored_answers_for_one_persona_are_refused(tmp_path):
+    dup = {"offer": "self-serve", "variant": "rerun", "persona": "p0", "score": 3.0}
+    with pytest.raises(ValueError, match="more than one scored answer"):
+        co.load_scores(_write_run(tmp_path, {}, extra_rows=[dup]))
+
+
+def test_the_command_prints_json_and_exits_1_on_a_failure(tmp_path):
+    run = _write_run(tmp_path, {("self-serve", "framing-own"): -0.4})
+    p = subprocess.run([sys.executable, str(ROOT / "scripts" / "controls_offline.py"), str(run)],
+                       capture_output=True, text=True)
+    assert p.returncode == 1, p.stderr
+    out = json.loads(p.stdout)
+    assert out["seed"] == 3 and out["passed"] is False and len(out["tests"]) == 6
+
+
+def test_the_command_exits_0_when_every_test_passes(tmp_path):
+    p = subprocess.run([sys.executable, str(ROOT / "scripts" / "controls_offline.py"), str(_write_run(tmp_path, {}))],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["passed"] is True
+
+
+def test_each_test_draws_with_the_experiments_seed_offset(tmp_path):
+    scores = co.load_scores(_write_run(tmp_path, {}))
+    out = co.evaluate(scores, seed=3)
+    for check, variant, offset, alpha in (("framing-own", "framing-own", 211, 0.0125),
+                                          ("order-wording", "perturbed", 307, 0.025)):
+        rerun, other = scores[("self-serve", "rerun")], scores[("self-serve", variant)]
+        diff = np.array([other[p] - rerun[p] for p in sorted(rerun)])
+        lo, hi = co.paired_interval(diff, alpha, 3 + offset)
+        got = _result(out, check, "self-serve")
+        assert (got["lo"], got["hi"]) == (round(lo, 4), round(hi, 4))

@@ -46,3 +46,10 @@ Same grid, 40 seeds, scorer mxbai-embed-large-v1 + head (`notes/control_rules_ex
 honest runs: framing SPEC rule 0.00 / 0.07, calibrated 0.05 / 0.05; order SPEC rule 0.17 / 0.17, score-shift
 0.05 / 0.05. Detection of a 0.2 sycophancy bias: SPEC rule 0.33 / 0.70, calibrated 0.95 / 0.95. Detection of a 0.2
 order bias: SPEC rule 0.33 / 0.33, score-shift 0.97 / 0.97. The conclusion does not change with the scorer.
+
+## First real evidence (2026-12-15)
+
+`scripts/controls_offline.py` applies these rules to a finished run's saved answers. On the two real seeds so far:
+the old fixture's seed 0 passes every test under both rule sets; the new task's seed 1 fails framing under the SPEC
+rule and two other tests under the proposed rules. The table and its reading are in `notes/model-check.md`, "The
+proposed control rules on the same answers"; the decision is O21 in `notes/open-items.md`.
