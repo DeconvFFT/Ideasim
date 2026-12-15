@@ -611,8 +611,9 @@ class Gateway:
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
              strict: bool = False, seed: int = 0, draw: int = 0) -> str:
-        """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone
-        surrogate in the prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
+        """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart.
+        max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
+        prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
         strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
         logged), for a caller that cannot go on without it; otherwise it is only counted (incidents)."""
         model = self.model_for(role)

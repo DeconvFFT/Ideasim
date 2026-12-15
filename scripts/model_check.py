@@ -1,8 +1,11 @@
 """Model check: one fixed task on Idea Sim's hardest path, run before any change of model or effort.
 
-The task is a full `ideasim run` of fixtures/ideas/pocket-bookkeeper.md with controls on. That path covers the
-planner's tree, every persona worker, the scorer, all four controls, both judge lenses and the writer. The fixture's
-answer is known by construction: the $12-a-month self-serve arm must beat the $400-a-month 12-month-contract arm.
+The task is a full `ideasim run` of fixtures/ideas/solo-bookkeeping.md on its own grounding table
+(fixtures/grounding/solo_bookkeeping_population.csv) with controls on. That path covers the planner's tree, every
+persona worker, the scorer, all four controls, both judge lenses and the writer. The task's answer is known by
+construction: the $12-a-month self-serve arm must beat the $400-a-month 12-month-contract arm. Its inputs are written
+so that a careful planner has nothing unfair to report (one buyer, one market, offers in one layout of plain facts, a
+table whose columns pick out the buyer); tests/test_model_check.py holds them to that.
 
 A seed passes when all of these hold:
 - the run exits 0 and writes exactly one report.json;
@@ -27,11 +30,16 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-IDEA = ROOT / "fixtures" / "ideas" / "pocket-bookkeeper.md"
+IDEA = ROOT / "fixtures" / "ideas" / "solo-bookkeeping.md"
+GROUNDING = ROOT / "fixtures" / "grounding" / "solo_bookkeeping_population.csv"
+# The one buyer the task's brief names, as the table's columns pick it out.
+BUYER = {"work_status": ["self_employed_solo"]}
+BUYER_WORDS = ("self-employed people in the United States who work alone",)
 WINNER, LOSER = "self-serve", "done-for-you"
 RECORD = "model_check.json"
 # Import this checkout's ideasim, not whichever copy the environment has installed.
-CLI = f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r}); from ideasim.cli import main; sys.exit(main(sys.argv[1:]))"
+CLI = (f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r}); "
+       "from ideasim.cli import main; sys.exit(main(sys.argv[1:]))")
 
 
 UNUSABLE = ("cut_off", "refused", "empty")
@@ -74,8 +82,8 @@ def run_seed(out: Path, seed: int, backend: str, budget_usd: float) -> dict:
     if d.exists():
         raise SystemExit(f"{d} already exists: give a new folder so old results are not mixed in")
     d.mkdir(parents=True)
-    cmd = [sys.executable, "-c", CLI, "run", str(IDEA), "--seed", str(seed), "--backend", backend,
-           "--budget-usd", str(budget_usd), "--out", str(d)]
+    cmd = [sys.executable, "-c", CLI, "run", str(IDEA), "--grounding", str(GROUNDING), "--seed", str(seed),
+           "--backend", backend, "--budget-usd", str(budget_usd), "--out", str(d)]
     t0 = time.monotonic()
     with open(d / "run.log", "wb") as log:
         code = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -126,7 +134,8 @@ def verify(out: Path, expect: dict[str, str]) -> dict:
         problems.append("the seeds did not all run on the same backend and models")
     passed = sum(r["passed"] for r in rows)
     total = lambda k: round(sum(r[k] or 0 for r in rows), 6)  # noqa: E731
-    return {"task": f"ideasim run {IDEA.relative_to(ROOT)} (controls on)", "seeds": len(rows), "passed": passed,
+    task = f"ideasim run {IDEA.relative_to(ROOT)} --grounding {GROUNDING.relative_to(ROOT)} (controls on)"
+    return {"task": task, "seeds": len(rows), "passed": passed,
             "pass_rate": round(passed / len(rows), 3) if rows else 0.0, "usd": total("usd"),
             "tokens": total("tokens"), "seconds": total("seconds"),
             "backend": rows[0]["backend"] if rows else None, "models": rows[0]["models"] if rows else {},

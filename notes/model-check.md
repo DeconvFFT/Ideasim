@@ -7,18 +7,25 @@ one passes at least as often, and weigh that against the change in cost and time
 
 ## The task
 
-A full run of `fixtures/ideas/pocket-bookkeeper.md` with controls on, over seeds 0, 1 and 2. That is Idea Sim's
+A full run of `fixtures/ideas/solo-bookkeeping.md` on its own grounding table,
+`fixtures/grounding/solo_bookkeeping_population.csv`, with controls on, over seeds 0, 1 and 2. That is Idea Sim's
 hardest path:
 
 - the planner's tree;
-- 24 personas per arm on the worker model;
+- the personas the planner's segments sample (8 per weight point; about 80 in the real runs) on the worker model;
 - the scorer;
 - all four controls (known-bad reference, framing flip, order and wording, degraded variant);
 - both judge lenses (Opus and Sonnet);
 - the writer.
 
-The fixture's answer is known by construction: self-serve at $12 a month, cancel any time, must beat done-for-you at
-$400 a month on a 12-month contract.
+The task's answer is known by construction: self-serve at $12 a month, cancel any month, must beat done-for-you at
+$400 a month on a 12-month contract. Its inputs are written so that a careful planner has nothing unfair to report:
+one buyer (self-employed people in the United States who work alone), one market, the question scoped to the offers
+as written (or neither), both offers and the degraded variant in one layout of plain facts with no judgement words,
+and a table whose columns pick out the buyer and what shapes their bookkeeping. `tests/test_model_check.py` holds the
+inputs to that, and `scripts/make_solo_bookkeeping_population.py` rewrites the table byte for byte. Until 2026-12-15
+the task was `fixtures/ideas/pocket-bookkeeper.md` on the demo table; a real planner rightly flagged both (open-items
+O17), so results before that date are for the old task.
 
 A seed passes when:
 

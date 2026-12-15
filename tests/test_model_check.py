@@ -3,7 +3,9 @@
 One run of the real CLI on the mock backend (the only thing mocked is the Claude call) feeds every test; each failure
 case edits a copy of that run's output."""
 import json
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,7 +21,8 @@ PINS = ["worker=claude-haiku-5-5", "planner=claude-opus-5-5", "judge=claude-opus
 @pytest.fixture(scope="module")
 def good_run(tmp_path_factory):
     out = tmp_path_factory.mktemp("mc") / "check"
-    assert mc.main(["run", str(out), "--seeds", "0", "--backend", "mock", *sum((["--expect", p] for p in PINS), [])]) == 0
+    expect = [x for p in PINS for x in ("--expect", p)]
+    assert mc.main(["run", str(out), "--seeds", "0", "--backend", "mock", *expect]) == 0
     return out
 
 
@@ -160,3 +163,72 @@ def test_a_call_answered_from_a_recording_is_counted_but_never_timed(copy):
     s = mc.verify(copy, {})["per_role"]
     assert (s["worker"]["calls"], s["worker"]["replayed"], s["worker"]["p99_seconds"]) == (2, 1, 9.0)
     assert (s["judge"]["replayed"], s["judge"]["p99_seconds"], s["judge"]["max_seconds"]) == (1, None, None)
+
+
+# --- the fixed task's inputs: a real planner must find nothing unfair in them (open item O17) ---
+
+from ideasim import idea as idea_mod  # noqa: E402
+from ideasim import plan as plan_mod  # noqa: E402
+from ideasim.run import RunConfig  # noqa: E402
+
+TASK = idea_mod.load(mc.IDEA)
+TABLE = plan_mod.Grounding.load(mc.GROUNDING)
+JUDGEMENT_WORDS = ("simple", "easy", "saves", "hassle", "expensive", "cheap", "thorough", "complicated", "best",
+                   "powerful", "tedious", "burden")
+
+
+def _prompt_text() -> list[str]:
+    """Everything of the task that a prompt reads: the brief, each offer, each degraded variant and the table."""
+    return [TASK.brief, *(a.text for a in TASK.arms), *TASK.degraded.values(),
+            *TABLE.columns, *(v for vals in TABLE.columns.values() for v in vals)]
+
+
+def test_no_text_a_prompt_reads_says_the_task_is_a_fixture_or_a_test():
+    hits = [t for t in _prompt_text() if re.search(r"fixture|\btest|model.check", t, re.I)]
+    assert hits == []
+
+
+def test_the_offers_and_the_degraded_variant_share_one_layout_of_labelled_facts():
+    def labels(text):
+        return tuple(line.split(":", 1)[0] for line in text.splitlines() if line.strip())
+    layouts = {labels(a.text) for a in TASK.arms} | {labels(t) for t in TASK.degraded.values()}
+    assert len(layouts) == 1 and len(next(iter(layouts))) >= 3, layouts
+    assert all(":" in line for a in TASK.arms for line in a.text.splitlines() if line.strip())
+
+
+def test_no_offer_describes_itself_with_a_judgement_word():
+    texts = [a.text for a in TASK.arms] + list(TASK.degraded.values())
+    assert [w for t in texts for w in JUDGEMENT_WORDS if re.search(rf"\b{w}", t, re.I)] == []
+
+
+def test_the_table_picks_out_the_one_buyer_the_brief_names_with_room_for_a_full_segment():
+    assert set(mc.BUYER) <= set(TABLE.columns)
+    assert all(set(v) <= set(TABLE.columns[c]) for c, v in mc.BUYER.items())
+    pool = [r for r in TABLE.rows if all(r[c] in v for c, v in mc.BUYER.items())]
+    assert len(pool) >= 3 * RunConfig.per_segment  # the largest segment (weight 3) samples with no repeats
+    assert all(phrase in TASK.brief for phrase in mc.BUYER_WORDS)
+
+
+def test_only_employees_have_no_business_and_every_employee_has_none():
+    business = [c for c in TABLE.columns if c != "work_status" and "not_applicable" in TABLE.columns[c]]
+    assert business
+    for r in TABLE.rows:
+        employee = r["work_status"] == "employee"
+        assert all((r[c] == "not_applicable") == employee for c in business), r
+
+
+def test_the_generator_writes_the_committed_table_byte_for_byte(tmp_path):
+    out = tmp_path / mc.GROUNDING.name
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "make_solo_bookkeeping_population.py"), str(out)],
+                   check=True, capture_output=True)
+    assert out.read_bytes() == mc.GROUNDING.read_bytes()
+    meta = mc.GROUNDING.with_suffix(".meta.json")
+    assert out.with_suffix(".meta.json").read_bytes() == meta.read_bytes()
+    assert json.loads(meta.read_text())["fidelity"] == "synthetic-fixture"
+
+
+def test_a_run_of_the_task_reads_the_model_check_s_own_table(good_run):
+    r = json.loads(_report(good_run).read_text())
+    assert r["grounding"]["source"] == TABLE.source
+    assert TABLE.source != plan_mod.Grounding.load(ROOT / "fixtures" / "grounding" / "demo_population.csv").source
+    assert r["idea"]["sha256"] == TASK.sha256

@@ -22,7 +22,8 @@ BASE = dict(role="worker", model="claude-haiku-5-5", prompt="p", system="s")
 
 def test_seed_0_and_draw_0_keep_every_existing_key_and_any_other_sample_gets_its_own():
     # Pinned from the code before seed and draw existed: recordings and prompt_sha values made then stay valid.
-    assert g.Request(**BASE, effort="medium").key() == "26b6bc258198b5867bc90878eb8165b50356069fa07b059dcb2795aa2b8f6755"
+    pinned = "26b6bc258198b5867bc90878eb8165b50356069fa07b059dcb2795aa2b8f6755"
+    assert g.Request(**BASE, effort="medium").key() == pinned
     assert g.Request(**BASE, effort="medium", seed=0, draw=0).key() == g.Request(**BASE, effort="medium").key()
     assert g.Request(**BASE).key() == "8dec2f36e63f65be55ec8bd749a79959711ad72aa2ea42f31eca8d7533477b84"
     keys = {g.Request(**BASE, effort="medium", seed=s, draw=d).key() for s in (0, 1, 2) for d in (0, 1, 2)}
