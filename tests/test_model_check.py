@@ -48,6 +48,8 @@ def test_a_real_run_of_the_fixed_task_passes(good_run, capsys):
     assert (s["seeds"], s["passed"], s["pass_rate"], s["backend"]) == (1, 1, 1.0, "mock")
     assert s["usd"] > 0 and s["tokens"] > 0 and s["seconds"] > 0
     assert s["models"]["worker"] == "claude-haiku-5-5"
+    w = s["per_role"]["worker"]
+    assert w["calls"] > 0 and w["p99_seconds"] is not None and w["unusable_share"] == 0.0
 
 
 def test_a_flagged_report_fails_and_names_the_flag(copy):
@@ -117,3 +119,35 @@ def test_run_refuses_a_folder_that_already_has_the_seed(good_run):
 def test_expect_needs_role_equals_model():
     with pytest.raises(SystemExit, match="role=model"):
         mc.main(["verify", ".", "--expect", "worker"])
+
+
+def _log(out: Path, rows: list[dict]) -> None:
+    (out / "seed-0" / "cost.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_the_summary_gives_each_role_s_calls_unusable_replies_effort_and_p99_seconds(copy):
+    rows = [{"role": "worker", "usd": 0.01, "seconds": float(i), "effort": "medium"} for i in range(100, 0, -1)]
+    rows[5]["incident"], rows[6]["incident"] = "cut_off", "refused"
+    rows += [{"role": "planner", "usd": 0.5, "seconds": 7.0, "effort": "high"},
+             {"role": "writer", "usd": 0.25, "effort": "medium", "incident": "empty"}]
+    _log(copy, rows)
+    s = mc.verify(copy, {})["per_role"]
+    assert s["worker"] == {"calls": 100, "cut_off": 1, "refused": 1, "empty": 0, "unusable_share": 0.02,
+                           "efforts": ["medium"], "p99_seconds": 99.0, "max_seconds": 100.0, "usd": 1.0}
+    assert (s["planner"]["calls"], s["planner"]["p99_seconds"], s["planner"]["efforts"]) == (1, 7.0, ["high"])
+    assert (s["writer"]["p99_seconds"], s["writer"]["unusable_share"]) == (None, 1.0)
+
+
+def test_per_role_figures_pool_every_seed(copy):
+    _log(copy, [{"role": "worker", "usd": 0.01, "seconds": 1.0, "effort": "medium"}])
+    shutil.copytree(copy / "seed-0", copy / "seed-1")
+    (copy / "seed-1" / "cost.jsonl").write_text(json.dumps({"role": "worker", "usd": 0.02, "seconds": 3.0,
+                                                            "effort": "low", "incident": "cut_off"}) + "\n")
+    w = mc.verify(copy, {})["per_role"]["worker"]
+    assert (w["calls"], w["cut_off"], w["max_seconds"], w["usd"]) == (2, 1, 3.0, 0.03)
+    assert w["efforts"] == ["low", "medium"]
+
+
+def test_a_seed_records_its_cap_and_the_share_of_it_spent(copy):
+    s = mc.verify(copy, {})["per_seed"][0]
+    assert s["budget_usd"] == 5.0 and s["cap_share"] == round(s["usd"] / 5.0, 4)

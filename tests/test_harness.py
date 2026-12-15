@@ -420,6 +420,25 @@ def test_the_cost_log_records_each_call_s_effort_backstop_and_any_unusable_reply
         ("worker", True, None, M["worker"], "empty")]
 
 
+def test_each_cost_log_row_records_the_seconds_the_backend_took(tmp_path, local):
+    import time
+
+    def slow(req):
+        time.sleep(0.05)
+        return g.Reply("fine", 5, 5)
+
+    gw = g.Gateway(backend=g.ScriptedBackend(slow), budget=g.Budget(usd=1), log_path=tmp_path / "gw.jsonl")
+    gw.call("planner", "p")
+    rg = g.RoutedGateway(backend=g.ScriptedBackend(slow), budget=g.Budget(usd=1), log_path=tmp_path / "routed.jsonl",
+                         routes={"worker": g.LocalBackend(local.url, "qwen3:8b")})
+    rg.call("planner", "p")
+    rg.call("worker", "p", system="PROFILE_JSON: {}")
+    rows = [json.loads(x) for p in ("gw.jsonl", "routed.jsonl") for x in (tmp_path / p).read_text().splitlines()]
+    assert [r["role"] for r in rows] == ["planner", "planner", "worker"]
+    assert all(0.05 <= r["seconds"] < 5 for r in rows[:2]), rows
+    assert isinstance(rows[2]["seconds"], float) and 0 <= rows[2]["seconds"] < 5
+
+
 # --- usage by billing class: uncached input, cache reads, cache writes, output (harness-audit Step 1, F12) -----------
 
 CLASSES = ("uncached_input_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens", "output_tokens")

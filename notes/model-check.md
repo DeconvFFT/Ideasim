@@ -41,7 +41,13 @@ It prints one JSON summary and exits 0 only if every seed passed. The summary ho
 - `usd`, the notional cost at API list prices (the subscription bills by plan);
 - `tokens`;
 - `seconds`, the wall time;
-- the backend and the models that actually ran.
+- the backend and the models that actually ran;
+- per seed, `budget_usd` (the cap) and `cap_share` (the share of it spent);
+- `per_role`, from each seed's `cost.jsonl` with all seeds pooled: `calls`; `cut_off`, `refused` and `empty` replies
+  and their `unusable_share`; the `efforts` that ran; `p99_seconds` and `max_seconds` per call; and `usd`. The p99 is
+  by nearest rank, so with fewer than 100 calls it is the slowest call. A log written before per-call times were
+  recorded gives `null` for both times. A replay (`--backend recorded:<file>`) times the replay, not the model, so
+  read call times only from a live run (`claude-cli` or `record:<file>`).
 
 To re-check a finished folder, run `scripts/model_check.py verify runs/model-check/<label>` with the same `--expect`
 flags.

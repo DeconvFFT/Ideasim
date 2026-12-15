@@ -3,7 +3,8 @@
 It pins a model id per role, records tokens and cost per call, enforces a per-run budget, and keeps prompts and
 secrets out of logs (only hashes and counts are logged). Tokens are kept by billing class (uncached input, cache
 reads, cache writes, output), per call in the cost log and per role in by_role, and each class is priced at its own
-list rate (PRICES), so the notional USD and the USD budget cap tell a cache read from plain input. Backends:
+list rate (PRICES), so the notional USD and the USD budget cap tell a cache read from plain input. Each cost-log row
+also holds the seconds the backend took, for per-role call times (scripts/model_check.py). Backends:
 
 - ClaudeCLIBackend: `claude -p --model <pinned>` on the owner's machine, billed to their Claude subscription.
   The prompt goes on stdin and the system prompt in a private temp file, never argv. Dollar figures are notional
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -601,7 +603,9 @@ class Gateway:
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
         with self._lock:
             self._check_budget(role)
+        t0 = time.monotonic()
         reply = self.backend(req)
+        seconds = round(time.monotonic() - t0, 3)
         usage = billing_classes(reply)
         usd = price(model, usage)
         with self._lock:
@@ -610,7 +614,7 @@ class Gateway:
             kind = self._count_incident(role, reply)
             if self.log_path is not None:
                 row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
-                       "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens}
+                       "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens, "seconds": seconds}
                 if kind:
                     row["incident"] = kind
                 self._log(row)
@@ -1106,7 +1110,9 @@ class RoutedGateway(Gateway):
         key = f"{role}@{model}"
         with self._lock:
             self._check_budget(key)
+        t0 = time.monotonic()
         reply = backend(req)
+        seconds = round(time.monotonic() - t0, 3)
         text = no_lone_surrogates(reply.text)
         if self._taint is not None and role in self.private_roles:
             self._taint.add_lines(system)
@@ -1123,7 +1129,8 @@ class RoutedGateway(Gateway):
             kind = self._count_incident(role, reply)
             if self.log_path is not None:
                 row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
-                       "usd": float(usd), "local": local, "effort": req.effort, "max_tokens": req.max_tokens}
+                       "usd": float(usd), "local": local, "effort": req.effort, "max_tokens": req.max_tokens,
+                       "seconds": seconds}
                 if kind:
                     row["incident"] = kind
                 if local:

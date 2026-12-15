@@ -12,13 +12,15 @@ A seed passes when all of these hold:
 - each model given with --expect is the one the report says ran that role.
 
 `run` runs the seeds and then checks them; `verify` re-checks a finished folder. Both print one JSON summary with the
-pass rate, notional cost, tokens and wall time, and exit 0 only when every seed passed. notes/model-check.md says
-when and how to use it.
+pass rate, notional cost, tokens and wall time, per seed the share of its cap spent, and per role (from each seed's
+cost.jsonl, all seeds pooled) the calls, the unusable replies, the efforts that ran and the p99 seconds per call. Both
+exit 0 only when every seed passed. notes/model-check.md says when and how to use it.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -32,6 +34,40 @@ RECORD = "model_check.json"
 CLI = f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r}); from ideasim.cli import main; sys.exit(main(sys.argv[1:]))"
 
 
+UNUSABLE = ("cut_off", "refused", "empty")
+
+
+def call_stats(rows: list[dict]) -> dict[str, dict]:
+    """Per role, from cost-log rows: calls; unusable replies by kind and their share; the efforts that ran; p99 and
+    slowest seconds per call (nearest rank, so with fewer than 100 calls the p99 is the slowest call; None when no row
+    has a time); notional USD."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        t = out.setdefault(str(r.get("role")), {"calls": 0, **dict.fromkeys(UNUSABLE, 0), "efforts": set(),
+                                                 "times": [], "usd": 0.0})
+        t["calls"] += 1
+        if r.get("incident") in UNUSABLE:
+            t[r["incident"]] += 1
+        if r.get("effort") is not None:
+            t["efforts"].add(str(r["effort"]))
+        if isinstance(r.get("seconds"), (int, float)):
+            t["times"].append(float(r["seconds"]))
+        t["usd"] += r.get("usd") or 0.0
+    for t in out.values():
+        times = sorted(t.pop("times"))
+        t["unusable_share"] = round(sum(t[k] for k in UNUSABLE) / t["calls"], 4)
+        t["efforts"] = sorted(t["efforts"])
+        t["p99_seconds"] = times[math.ceil(0.99 * len(times)) - 1] if times else None
+        t["max_seconds"] = times[-1] if times else None
+        t["usd"] = round(t["usd"], 6)
+    return dict(sorted(out.items()))
+
+
+def cost_rows(d: Path) -> list[dict]:
+    p = d / "cost.jsonl"
+    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.is_file() else []
+
+
 def run_seed(out: Path, seed: int, backend: str, budget_usd: float) -> dict:
     d = out / f"seed-{seed}"
     if d.exists():
@@ -42,7 +78,7 @@ def run_seed(out: Path, seed: int, backend: str, budget_usd: float) -> dict:
     t0 = time.monotonic()
     with open(d / "run.log", "wb") as log:
         code = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
-    rec = {"seed": seed, "exit": code, "seconds": round(time.monotonic() - t0, 1)}
+    rec = {"seed": seed, "exit": code, "seconds": round(time.monotonic() - t0, 1), "budget_usd": budget_usd}
     (d / RECORD).write_text(json.dumps(rec, indent=2) + "\n")
     return rec
 
@@ -54,8 +90,8 @@ def check_seed(d: Path, expect: dict[str, str]) -> dict:
         problems.append(f"no {RECORD}: this folder was not written by `model_check.py run`")
     elif rec.get("exit") != 0:
         problems.append(f"the run exited {rec.get('exit')} (see {d.name}/run.log)")
-    row = {"seed": d.name, "seconds": (rec or {}).get("seconds"), "usd": None, "tokens": None, "backend": None,
-           "models": {}}
+    row = {"seed": d.name, "seconds": (rec or {}).get("seconds"), "budget_usd": (rec or {}).get("budget_usd"),
+           "usd": None, "cap_share": None, "tokens": None, "backend": None, "models": {}}
     reports = sorted(d.glob("run-*/report.json"))
     if len(reports) != 1:
         problems.append(f"expected one report.json, found {len(reports)}")
@@ -63,6 +99,8 @@ def check_seed(d: Path, expect: dict[str, str]) -> dict:
         r = json.loads(reports[0].read_text())
         row.update(usd=r.get("cost", {}).get("usd"), tokens=r.get("cost", {}).get("tokens"),
                    backend=r.get("backend"), models=r.get("models", {}))
+        if row["budget_usd"] and row["usd"] is not None:
+            row["cap_share"] = round(row["usd"] / row["budget_usd"], 4)
         if r.get("status") != "ok":
             problems.append(f"status {r.get('status')!r}: " + "; ".join(r.get("flags", [])))
         ranks = {a.get("arm"): a.get("rank") for a in r.get("arms", [])}
@@ -80,7 +118,8 @@ def check_seed(d: Path, expect: dict[str, str]) -> dict:
 
 
 def verify(out: Path, expect: dict[str, str]) -> dict:
-    rows = [check_seed(d, expect) for d in sorted(out.glob("seed-*")) if d.is_dir()]
+    seeds = [d for d in sorted(out.glob("seed-*")) if d.is_dir()]
+    rows = [check_seed(d, expect) for d in seeds]
     problems = [] if rows else [f"no seed-* folders under {out}"]
     if len({json.dumps([r["backend"], r["models"]], sort_keys=True) for r in rows}) > 1:
         problems.append("the seeds did not all run on the same backend and models")
@@ -90,6 +129,7 @@ def verify(out: Path, expect: dict[str, str]) -> dict:
             "pass_rate": round(passed / len(rows), 3) if rows else 0.0, "usd": total("usd"),
             "tokens": total("tokens"), "seconds": total("seconds"),
             "backend": rows[0]["backend"] if rows else None, "models": rows[0]["models"] if rows else {},
+            "per_role": call_stats([x for d in seeds for x in cost_rows(d)]),
             "ok": passed == len(rows) and not problems, "problems": problems, "per_seed": rows}
 
 
