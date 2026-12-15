@@ -85,3 +85,7 @@
 - Last diff check: on Python 3.11 the taint and the run could parse one reply differently at json's frame-dependent
   depth limit, so a crafted reply leaked under `--local`. `gateway.MAX_JSON_DEPTH` (100) now caps every reply
   parser; the reviewer's case leaked 6 values on 3.11 before and none after (`notes/evidence/py311-depth-check.md`).
+- Owner said yes to the batched decisions (2026-12-15). Done so far: playbook hooks wired in `.claude/settings.json`
+  (guard seen blocking in-session); v1 playbook research files removed; TLC installed outside the repo and run on
+  `specs/dream_gate.tla` via `scripts/tlc_check.py` (clean, 42,921 states, 7 of 7 mutations caught). The draft PR
+  could not be opened: the remote has no `main` branch (this branch is the default), so it waits on the owner.

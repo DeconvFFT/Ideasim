@@ -273,9 +273,14 @@ judge.
 
 `specs/dream_gate.cfg` sets the bound (2 notes, 3 proposals, versions 0..2) and turns every mutation switch off.
 
-TLC was **not run**: there is no tla2tools.jar on the machine, and installs and downloads need the owner. To run it
-once the jar is present: `java -cp tla2tools.jar tlc2.TLC -workers auto -config dream_gate.cfg dream_gate.tla` in
-`specs/`.
+**TLC run, 2026-12-15 (owner-approved install).** `python3 scripts/tlc_check.py` runs TLC on the .tla text with every
+switch off, then once per mutation with that switch on, and exits 1 unless each verdict is the expected one. The jar
+is outside the repo (`TLA2TOOLS_JAR`, default `~/tools/tla/tla2tools.jar`): TLC 2.19 from the v1.7.4 release,
+sha256 `936a2620...0e88`. Result (`notes/evidence/tlc-dream-gate.txt`): no error with every switch off, 42,921
+distinct states and 200,512 states generated, the same 42,921 states and 200,511 transitions (plus the initial state)
+as the transliteration below; each of the 7 mutations reported the property named next to its switch. A nightly
+TLC (v1.8.0 tag, build 2026.12.15) gives the same verdicts. Changing one expected property in a copy of the script
+made it print "a verdict differs", so the check can fail.
 
 What ran instead is `explore()` in the test file, a breadth-first transliteration of the same actions and properties.
 `test_spec_and_checker_stay_in_step` checks that the action, invariant, property and switch names match the .tla and
@@ -291,8 +296,8 @@ RejectAfterApply -> TerminalStable: Init -> Draft(p0,n0) -> Approve(p0) -> Rejec
 AutoTouchesGated -> GatedChangesApproved: Init -> DreamAuto(n0)
 ReopenStale -> TerminalStable: Init -> Draft(p0,n0) -> DreamAuto(n0) -> Approve(p0) -> Reopen(p0)
 ```
-The transliteration is evidence that the design holds at this bound. It is not a TLC run of the .tla text itself, so a
-typo in the .tla that the name checks miss would go unseen until TLC runs.
+The transliteration is evidence that the design holds at this bound; TLC now checks the .tla text itself (above), and
+the two agree on the state count.
 
 ## D2: mutation evidence
 
