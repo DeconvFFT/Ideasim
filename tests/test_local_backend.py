@@ -758,6 +758,52 @@ def test_without_the_privacy_promise_short_answers_would_reach_both_judges(tmp_p
     assert {("judge", v) for v in ("4", "True", "None", "['Ledgr', 'Tilly']")} <= quoted
 
 
+# P1/P2: a persona that writes the layout around other answers' quotes (the judge's answer lines, report.md's
+# objection list), and answers made only of whitespace. Under a scrub alone, the layout piece is replaced first
+# (longest first) and takes the opening quote of the short answers after it, which then reach the judges; a
+# whitespace answer was never fingerprinted.
+LAYOUT = ['"question": "q_objection", "text": "', '**self-serve**\n- "', '**done-for-you**\n- "']
+SHORT_OBJ = ["Bah humbug", "Nopety", "Zut alors"]
+BLANK = ["\u3000\t\u2002", "\t\t \u2003"]
+OVERLAP = {"q_intent": [2, 3, "Maybe."], "q_objection": SHORT_OBJ + BLANK, "q_current": LAYOUT + ["Pen and paper."]}
+
+
+def _overlap_brain(req):
+    qids = [q for q in re.findall(r"^\d+\. \[(\w+)\]", req.prompt, re.M)]
+    pick = {q: OVERLAP[q][int(hashlib.sha256((req.system + q).encode()).hexdigest(), 16) % len(OVERLAP[q])]
+            for q in qids}
+    text = json.dumps(pick)
+    return g.Reply(text, len(req.prompt + req.system) // 4 + 1, len(text) // 4 + 1)
+
+
+def _overlap_run(tmp_path, private):
+    srv = FakeOpenAI(brain=_overlap_brain)
+    try:
+        cloud = Cloud()
+        res = run_mod.run(_cfg(tmp_path), _routed(srv, cloud, private=private))
+        values = _answer_values(srv)
+    finally:
+        srv.stop()
+    return res, cloud, values
+
+
+def test_a_persona_writing_the_quote_layout_or_answering_in_whitespace_exposes_no_answer(tmp_path):
+    res, cloud, values = _overlap_run(tmp_path, ("worker",))
+    assert set(LAYOUT) <= values and set(SHORT_OBJ) <= values and set(BLANK) <= values  # every case was answered
+    assert sorted({r.role for r in cloud.requests}) == ["judge", "judge_b", "planner", "writer"]
+    assert _leaks(cloud.requests, SHORT_OBJ) == []
+    assert _quoted_leaks(cloud.requests, values) == []
+    assert {q["text"] for o in res.report["objections"] for q in o["quotes"]} & set(SHORT_OBJ)  # quoted locally
+
+
+def test_without_the_privacy_promise_the_layout_and_whitespace_answers_would_reach_the_judges(tmp_path):
+    """Positive control for the test above: the same oracles find the answers when no role is private."""
+    _, cloud, values = _overlap_run(tmp_path, ())
+    assert {r for r, _ in _leaks(cloud.requests, SHORT_OBJ)} == {"judge", "judge_b"}
+    quoted = set(_quoted_leaks(cloud.requests, values))
+    assert {("judge", v) for v in BLANK} <= quoted
+
+
 # Short answers holding format characters (soft hyphen, ZWJ, BOM, ZWSP) and a CRLF: a filter between the run and the
 # judges (report.md's U+FFFD rewrite) would turn them into a form the scrub does not know.
 FORMAT = {"q_intent": [4, "Too\u00adpricey", "\ufeffNope"],
@@ -876,7 +922,11 @@ def test_full_local_run_keeps_every_worker_prompt_and_answer_on_this_machine(ser
     assert g.PersonaTaint.MARK in judge_req.prompt  # the judge is told text was withheld, not silently given less
     priv = gw.privacy()
     assert priv["private_roles"] == ["worker"]
-    assert priv["withheld_spans"].get("judge", 0) > 0 and "writer" not in priv["withheld_spans"]
+    assert "writer" not in priv["withheld_spans"]
+    # P1/P2: the judges' inputs are built with persona text replaced at the source; the scrub is the backstop
+    quotes = sum(len(o["quotes"]) for o in rep["objections"])
+    assert quotes > 0 and rep["judge"]["withheld"] == {"answers": 40, "quotes": quotes}
+    assert f"redacted at the source ({quotes} objection quotes and 40 sampled answers)" in " ".join(rep["caveats"])
     assert priv["routes"]["worker"] == [{"model": PIN, "local": True, "endpoint": f"127.0.0.1:{server.port}"}]
 
     # pins and costs per role, in the report

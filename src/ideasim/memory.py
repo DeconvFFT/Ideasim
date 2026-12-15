@@ -154,13 +154,19 @@ class MemoryStore:
         return n
 
     def read_event(self, run_id: str, offset: int) -> dict | None:
+        """The event at offset, or None when there is none or its line nests deeper than json reads (a hand edit),
+        as the dream pass reads such a line. Other damage raises ValueError, which evidence_ok reads as "does not
+        check"."""
         p = self._tpath(run_id)
         if not p.exists() or offset < 0:
             return None
         with p.open() as f:
             for i, line in enumerate(f):
                 if i == offset:
-                    return no_lone_surrogates(json.loads(line))
+                    try:
+                        return no_lone_surrogates(json.loads(line))
+                    except RecursionError:
+                        return None
         return None
 
     def events(self, run_id: str) -> list[dict]:

@@ -87,6 +87,15 @@ non-ASCII, an embedded quote, a newline, a backslash, and the non-string values 
 gateway now enforces SPEC 4.4 whatever the prompt builders do. The cost is that in `--local` mode the full-lens
 judge sees redacted answers. That is an owner decision (open question 1).
 
+Update 2026-12-15 (owner approved O7 and the P1 fix): the judges' inputs are now built with persona values replaced
+at the source (`judge.withhold_persona_text`): every objection quote in the draft report and every sampled answer's
+text is the marker before the prompt exists, and `rep["judge"]["withheld"]` counts both. The gateway's scrub stays
+as the backstop. Alone it could be beaten by a persona that writes the layout around other quotes (P1: the longer
+layout piece was replaced first and took the opening quote of the short answers after it) and it never
+fingerprinted an answer of only whitespace (P2). Both are pinned by
+`test_a_persona_writing_the_quote_layout_or_answering_in_whitespace_exposes_no_answer`, with a positive control.
+In the table below, "spans withheld" for the judges is now counted at the source.
+
 ## What still goes to the cloud with --local (and why)
 
 Measured on a `--local` run shaped like the CLI's (no memory; script
@@ -98,7 +107,7 @@ this order:
 |---|---|---|
 | planner (before any worker call) | `PLANNER_SYSTEM`; the idea brief; every offer's text and the names of degraded variants; up to 20 distinct values per grounding column (8 columns in the demo table); the memory block, which is `(none)` under `--local` because the CLI refuses `--memory` | The planner designs the study: segments as filters on grounding columns, the question set and hypotheses. It cannot do that without the brief, the offers and the column values. SPEC 4.4 lists this flow ("the idea brief, relevant seed excerpts and MEMORY.md content"). |
 | writer | `{arms, pairwise, claims, controls}` as JSON: means, CIs, n, ranks, score distributions, claim sentences built by local code from those numbers, control pass/fail and numeric details. No answer text (0 spans withheld). | It writes the 2-4 sentence summary from the claims. |
-| judge (full lens) | The draft report.md with objection quotes replaced by the marker, plus up to 40 base answers as JSON lines that keep persona id, offer name and question id, with each answer's text replaced by the marker (42 spans withheld in the demo run). | It audits the report against the checklist (controls stated, caveats present, no absolute market claims). With answers withheld it judges the report alone (open question 1). |
+| judge (full lens) | The draft report.md with objection quotes replaced by the marker, plus up to 40 base answers as JSON lines that keep persona id, offer name and question id, with each answer's text replaced by the marker (42 spans withheld in the demo run). | It checks the report for absolute market claims (since O14 code decides the other two checklist items). With answers withheld it judges the report alone (open question 1). |
 | judge_b (output-only lens) | The draft report.md with objection quotes replaced by the marker (2 spans). | Second, independent lens on another model. |
 
 Not sent to any cloud role with `--local`: worker prompts, persona system prompts and profiles, persona answers,

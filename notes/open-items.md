@@ -54,7 +54,7 @@ through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
 | O4 | **T4.3: real backtest runs on your subscription.** | Start with the dev split and `--backend record:<file>`, and set `--budget-usd-total`. | About 292 calls per mock-sized run. The sealed test scores once. A forced re-score cannot open the gate. |
 | O5 | **M6 stop.** PLAN.md: "Stop before M6 and ask the owner." | M6 starts only after a real sealed scoring with the gate OPEN, and your go. | The gate is CLOSED on every synthetic set by design. |
 | O6 | **TLC for `specs/dream_gate.tla`.** Done 2026-12-15 (owner approved the install). | `python3 scripts/tlc_check.py`: no error with every switch off (42,921 states, as the transliteration), and all 7 mutations caught (`notes/evidence/tlc-dream-gate.txt`). | The jar lives outside the repo, so the gate does not run TLC; run the script after any change to the spec or the dream gate. |
-| O7 | **`--local`, question 1: the judges get persona answers redacted** (local-backend.md). | Keep redaction. Done here: the report now says so (see D5). | Routing the judge locally is weaker. Sending answers breaks "no persona text leaves the machine". |
+| O7 | **`--local`, question 1: the judges get persona answers redacted** (local-backend.md). | Keep redaction. Done here: the report now says so (see D5). Owner kept it on 2026-12-15, and redaction now happens at the source (P1). | Routing the judge locally is weaker. Sending answers breaks "no persona text leaves the machine". |
 | O8 | **`--local`, question 2: `--local` with `--memory`** is refused, in the CLI and now in `run.run` too. | Keep the refusal until answer events from local workers are tagged `local_only` and `dream.py` keeps them out of model prompts and MEMORY.md (C9). | Without that tagging, a later cloud dream pass quotes local answers. |
 | O9 | **`--local`, question 3: `strict_model` on by default.** | Yes. Add a `--local-loose` flag only if a server needs it. | The pin is the point. Old llama.cpp builds that report a fixed model name would be refused. |
 | O10 | **`--local` in `backtest evaluate`, and the second-family diversity question for M4** (web-security problem 2). | Decide after the first real M4 run. If yes: add a `hybrid_local` predictor that takes local routes, and probe the local model for leakage too. | It changes what M4 measures. It needs a local model installed (an install you approve). Only MockSim has answered behind the loopback server so far. |
@@ -144,16 +144,17 @@ Gate after the third check's fixes: 759 passed, exit 0, with no skip or xfail. A
 `bash scripts/smoke_cli.sh` on an empty folder: every step exited as expected.
 
 Open after the final check (older than this work; found by the last reviewers, not fixed, by the stopping rule I set):
-- **P1, `--local` privacy (should fix; owner decision).** The scrub replaces fingerprints longest first, and a long
+- **P1, `--local` privacy. Done 2026-12-15 (owner approved): persona values are replaced at the source in the
+  judges' inputs (`judge.withhold_persona_text`); the scrub is the backstop.** The scrub replaces fingerprints longest first, and a long
   piece is replaced by the bare mark. A persona string that matches the text around another answer's quote (the
   judge's answer lines, or report.md's objection layout) takes that quote's opening mark with it, and short answers
   to the same question then reach the judges in the clear. One persona's reply can expose others'. It needs a
   persona to write the layout on purpose or by echo. Recommended: build the judges' and the writer's inputs with
   persona values replaced at the source under `--local`, and keep the scrub as a backstop. That changes what the
   judges read, so it goes with O7.
-- **P2, `--local` privacy (note).** An answer made only of whitespace (tabs, U+2002, U+3000 and the like) is never
+- **P2, `--local` privacy (note). Done with P1.** An answer made only of whitespace (tabs, U+2002, U+3000 and the like) is never
   fingerprinted, so a whitespace pattern can carry information to the cloud judge. P1's fix covers it.
-- **Code, small.** `MemoryStore.read_event` raises `RecursionError` on a hand-edited line nested deeper than json
+- **Code, small. Done 2026-12-15: `read_event` returns None for such a line.** `MemoryStore.read_event` raises `RecursionError` on a hand-edited line nested deeper than json
   reads, so `evidence_ok` raises where the dream pass now reads the line as damaged. Return None for such a line.
 - (Closed by the depth cap: with `ulimit -s unlimited`, `str()` of a kept answer nested about 8,500 deep ended the
   process. A reply past 100 levels is now kept whole, as text.)

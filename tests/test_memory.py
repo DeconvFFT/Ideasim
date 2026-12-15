@@ -1,3 +1,4 @@
+import json
 from difflib import SequenceMatcher
 
 import pytest
@@ -29,6 +30,17 @@ def test_transcript_is_append_only_and_addressable(store):
     b = store.append_event("r1", {"text": "second"})
     assert (a, b) == (0, 1)
     assert store.read_event("r1", 1)["text"] == "second"
+
+
+def test_a_hand_edited_line_nested_deeper_than_json_reads_is_read_as_missing(store):
+    # As the dream pass reads it (dream._load): a damaged line, so evidence citing it does not check, and no error.
+    store.append_event("r1", {"text": "kept"})
+    p = store.root / "transcripts" / "r1.jsonl"
+    p.write_text(p.read_text() + "[" * 200_000 + "]" * 200_000 + "\n" + json.dumps({"text": "after"}) + "\n")
+    assert store.read_event("r1", 1) is None
+    assert store.read_event("r1", 0)["text"] == "kept" and store.read_event("r1", 2)["text"] == "after"
+    assert store.evidence_ok(Evidence("r1", 1, "[[")) is False
+    assert store.evidence_ok(Evidence("r1", 2, "after")) is True
 
 
 def test_note_needs_evidence_that_quotes_the_transcript(store):

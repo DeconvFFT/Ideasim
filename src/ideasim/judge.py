@@ -147,6 +147,18 @@ def answers_block(answers: list[dict]) -> str:
         + "\n</answers>\n"
 
 
+def withhold_persona_text(draft: dict, answers: list[dict]) -> list[dict]:
+    """--local: persona text stays on this machine, so the cloud judges read the report with each objection quote,
+    and the answer sample with each answer, replaced at the source by the taint's mark. The gateway's scrub stays as
+    a backstop; on its own it could be beaten by a persona that writes the layout around other quotes (P1), and it
+    never fingerprints an answer of only whitespace (P2). Changes draft in place; returns the withheld answers."""
+    mark = gw_mod.PersonaTaint.MARK
+    for o in draft.get("objections", []):
+        for q in o.get("quotes", []):
+            q["text"] = mark
+    return [dict(a, text=mark) for a in answers]
+
+
 def judge_prompt(md: str, answers: list[dict] | None = None) -> str:
     """The checklist prompt: the rendered report, plus persona answers for the full lens (None: output only)."""
     extra = answers_block(answers) if answers is not None else ""
@@ -183,9 +195,13 @@ def judge(ctx, rep: dict) -> dict:
                        "simulated personas, not forecasts")
     draft = copy.deepcopy(rep)
     draft["judge"] = {"status": "pending"}
+    sample = [a for a in ctx.answers if a["variant"] == "base"][:40]
+    withheld = None
+    if getattr(ctx.gw, "private_roles", None):
+        withheld = {"answers": len(sample), "quotes": sum(len(o.get("quotes", [])) for o in draft.get("objections", []))}
+        sample = withhold_persona_text(draft, sample)
     report_mod.finalise(draft)
     md = report_mod.render_md(draft)
-    sample = [a for a in ctx.answers if a["variant"] == "base"][:40]
     lenses = {"full": _ask(ctx, "judge", md, sample), "output_only": _ask(ctx, "judge_b", md, None)}
     for lens, v in lenses.items():
         if v is None:
@@ -202,5 +218,8 @@ def judge(ctx, rep: dict) -> dict:
         status = "blocked"
     elif not checks["controls_passed"]:
         status = "flagged"
-    return {"status": status, "reasons": reasons, "checks": checks, "lenses": lenses,
-            "models": {"full": ctx.gw.model_for("judge"), "output_only": ctx.gw.model_for("judge_b")}}
+    out = {"status": status, "reasons": reasons, "checks": checks, "lenses": lenses,
+           "models": {"full": ctx.gw.model_for("judge"), "output_only": ctx.gw.model_for("judge_b")}}
+    if withheld is not None:
+        out["withheld"] = withheld  # --local: persona values replaced at the source, by kind
+    return out

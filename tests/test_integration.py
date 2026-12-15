@@ -199,7 +199,7 @@ def test_run_local_with_controls_and_judges_on_withholds_every_persona_answer_fr
     assert leaks == []
     full_lens = next(r for r in cloud if r.role == "judge")
     assert g.PersonaTaint.MARK in full_lens.prompt
-    assert rep["privacy"]["private_roles"] == ["worker"] and rep["privacy"]["withheld_spans"].get("judge", 0) > 0
+    assert rep["privacy"]["private_roles"] == ["worker"] and rep["judge"]["withheld"]["answers"] > 0
     md = (run_dir / "report.md").read_text()
     assert f"Local mode: worker calls ran on {LOCAL_PIN} on this machine" in md and "redacted" in md
     assert_guarded(guard)

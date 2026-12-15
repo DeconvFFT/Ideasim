@@ -205,7 +205,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     rep["model_replies"] = ctx.model_replies()
     if getattr(gw, "private_roles", None):  # --local: what stayed on this machine, and what the cloud judges missed
         rep["privacy"] = gw.privacy()
-        rep["caveats"].append(_privacy_caveat(rep["privacy"], judged="judge" in rep))
+        rep["caveats"].append(_privacy_caveat(rep["privacy"], rep["judge"].get("withheld")))
     report_mod.finalise(rep)
     _write(ctx.out / "answers.jsonl", "".join(json.dumps(a, sort_keys=True) + "\n" for a in ctx.answers))
     _write(ctx.out / "report.json", json.dumps(rep, indent=2, sort_keys=True) + "\n")
@@ -219,12 +219,17 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     return RunResult(ctx.run_id, ctx.out, rep, rep["flags"])
 
 
-def _privacy_caveat(priv: dict, judged: bool) -> str:
+def _privacy_caveat(priv: dict, withheld: dict | None) -> str:
+    """withheld: what the judges' inputs had replaced at the source, by kind (None when the judges did not run)."""
     local = sorted({r["model"] for role in priv["private_roles"] for r in priv["routes"].get(role, []) if r["local"]})
     n = sum(priv["withheld_spans"].values())
-    return (f"Local mode: {', '.join(priv['private_roles'])} calls ran on {', '.join(local)} on this machine, and "
-            f"{n} persona-text span{' was' if n == 1 else 's were'} withheld from cloud models"
-            + (", so the cloud judges read this report with persona answers redacted." if judged else "."))
+    spans = f"{n} persona-text span{'' if n == 1 else 's'}"
+    head = f"Local mode: {', '.join(priv['private_roles'])} calls ran on {', '.join(local)} on this machine"
+    if withheld is None:
+        return f"{head}, and {spans} {'was' if n == 1 else 'were'} withheld from cloud models."
+    return (f"{head}. The cloud judges read this report with persona answers redacted at the source "
+            f"({withheld['quotes']} objection quotes and {withheld['answers']} sampled answers), and the scrub "
+            f"withheld {spans} more from cloud models.")
 
 
 def _write(p: Path, s: str) -> None:
