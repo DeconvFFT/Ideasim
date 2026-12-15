@@ -897,7 +897,8 @@ def test_the_report_s_cost_table_shows_the_cache_classes(tmp_path):
 
 @pytest.mark.parametrize("where", ["planner_question", "writer_text", "deep_worker_json"])
 def test_model_text_that_once_stopped_a_default_run_does_not(tmp_path, where):
-    # A planner question or a writer reply with a lone surrogate; a worker reply nested 1,500 deep, which json reads.
+    # A planner question or a writer reply with a lone surrogate; a worker reply nested 1,500 deep (past
+    # MAX_JSON_DEPTH, so not JSON: the run keeps it whole).
     spy = Spy()
 
     def backend(req):

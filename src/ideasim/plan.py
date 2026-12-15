@@ -110,14 +110,12 @@ def planner_prompt(idea: Idea, grounding: Grounding, memory_text: str) -> str:
 
 
 def extract_json(text: str):
-    """A model reply's JSON object (gateway.reply_json). PlanError if there is none, or json cannot read it (it nests
-    deeper than json reads, or holds a number longer than Python converts)."""
+    """A model reply's JSON object (gateway.reply_json). PlanError if there is none, or it cannot be read: it nests
+    deeper than gateway.MAX_JSON_DEPTH, or holds a number longer than Python converts."""
     try:
         return reply_json(text)
-    except ValueError as e:  # JSONDecodeError, and the integer-conversion limit
+    except ValueError as e:  # JSONDecodeError, the depth cap and the integer-conversion limit
         raise PlanError(f"reply is not JSON: {e}") from e
-    except RecursionError as e:
-        raise PlanError("reply is not JSON: it nests deeper than json reads") from e
 
 
 def validate(plan: dict, idea: Idea, grounding: Grounding) -> dict:

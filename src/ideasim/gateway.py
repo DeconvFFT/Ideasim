@@ -181,6 +181,28 @@ def _visible(t: str) -> bool:
 
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _FENCED_JSON = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
+# The deepest nesting any reply parser reads. Real replies nest a few levels. json's own limit moves with the call
+# stack on Python 3.11 (frames count against it), so two parsers of one reply could disagree near it; this cap sits
+# far below it on every supported version, so every parser reads a reply the same way.
+MAX_JSON_DEPTH = 100
+_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"?|[\[\]{}]')
+
+
+def _nests_deeper(text: str, i: int = 0, cap: int = MAX_JSON_DEPTH) -> bool:
+    """Whether the JSON value json would read from text[i] nests more than cap levels of [ and {. Brackets inside
+    strings do not count, as json reads them; the scan stops where the value closes."""
+    depth = 0
+    for m in _JSON_TOKEN.finditer(text, i):
+        t = m.group()
+        if t == "[" or t == "{":
+            depth += 1
+            if depth > cap:
+                return True
+        elif t == "]" or t == "}":
+            depth -= 1
+            if depth <= 0:
+                return False
+    return False
 
 
 def _whole(s: str) -> str:
@@ -218,11 +240,13 @@ def no_lone_surrogates(x):
 
 def reply_json(text: str):
     """The JSON object a reply parser keeps (plan.extract_json): the fenced block if the text has one, else the text
-    from its first "{" to its last "}", with no lone surrogate (no_lone_surrogates). Raises json's ValueError when that
-    is not JSON, and RecursionError when it nests deeper than json reads. The --local taint fingerprints this object
-    too, so what a run keeps of a persona's reply is what the scrub knows."""
+    from its first "{" to its last "}", with no lone surrogate (no_lone_surrogates). Raises ValueError when that is
+    not JSON, or nests deeper than MAX_JSON_DEPTH. The --local taint fingerprints this object too, so what a run keeps
+    of a persona's reply is what the scrub knows."""
     m = _FENCED_JSON.search(text)
     s = m.group(1) if m else text[text.find("{"): text.rfind("}") + 1]
+    if _nests_deeper(s):
+        raise ValueError(f"reply nests deeper than {MAX_JSON_DEPTH} levels")
     return no_lone_surrogates(json.loads(s))
 
 
@@ -837,12 +861,13 @@ def _json_objects(text: str) -> list[dict]:
     superset of what a reply parser that takes a fenced or bare object (plan.extract_json, used by run.py) can read."""
     dec, out, i = json.JSONDecoder(), [], text.find("{")
     while i != -1:
+        if _nests_deeper(text, i):
+            # Past MAX_JSON_DEPTH no parser reads it, and retrying from each "{" inside would cost the depth each try.
+            # The scan is a backstop: add_answer also fingerprints reply_json's object and the whole reply, which are
+            # all a parser keeps.
+            break
         try:
             obj, end = dec.raw_decode(text, i)
-        except RecursionError:
-            # Deeper than json reads: retrying from each "{" inside costs about 10,000 levels a try. A parser keeps
-            # such a reply whole (plan.extract_json gives PlanError), and add_answer fingerprints it whole.
-            break
         except ValueError:
             end = i + 1
         else:
@@ -927,11 +952,10 @@ class PersonaTaint:
         reply, its strings, and their lines and sentences as pieces."""
         strings, values = [text], []  # every string is a value too; the reply itself is what run.py keeps if not JSON
         objs = _json_objects(text)
-        if _FENCED_JSON.search(text):  # without a fence, reply_json's object is the first one the scan found
-            try:
-                objs.append(reply_json(text))  # what run.py keeps: a fence inside a string can hide it from the scan
-            except (ValueError, RecursionError):
-                pass
+        try:
+            objs.append(reply_json(text))  # what run.py keeps, whatever the scan found (a fence can hide it)
+        except ValueError:
+            pass  # run.py keeps the whole reply, which is fingerprinted below
         for obj in objs:
             values += [v if isinstance(v, str) else str(v) for v in obj.values()]  # run.py keeps str(value)
             stack = [obj]

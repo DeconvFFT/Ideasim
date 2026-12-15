@@ -62,8 +62,10 @@ temperature=None, seed=None)` is a Backend. It sends POST `{base}/chat/completio
     `json.dumps` each answer. So `Pen and paper.` or `4` is caught where it is quoted, and the same word
     elsewhere is left alone. A value is what `run.py` keeps: the reply itself (kept whole when it is not JSON), or
     `str()` of each value of each JSON object in it (`4` kept as `"4"`, `null` as `"None"`). The objects are read
-    by decoding at every `{`, a superset of what `plan.extract_json` (fenced or bare) can take. Empty values are
-    skipped (`""` is in every JSON document).
+    by decoding at every `{` and, as well, by `gateway.reply_json`, the parser `plan.extract_json` uses, so the
+    taint holds the object the run keeps whatever precedes it. Every parser stops at `gateway.MAX_JSON_DEPTH`
+    (100) levels: a deeper reply is not JSON and is kept whole, the same on every Python version. Empty values
+    are skipped (`""` is in every JSON document).
   - *Pieces of 16 characters or more* (whole strings, lines and sentences of answers; system-prompt lines; whole
     worker prompts) anywhere, quoted or not. Worker prompts are fingerprinted whole only, never split, because
     their parts (offer, questions) are the cloud's own text.

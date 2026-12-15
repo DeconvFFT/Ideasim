@@ -300,20 +300,20 @@ def test_a_reply_is_priced_by_its_own_billing_classes():
     assert g.Gateway.reply_cost("claude-opus-5-5", g.Reply("ok", 1000, 100)) == g.Gateway.cost("claude-opus-5-5", 1000, 100)
 
 
-def test_lone_surrogates_are_replaced_at_any_depth_json_can_decode_and_a_deeper_reply_is_not_json():
-    # json decodes about 9,998 levels, in a worker thread too; a walk that recursed stopped near 1,000.
+def test_lone_surrogates_are_replaced_at_any_depth_and_a_reply_deeper_than_the_cap_is_not_json():
+    # The walk has no depth limit. Every reply parser reads a reply nested deeper than MAX_JSON_DEPTH as not JSON:
+    # json's own limit moves with the call stack on Python 3.11, so two parsers of one reply could disagree near it.
     from ideasim import plan as plan_mod
 
     x = g.no_lone_surrogates(json.loads("[" * 5000 + '"\\ud83d"' + "]" * 5000))
     for _ in range(5000):
         x = x[0]
-    assert x == "�"
-    reply = '{"q_intent": 4, "extra": ' + "[" * 3000 + '"\\udc00"' + "]" * 3000 + "}"
-    assert plan_mod.extract_json(reply)["q_intent"] == 4 and g._json_objects(reply)[0]["q_intent"] == 4
-    too_deep = '{"q_intent": 4, "extra": ' + "[" * 100000 + "]" * 100000 + "}"
-    with pytest.raises(plan_mod.PlanError):
-        plan_mod.extract_json(too_deep)
-    assert g._json_objects(too_deep) == []
+    assert x == "\ufffd"
+    for depth in (3000, 100000):
+        reply = '{"q_intent": 4, "extra": ' + "[" * depth + '"\\udc00"' + "]" * depth + "}"
+        with pytest.raises(plan_mod.PlanError):
+            plan_mod.extract_json(reply)
+        assert g._json_objects(reply) == []
 
 
 def test_a_surrogate_pair_held_as_two_code_points_is_joined_and_only_a_lone_one_becomes_u_fffd():
@@ -362,3 +362,40 @@ def test_a_reply_json_cannot_read_for_any_reason_is_not_json_to_every_parser():
     with pytest.raises(plan_mod.PlanError):
         plan_mod.extract_json(reply)
     assert bt.parse_probe('{"knows": false, "outcome": "unknown", "evidence": "", "n": 1' + "0" * 5000 + "}") is None
+
+
+
+def test_every_reply_parser_reads_up_to_max_json_depth_and_none_reads_deeper():
+    from ideasim import plan as plan_mod
+
+    n = g.MAX_JSON_DEPTH
+    assert n + 300 < sys.getrecursionlimit()  # far from json's own limit, wherever the call stack stands
+
+    def reply(levels):  # the object is one level; its value adds the rest
+        return '{"q_intent": "yes", "pad": ' + "[" * (levels - 1) + "]" * (levels - 1) + "}"
+
+    closers = 'say {"a": "' + "]" * 3 + '"} then '  # brackets inside an earlier string close nothing
+    for text in (reply(n), "```json\n" + reply(n) + "\n```", closers + "```json\n" + reply(n) + "\n```"):
+        assert plan_mod.extract_json(text)["q_intent"] == "yes"
+    assert g._json_objects(reply(n))[0]["q_intent"] == "yes"
+    assert g._json_objects(closers + reply(n))[1]["q_intent"] == "yes"
+    assert g._json_objects('{"a": 1} ' + "[" * (n + 1) + "]" * (n + 1)) == [{"a": 1}]  # depth is the value's own
+    for text in (reply(n + 1), "```json\n" + reply(n + 1) + "\n```"):
+        with pytest.raises(plan_mod.PlanError):
+            plan_mod.extract_json(text)
+        assert g._json_objects(text) == []
+    deep_in_a_string = '{"q_intent": "' + "[" * 500 + '"}'  # brackets inside a string are not nesting
+    assert plan_mod.extract_json(deep_in_a_string)["q_intent"] == "[" * 500
+
+
+def test_the_taint_fingerprints_the_object_a_parser_keeps_whatever_comes_before_it():
+    # The scan is only a backstop: whatever precedes the fenced object, add_answer fingerprints what a parser keeps.
+    from ideasim import plan as plan_mod
+
+    for prefix in ('{"x": ' + "[" * 3000, '{"a": "', 'noise {"b": 1} ', ""):
+        reply = prefix + '\n```json\n{"q_intent": "Nah.", "q_objection": "Dear!"}\n```'
+        kept = plan_mod.extract_json(reply)
+        taint = g.PersonaTaint()
+        taint.add_answer(reply)
+        for v in kept.values():
+            assert taint.scrub(json.dumps({"text": v}))[1] == 1, (prefix[:8], v)

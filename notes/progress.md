@@ -82,3 +82,6 @@
   over-deep replies, double decoding in the taint) and its false docstring (a 4,300+ digit number gave ValueError,
   not PlanError). Open for the owner: P1/P2 (`--local` scrub can be beaten by an overlapping match, and whitespace
   answers), and two small code items. Details: notes/open-items.md, "Open after the final check".
+- Last diff check: on Python 3.11 the taint and the run could parse one reply differently at json's frame-dependent
+  depth limit, so a crafted reply leaked under `--local`. `gateway.MAX_JSON_DEPTH` (100) now caps every reply
+  parser; the reviewer's case leaked 6 values on 3.11 before and none after (`notes/evidence/py311-depth-check.md`).
