@@ -369,6 +369,8 @@ class UIServer(ThreadingHTTPServer):
         self.out_dir = Path(out_dir).resolve()
         self.request_timeout = timeout
         self._slots = threading.BoundedSemaphore(max_connections)
+        self._held: set = set()  # requests that hold a slot; each is freed once (_free_slot)
+        self._held_lock = threading.Lock()
         super().__init__((LOOPBACK, port), _Handler)
         self.port = int(self.server_address[1])
         self.url = f"http://{LOOPBACK}:{self.port}/"
@@ -394,17 +396,29 @@ class UIServer(ThreadingHTTPServer):
         if not self._slots.acquire(blocking=False):
             self._busy(request)
             return
+        with self._held_lock:
+            self._held.add(request)
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._slots.release()
+            # This can be SIGTERM's KeyboardInterrupt landing inside Thread.start() after the handler thread began, so
+            # that thread frees the slot too: whichever gets there first frees it, once (a second release raised a
+            # ValueError that replaced the interrupt, and the accept loop swallowed it and kept serving).
+            self._free_slot(request)
             raise
 
     def process_request_thread(self, request, client_address) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._slots.release()
+            self._free_slot(request)
+
+    def _free_slot(self, request) -> None:
+        with self._held_lock:
+            if request not in self._held:
+                return
+            self._held.discard(request)
+        self._slots.release()
 
     def _busy(self, request) -> None:
         # Never blocks the accept loop: the socket is non-blocking and the short reply fits an empty send buffer.

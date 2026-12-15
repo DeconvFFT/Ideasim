@@ -393,3 +393,28 @@ Done by the integration unit. The open list is `notes/open-items.md`.
 - `cli.py` also gains `--effort ROLE=LEVEL` on `run`, `dream` and `backtest evaluate` (harness audit, "changes
   another owner applies"). An unknown role or level is a usage error. Test:
   `test_effort_can_be_set_per_role_from_the_command_line_for_runs_and_backtests`.
+
+## A SIGTERM stop that hung (found 2026-12-15)
+
+The full gate failed once on `test_sigterm_stops_a_real_serve_process_cleanly_and_removes_the_token`: the server
+had not exited 10 s after SIGTERM. Run alone, the test failed 1 time in 25; a stress script that runs the same stop
+with `faulthandler` armed hung 2 times in 120, each time with the main thread back in `serve_forever`'s select and one
+line on stderr, "request failed (ValueError)".
+
+- **Cause.** `UIServer.process_request` gave a connection's slot back when `ThreadingMixIn.process_request` raised.
+  SIGTERM's KeyboardInterrupt can land inside `Thread.start()` after the handler thread has already served the
+  request and given the slot back itself. The second release overflowed the `BoundedSemaphore`, its ValueError
+  replaced the interrupt, and the stdlib accept loop's `except Exception` logged it and went on serving. In the other
+  order (the interrupt first, the handler thread still serving) the handler thread's release failed instead.
+- **Fix.** A slot is now freed once per connection, by whichever thread gets there first (`UIServer._free_slot`,
+  a set of held requests under a lock).
+- **Tests**, each red on the old code:
+  - `test_an_interrupt_that_lands_after_the_handler_thread_finished_still_stops_the_server`: red "DID NOT RAISE
+    KeyboardInterrupt", with the same "request failed (ValueError)" line;
+  - `test_an_interrupt_that_lands_while_the_handler_thread_runs_frees_its_slot_once`: red, the handler thread raised
+    ValueError;
+  - `test_a_handler_thread_that_cannot_start_gives_its_slot_back` (added when a mutant that dropped the release on
+    the error path survived): a `RuntimeError` from `Thread.start` must not shrink the server for good.
+- **Evidence.** The stress script stopped a real `serve` process 240 times with no hang (2 in 120 before). Four
+  mutants of the fix (no once-guard, no release on the error path, no release in the handler thread, request not
+  recorded as held) are each caught.

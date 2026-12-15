@@ -7,6 +7,7 @@ fixture run is produced.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import select
 import shutil
 import socket
+import socketserver
 import stat
 import threading
 import time
@@ -874,6 +876,112 @@ def test_connections_over_the_cap_get_a_503_at_once_and_slots_free_up(tmp_path):
             s.close()
         stop(srv, t)
 
+
+def _interrupt_inside_start(monkeypatch, wait_for_handler: bool) -> list[threading.Thread]:
+    """Make the accept loop's Thread.start() raise KeyboardInterrupt, as SIGTERM does when it lands there, once the
+    handler thread has started; with wait_for_handler, only after that thread has finished (slot freed and all).
+    Returns the handler threads."""
+    handlers: list[threading.Thread] = []
+    done = threading.Event()
+    real_thread = web.UIServer.process_request_thread
+
+    def recorded(self, request, client_address):
+        handlers.append(threading.current_thread())
+        try:
+            real_thread(self, request, client_address)
+        finally:
+            done.set()
+
+    real_start = socketserver.ThreadingMixIn.process_request
+
+    def start_then_interrupt(self, request, client_address):
+        real_start(self, request, client_address)
+        if wait_for_handler:
+            assert done.wait(5)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(web.UIServer, "process_request_thread", recorded)
+    monkeypatch.setattr(socketserver.ThreadingMixIn, "process_request", start_then_interrupt)
+    return handlers
+
+
+def _serve_one_request_until_interrupted(srv: web.UIServer) -> None:
+    tok = srv.token_path.read_text().strip()
+
+    def client():
+        with contextlib.suppress(Exception):  # the server may hang up mid-reply; this test checks the server
+            http(srv.port, headers=[host(srv.port), bearer(tok)])
+
+    guard = threading.Timer(5, srv.shutdown)  # a server that keeps serving fails the test, it does not hang it
+    threading.Thread(target=client, daemon=True).start()
+    guard.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            srv.serve_forever(poll_interval=0.05)
+    finally:
+        guard.cancel()
+
+
+def _all_slots_free_once(srv: web.UIServer, n: int) -> bool:
+    got = [srv._slots.acquire(blocking=False) for _ in range(n + 1)]
+    return got == [True] * n + [False]
+
+
+def test_an_interrupt_that_lands_after_the_handler_thread_finished_still_stops_the_server(tmp_path, monkeypatch):
+    """SIGTERM can land inside Thread.start() after the handler thread has served its request and freed its slot.
+    The server must still stop. It once freed the slot a second time there: the BoundedSemaphore raised ValueError,
+    which replaced the interrupt, and the stdlib's accept loop logged it and went on serving (1 SIGTERM stop in 60
+    hung)."""
+    _interrupt_inside_start(monkeypatch, wait_for_handler=True)
+    srv = web.make_server(tmp_path / "out", port=0, max_connections=2)
+    try:
+        _serve_one_request_until_interrupted(srv)
+    finally:
+        srv.server_close()
+    assert _all_slots_free_once(srv, 2)
+
+
+def test_an_interrupt_that_lands_while_the_handler_thread_runs_frees_its_slot_once(tmp_path, monkeypatch):
+    """The other order: the interrupt lands while the handler thread is still serving. The slot is freed once, by
+    whichever thread gets there first, and the handler thread does not fail on a second release."""
+    go = threading.Event()
+    real_finish = web.UIServer.finish_request
+
+    def held_finish(self, request, client_address):
+        go.wait(5)
+        real_finish(self, request, client_address)
+
+    monkeypatch.setattr(web.UIServer, "finish_request", held_finish)
+    thread_errors: list = []
+    monkeypatch.setattr(threading, "excepthook", lambda a: thread_errors.append((a.thread, a.exc_type)))
+    started = _interrupt_inside_start(monkeypatch, wait_for_handler=False)
+    srv = web.make_server(tmp_path / "out", port=0, max_connections=2)
+    try:
+        _serve_one_request_until_interrupted(srv)
+        go.set()
+        for th in started:
+            th.join(5)
+    finally:
+        srv.server_close()
+    assert started and [e for th, e in thread_errors if th in started] == []
+    assert _all_slots_free_once(srv, 2)
+
+
+def test_a_handler_thread_that_cannot_start_gives_its_slot_back(tmp_path, monkeypatch):
+    """When no thread can be started for a connection, the accept loop logs it and goes on serving; the slot that
+    connection took must be free again, or each such failure would shrink the server for good."""
+    def cannot_start(self, request, client_address):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(socketserver.ThreadingMixIn, "process_request", cannot_start)
+    srv, t = start(tmp_path / "out", max_connections=2)
+    tok = srv.token_path.read_text().strip()
+    try:
+        with contextlib.suppress(Exception):  # the server hangs up on this connection
+            http(srv.port, headers=[host(srv.port), bearer(tok)])
+    finally:
+        stop(srv, t)
+    assert _all_slots_free_once(srv, 2)
 
 def test_concurrent_requests_all_succeed(site):
     results = []
