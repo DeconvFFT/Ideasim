@@ -91,7 +91,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_report(args) -> int:
-    print(Path(args.run_dir, "report.md").read_text(), end="")
+    print(g.printable(Path(args.run_dir, "report.md").read_text()), end="")  # a file from an older version too
     return 0
 
 
@@ -251,7 +251,7 @@ def _bt_probe(args, bt) -> int:
           "no model named an outcome correctly")
     for r in dropped:
         print(f"  {r['id']}: {r['reason']}")
-    problems = bt.probe_problems(rows)  # a model saw an item that looks broken (harness-audit F7)
+    problems = bt.probe_problems(rows)  # a model saw an item that looks broken (harness audit F7)
     if problems:
         print(f"probe models reported {len(problems)} problem{'s' if len(problems) > 1 else ''} with the items:")
         for line in problems:

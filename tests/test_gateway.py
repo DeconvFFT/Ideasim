@@ -1,5 +1,7 @@
 import json
 import subprocess
+import sys
+import unicodedata
 
 import pytest
 
@@ -94,13 +96,55 @@ def test_redact_masks_known_secret_shapes():
 
 def test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut():
     # Model text printed on one line (a dream warning, a probe problem) could carry an escape sequence that clears the
-    # screen, sets the clipboard (OSC 52) or reverses the text around it. Each control or bidi character shows as U+FFFD.
+    # screen, sets the clipboard (OSC 52) or reverses the text around it. Each control or bidi character shows as
+    # U+FFFD.
     s = "a\r\n b\t\x1b[31mred\x1b[0m\x07 \x00\x7f\x9b \u202eevil\u2069 \x1b]52;c;aGk=\x07"
     assert g.one_line(s, 100) == ("a b \ufffd[31mred\ufffd[0m\ufffd \ufffd\ufffd\ufffd \ufffdevil\ufffd "
                                   "\ufffd]52;c;aGk=\ufffd")
     secret = "sk-ant-api03-" + "Q" * 40
     assert g.one_line("y" * 290 + secret, 300) == "y" * 290 + "[REDACTED]"  # redacted first, then cut
     assert g.one_line(7, 10) == "7" and g.one_line("plain words, unchanged", 300) == "plain words, unchanged"
+
+
+UNSAFE = [chr(c) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) in ("Cc", "Cf")]
+
+
+def test_one_line_shows_every_control_and_format_character_as_u_fffd_and_whitespace_as_one_space():
+    # Cc holds C0, DEL and C1; Cf holds the bidi controls, zero-width characters, U+FEFF and the tag characters that
+    # can hide text in a line the owner reviews.
+    assert len(UNSAFE) > 200 and "\u202e" in UNSAFE and "\U000e0041" in UNSAFE and "\u200b" in UNSAFE
+    for c in UNSAFE:
+        assert g.one_line("a" + c + "b", 9) == ("a b" if c.isspace() else "a\ufffdb"), hex(ord(c))
+    for c in "é中😀 -~\u00a0\u3000":  # printable text is kept (Unicode spaces collapse to one space)
+        assert g.one_line("a" + c + "b", 9) == ("a b" if c.isspace() else "a" + c + "b")
+
+
+def test_printable_keeps_newlines_and_tabs_and_shows_every_other_control_and_format_character_as_u_fffd():
+    assert g.printable("line one\r\n\tline two\rx\x1b[2J\u202ey\U000e0041\n") == \
+        "line one\n\tline two\ufffdx\ufffd[2J\ufffdy\ufffd\n"  # CRLF is a newline; a lone CR is not
+    for c in UNSAFE:
+        assert g.printable("a" + c + "b") == ("a" + c + "b" if c in "\n\t" else "a\ufffdb"), hex(ord(c))
+    assert g.printable("# Report\n\n| a | b |\n") == "# Report\n\n| a | b |\n"
+
+
+@pytest.mark.parametrize("value,want", [
+    (None, []), (False, []), (0, []), ("", []), ([], []), ({}, []), (" \n", []),
+    ("One problem,\n stated as a string.", ["One problem, stated as a string."]),
+    ({"q": "é", "n": 4}, ['{"q": "é", "n": 4}']),                             # another shape: its JSON, one line
+    (True, ["true"]),
+    ([None, {"note": 4}, 7, "a\nb", "", " "], ['{"note": 4}', "7", "a b"]),  # null and blank items are skipped
+    (["\x1b", "\x07\x1b", "\u202e \u200b", "real"], ["real"]),              # so is an item with nothing visible
+    (["x\x1b[2Jy"], ["x\ufffd[2Jy"]),
+])
+def test_one_line_items_reads_a_model_s_list_of_one_line_items_in_any_shape(value, want):
+    assert g.one_line_items(value, 300, 5) == want
+
+
+def test_one_line_items_caps_count_and_length_with_the_prefix_inside_the_cut_and_redacts_first():
+    secret = "sk-ant-api03-" + "Q" * 40
+    got = g.one_line_items(["", "y" * 280 + secret, "two", "three", "four"], 300, 3, prefix="P: ")
+    assert got == [("P: " + "y" * 280 + "[REDACTED]")[:300], "P: two", "P: three"]
+    assert all(len(x) <= 300 for x in got)
 
 
 def test_env_file_is_read_without_exporting_to_os_environ(tmp_path, monkeypatch):

@@ -51,4 +51,11 @@
     - Model text shown on one line has its terminal control and bidi characters replaced with U+FFFD.
     - Three gaps the second check found are now pinned by tests.
   - Gate: 724 passed. Smoke: every step exited as expected.
+- Second check of that round:
+  - Every path the check found that printed model text to the terminal now goes through `gateway.one_line` or
+    `printable`, which show each control or format character as U+FFFD. The paths were probe evidence, planner
+    problems, judge lens notes, report.md and `ideasim report`.
+  - The planner, the dream drafter and the probe share one problems reader.
+  - The dream pass shows a quote past the 600-character cut inside a window around it, and marks missing events.
+  - Gate: 753 passed.
 

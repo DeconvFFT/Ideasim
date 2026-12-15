@@ -35,6 +35,12 @@ def test_cli_report_prints_an_existing_report(tmp_path, capsys):
     assert "# Idea Sim report" in capsys.readouterr().out
 
 
+def test_cli_report_prints_no_control_character_from_an_older_report_file(tmp_path, capsys):
+    (tmp_path / "report.md").write_text("# Idea Sim report: x\n\nBuyers\x1b[2J like\x1b]52;c;aGk=\x07 it.\u202e\n")
+    assert cli.main(["report", str(tmp_path)]) == 0
+    assert capsys.readouterr().out == "# Idea Sim report: x\n\nBuyers\ufffd[2J like\ufffd]52;c;aGk=\ufffd it.\ufffd\n"
+
+
 def test_cli_refuses_unknown_backend(tmp_path):
     with pytest.raises(SystemExit):
         cli.main(["run", str(IDEA), "--backend", "zep-cloud", "--out", str(tmp_path)])

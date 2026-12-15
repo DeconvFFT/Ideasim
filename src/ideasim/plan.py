@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .gateway import one_line_items
 from .idea import Idea
 
 REQUIRED_KINDS = {"intent", "objection"}
@@ -157,9 +158,7 @@ def validate(plan: dict, idea: Idea, grounding: Grounding) -> dict:
     deg.update(idea.degraded)  # the brief's own degraded variants win
     plan["degraded"] = {a.name: deg[a.name] for a in idea.arms if a.name in deg}
     plan.setdefault("hypotheses", [])
-    probs = plan.get("problems") or []
-    probs = [probs] if isinstance(probs, str) else probs if isinstance(probs, list) else [json.dumps(probs)]
-    plan["problems"] = [" ".join(str(x).split())[:300] for x in probs if str(x).strip()][:10]
+    plan["problems"] = one_line_items(plan.get("problems"), 300, 10)  # report flags: one redacted line each
     return plan
 
 

@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -139,16 +140,46 @@ def redact(text: str) -> str:
     return SECRET_RE.sub("[REDACTED]", text)
 
 
-# C0 and C1 controls (ESC starts the sequences that clear a screen or set the clipboard) and the bidi controls that
-# reorder the text around them (the "Trojan Source" characters).
-_UNSAFE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# Characters that can drive a terminal or hide text when model text is shown to the owner: Cc (C0, DEL and C1; ESC
+# starts the sequences that clear a screen or set the clipboard) and Cf (the bidi controls that reorder the text around
+# them, zero-width characters, U+FEFF, and the tag characters that can carry hidden text).
+UNSAFE_CATEGORIES = ("Cc", "Cf")
+
+
+def _defuse(s: str, keep: str = "") -> str:
+    """s with each Cc or Cf character not in `keep` shown as U+FFFD: visible, and inert on a terminal."""
+    if s.isprintable():  # no Cc or Cf character, the common case
+        return s
+    return "".join(c if c in keep or unicodedata.category(c) not in UNSAFE_CATEGORIES else "\ufffd" for c in s)
 
 
 def one_line(text, n: int) -> str:
-    """Model or owner text shown on one line of a terminal or file: whitespace runs become one space, each control
-    or bidi character left becomes U+FFFD (visible, and inert on a terminal), and secrets are redacted before the cut
-    to n characters, so a secret that straddles the cut is still masked."""
-    return redact(_UNSAFE_RE.sub("\ufffd", " ".join(str(text).split())))[:n]
+    """Model or owner text shown on one line of a terminal or file: leading and trailing whitespace is dropped, each
+    whitespace run becomes one space, each control or format character left becomes U+FFFD, and secrets are redacted
+    before the cut to n characters, so a secret that straddles the cut is still masked."""
+    return redact(_defuse(" ".join(str(text).split())))[:n]
+
+
+def printable(text: str) -> str:
+    """Multi-line model text shown as it is (report.md): CRLF becomes a newline, and every control or format character
+    but a newline or a tab becomes U+FFFD."""
+    return _defuse(str(text).replace("\r\n", "\n"), keep="\n\t")
+
+
+def _visible(t: str) -> bool:
+    return any(not c.isspace() and unicodedata.category(c) not in UNSAFE_CATEGORIES for c in t)
+
+
+def one_line_items(value, n: int, k: int, prefix: str = "") -> list[str]:
+    """A model's optional list of one-sentence items (the planner's, the dream drafter's or a probe model's
+    "problems"), as the owner reads them. An absent or empty value gives none. A string is one item. Any other value,
+    and any list item that is not a string, is kept as its JSON, so an item is not dropped for its shape; a null item
+    is skipped, as is an item with nothing visible. Each item is one_line(prefix + item, n), and at most k are kept."""
+    if not value:
+        return []
+    items = value if isinstance(value, list) else [value]
+    texts = [x if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in items if x is not None]
+    return [one_line(prefix + t, n) for t in texts if _visible(t)][:k]
 
 
 def read_env_file(path: Path) -> dict[str, str]:

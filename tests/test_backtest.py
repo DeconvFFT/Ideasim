@@ -326,6 +326,8 @@ def test_a_probe_model_can_report_a_broken_item_and_the_answer_keeps_it():
     (["first\nsecond", "", 7], ["first second", "7"]),                        # blanks dropped, non-strings kept
     (["", " ", "\n", "the fourth entry is real"], ["the fourth entry is real"]),  # blanks never use up the cap of 3
     (["the brief\x1b[2J is\u202e broken"], ["the brief\ufffd[2J is\ufffd broken"]),  # no terminal control survives
+    ([None, {"note": 4}], ['{"note": 4}']),                    # a null item is skipped; a non-string one is its JSON
+    (["\x1b", "\x07\x1b", "\u202e", "the real one"], ["the real one"]),  # nothing visible: not a problem, not capped
 ])
 def test_a_probe_problem_in_another_shape_is_kept_not_dropped(given, want):
     assert bt.parse_probe(_reply(problems=given))["problems"] == want
@@ -370,6 +372,14 @@ def test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model()
     rows = [{"id": "s-001", "answers": {"m-b": {**PLAIN, "problems": ["first", "second"]}, "m-a": None}},
             {"id": "s-002", "answers": {"m-b": PLAIN, "m-a": {**PLAIN, "problems": ["third"]}}}]
     assert bt.probe_problems(rows) == ["s-001 (m-b): first", "s-001 (m-b): second", "s-002 (m-a): third"]
+    rows[0]["answers"]["m-a"] = {**PLAIN, "problems": ["zeroth"]}  # two models on one item, given out of order
+    assert bt.probe_problems(rows)[:3] == ["s-001 (m-a): zeroth", "s-001 (m-b): first", "s-001 (m-b): second"]
+
+
+def test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal():
+    # A hit's evidence is printed in the `backtest probe` summary (as the drop reason) and kept in leakage.jsonl.
+    got = bt.parse_probe(_reply(knows=True, outcome="yes", evidence="it funded\x1b]52;c;aGk=\x07\nFAKE: line\u202e"))
+    assert got["evidence"] == "it funded\ufffd]52;c;aGk=\ufffd FAKE: line\ufffd"
 
 
 class ReportingMock(sim.MockSim):
@@ -416,6 +426,34 @@ def test_the_probe_command_prints_each_problem_a_probe_model_reports(tmp_path, c
     lines = [f"  {broken} ({m}): The title names one venture and the brief another." for m in models]
     assert f"probe models reported {len(models)} problems with the items:\n" + "\n".join(lines) + "\n" in out
     assert out.index("problems with the items") < out.index("details:")
+
+
+class OneReportMock(sim.MockSim):
+    """Only the first probe model reports a problem with T2. Every model names T0's real outcome, with escape
+    sequences in its evidence."""
+
+    def _leak_probe(self, req):
+        if "<title>T0</title>" in req.prompt:
+            return json.dumps({"knows": True, "outcome": "yes", "evidence": "it funded\x1b[2J\x1b]52;c;aGk=\x07\nFAKE"})
+        ans = json.loads(super()._leak_probe(req))
+        if "<title>T2</title>" in req.prompt and req.model == bt.default_probe_models()[0]:
+            ans["problems"] = ["The question names no deadline."]
+        return json.dumps(ans)
+
+
+def test_the_probe_command_prints_one_problem_in_the_singular_and_no_control_character(tmp_path, capsys, monkeypatch):
+    from ideasim import cli
+    items = _items(3, 3)
+    sd = _write_set(tmp_path / "candidates", items)
+    monkeypatch.setattr(sim, "MockSim", OneReportMock)
+    rc = cli.main(["backtest", "probe", str(sd), "--backend", "mock", "--out", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert rc == 0
+    broken = next(i.id for i in items if i.title == "T2")
+    assert (f"probe models reported 1 problem with the items:\n  {broken} ({bt.default_probe_models()[0]}): "
+            "The question names no deadline.\n") in out
+    assert "it funded\ufffd[2J\ufffd]52;c;aGk=\ufffd FAKE" in out  # T0 is dropped, and its reason is printed
+    assert not any(c in out for c in "\x1b\x07\r") and not any(x.startswith("FAKE") for x in out.splitlines())
 
 
 # ---------------------------------------------------------------- predictors

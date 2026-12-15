@@ -150,7 +150,7 @@ def lens_notes(value) -> str:
     if value is None:
         return ""
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return " ".join(gw_mod.redact(text).split())[:NOTES_MAX]
+    return gw_mod.one_line(text, NOTES_MAX)
 
 
 def _ask(ctx, role: str, md: str, answers: list[dict] | None) -> dict | None:

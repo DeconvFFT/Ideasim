@@ -16,6 +16,7 @@ import re
 import stat
 import subprocess
 import threading
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -614,6 +615,33 @@ def test_a_planner_problem_given_in_another_shape_is_still_reported_not_dropped(
     rep = {"plan_problems": probs, "judge": {"status": "pass"}}
     report_mod.finalise(rep)
     assert rep["status"] == "flagged" and len(rep["flags"]) == 1 and "no column for job role" in rep["flags"][0]
+
+
+def test_a_planner_problem_is_redacted_and_cannot_drive_the_owner_s_terminal():
+    # A planner problem becomes a report flag, printed on the `ideasim run` status line and in report.md.
+    idea, gr = idea_mod.load(IDEA), plan_mod.Grounding.load(POP)
+    plan = json.loads(sim.MockSim()(g.Request("planner", g.PINNED["planner"], plan_mod.planner_prompt(idea, gr, ""),
+                                              plan_mod.PLANNER_SYSTEM)).text)
+    secret = "sk-ant-api03-" + "Q" * 40
+    plan["problems"] = [f"no role\x1b[2J column\u202e; key {secret}", "\x1b\x07", [None, "x"]]
+    assert plan_mod.validate(plan, idea, gr)["problems"] == ["no role\ufffd[2J column\ufffd; key [REDACTED]",
+                                                             '[null, "x"]']
+
+
+def test_a_judge_lens_note_is_one_redacted_line_that_cannot_drive_the_owner_s_terminal():
+    secret = "sk-ant-api03-" + "Q" * 40
+    assert judge_mod.lens_notes(f"fine\x1b]52;c;aGk=\x07\nbut {secret}\u202e") == \
+        "fine\ufffd]52;c;aGk=\ufffd but [REDACTED]\ufffd"
+    assert judge_mod.lens_notes({"k": "v"}) == '{"k": "v"}' and judge_mod.lens_notes(None) == ""
+
+
+def test_report_md_holds_no_control_or_format_character_but_newlines_and_tabs(tmp_path):
+    res, _ = _full_run(tmp_path, sim.MockSim(), controls=False)
+    rep = json.loads((res.out_dir / "report.json").read_text())
+    rep["summary"] = "Buyers like it.\x1b[2J\x1b]52;c;aGk=\x07\r\nHidden\U000e0041\u202e text."
+    md = report_mod.render_md(rep)
+    assert "Buyers like it.\ufffd[2J\ufffd]52;c;aGk=\ufffd\nHidden\ufffd\ufffd text." in md
+    assert not [c for c in md if c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cf")]
 
 
 # --- text inside a prompt's data block can never close it -----------------------------------------------------------

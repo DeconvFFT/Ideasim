@@ -1527,3 +1527,29 @@ it too):
   `test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut` (gateway). Both failed
   before the change.
 
+### Second integration round (12-15, after an independent spec and standards check)
+
+- **A quote past the cut is shown inside a window around it.** The cut alone left a real gap. A quote past character
+  600 passes the script's check, which uses the full event. But the drafter and the judge read an event without the
+  quote. The judge's rule is "its quoted evidence, read in its event, supports the change", so it would reject a
+  sound proposal. Worse, the drafter could propose deleting a note whose evidence it cannot see.
+  - `_shown(corpus, run_id, off, quote)` now shows the `EVENT_CHARS` characters around the quote (clamped to the
+    event's end) with `"event_start"`. A quote longer than the window is shown from its start.
+  - Both the drafter's and the judge's evidence pass the quote. Context rows have no quote, so they show the first
+    600 characters, as before.
+  - Tests: `test_a_quote_past_the_cut_is_shown_inside_the_window_around_it` and
+    `test_the_drafter_and_the_judge_see_the_window_around_a_cited_quote_past_the_cut`.
+- **A missing event is marked.** An event that cannot be read (no such run, offset or line) is
+  `{"event": "", "event_missing": true}`, so the drafter can tell it from an empty event. The prompt already invites
+  it to report "an event that is missing". Test: `test_an_event_is_shown_whole_up_to_event_chars_and_cut_and_marked_past_it`,
+  which also pins the 600/601 boundary.
+- **Both prompts state the marks as facts.**
+  - `DRAFTER_SYSTEM` says what `event_cut`, `event_start` and `event_missing` mean.
+  - `JUDGE_SYSTEM` says what `event_cut` and `event_start` mean, and that a script has checked that each quote is in
+    its full event. That is true: `_vet` rejects an edit or a delete whose evidence does not check, and promotes and
+    merges carry no evidence.
+  - Test: `test_the_models_are_told_what_the_event_marks_mean`, pinned to `EVENT_CHARS`.
+- **Format characters too.** `gateway.one_line` now shows every Unicode Cc and Cf character as U+FFFD. Cf covers the
+  bidi controls, zero-width characters, U+FEFF and the tag characters that can hide text in a line the owner reviews.
+  `_problems` uses the shared `gateway.one_line_items`, which skips an item with nothing visible.
+

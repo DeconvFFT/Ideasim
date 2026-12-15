@@ -1059,6 +1059,7 @@ def test_drafter_problems_are_redacted_cut_to_300_characters_and_at_most_5_are_k
     (7, ["7"]),
     ([{"note": 4}, "a plain one"], ['{"note": 4}', "a plain one"]),
     ([], []), (None, []), ("", []), (" \n ", []), (["", "  ", None], []), ({}, []),
+    (["\x1b\x07", "\u200b", "the real one"], ["the real one"]),  # an item with nothing visible is not a problem
 ])
 def test_a_drafter_problem_in_any_shape_is_reported_and_an_empty_one_is_not(tmp_path, problems, want):
     _, res = pass_with(tmp_path, problems_reply(problems))
@@ -1180,6 +1181,75 @@ def test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_da
         assert e["event"] == full[:dream.EVENT_CHARS]
         assert e.get("event_cut") is (True if len(full) > dream.EVENT_CHARS else None)  # no key on a whole event
     assert f'longer than {dream.EVENT_CHARS} characters is shown cut, with "event_cut": true' in dream.DRAFTER_SYSTEM
+
+
+class _Events:
+    """A stand-in for the pass's corpus: event text by (run, offset), None for an event that cannot be read."""
+
+    def __init__(self, texts: dict):
+        self.texts = texts
+
+    def text(self, run_id, off):
+        return self.texts.get((run_id, off))
+
+
+def test_an_event_is_shown_whole_up_to_event_chars_and_cut_and_marked_past_it():
+    n = dream.EVENT_CHARS
+    ev = _Events({("r", 0): "x" * n, ("r", 1): "x" * (n + 1), ("r", 2): ""})
+    assert dream._shown(ev, "r", 0) == {"event": "x" * n}
+    assert dream._shown(ev, "r", 1) == {"event": "x" * n, "event_cut": True}
+    assert dream._shown(ev, "r", 2) == {"event": ""}                          # empty, but there
+    assert dream._shown(ev, "r", 3) == dream._shown(ev, "nope", 0) == {"event": "", "event_missing": True}
+
+
+def test_a_quote_past_the_cut_is_shown_inside_the_window_around_it():
+    n = dream.EVENT_CHARS
+    text = "a" * n + " the quoted words " + "b" * n
+    q = "the quoted words"
+    ev = _Events({("r", 0): text})
+    got = dream._shown(ev, "r", 0, q)
+    start = text.index(q) - (n - len(q)) // 2
+    assert got == {"event": text[start:start + n], "event_cut": True, "event_start": start} and q in got["event"]
+    near_end = "c" * (2 * n) + " last words"
+    got = dream._shown(_Events({("r", 0): near_end}), "r", 0, "last words")  # the window stops at the event's end
+    assert got == {"event": near_end[-n:], "event_cut": True, "event_start": len(near_end) - n}
+    assert dream._shown(ev, "r", 0, "a" * 10) == {"event": text[:n], "event_cut": True}  # in the first part: as before
+    assert dream._shown(ev, "r", 0, "not in it") == {"event": text[:n], "event_cut": True}
+    long_q = text[n - 5:2 * n + 10]  # a quote longer than the window is shown from its start
+    assert len(long_q) > n and dream._shown(ev, "r", 0, long_q)["event"] == text[n - 5:2 * n - 5]
+
+
+def test_the_models_are_told_what_the_event_marks_mean():
+    d, j = (" ".join(x.split()) for x in (dream.DRAFTER_SYSTEM, dream.JUDGE_SYSTEM))
+    cut = (f'An event longer than {dream.EVENT_CHARS} characters is shown cut, with "event_cut": true; when a quote lies '
+           f'past its first {dream.EVENT_CHARS} characters, the part around the quote is shown, from character '
+           '"event_start".')
+    assert cut in d and cut in j
+    assert 'An event that cannot be read is shown empty, with "event_missing": true.' in d
+    assert "A script has checked that each quote is in its full event." in j
+
+
+def test_the_drafter_and_the_judge_see_the_window_around_a_cited_quote_past_the_cut(tmp_path):
+    s = MemoryStore(tmp_path / "memory")
+    long = "x" * dream.EVENT_CHARS + " buyers object to the price " + "y" * 100
+    off = answer(s, "r1", "p0", "A", long, 3.0)
+    nid = s.add_note("t0", "Buyers object to the price.", [Evidence("r1", off, "buyers object to the price")], "run")
+    seen = []
+
+    def fn(req):
+        seen.append(req)
+        if req.role == "dream":
+            return Reply(json.dumps({"proposals": [{
+                "kind": "edit", "note": nid, "body": "Buyers say the price is too high.", "why": "rewording",
+                "evidence": [{"run_id": "r1", "offset": off, "quote": "buyers object to the price"}]}]}), 10, 10)
+        ps = json.loads(between(req.prompt, "proposals"))
+        return Reply(json.dumps({"decisions": [{"id": p["id"], "accept": False, "reason": "r"} for p in ps]}), 10, 10)
+
+    dream.dream(s, Gateway(backend=ScriptedBackend(fn)), now=NOW)
+    [shown] = json.loads(between(seen[0].prompt, "notes"))
+    [judged] = json.loads(between(seen[1].prompt, "proposals"))
+    for e in (shown["evidence"][0], judged["evidence"][0]):
+        assert "buyers object to the price" in e["event"] and e["event_cut"] is True and e["event_start"] > 0
 
 
 # --- merge rule ---------------------------------------------------------------------------------------------

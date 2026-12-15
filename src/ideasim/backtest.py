@@ -617,13 +617,11 @@ def parse_probe(text: str) -> dict | None:
     o = str(d.get("outcome", "")).strip().lower()
     if o not in ("yes", "no", "unknown"):
         return None
-    out = {"knows": d["knows"], "outcome": o, "evidence": gw_mod.redact(str(d.get("evidence", "")))[:300]}
-    # A broken item (harness-audit F7): kept only when reported, so an answer without it keeps its old shape. It is
-    # model text that reaches the owner's files and screen: one line with no terminal controls, redacted before the cut,
-    # at most 3 of 300 characters.
-    probs = d.get("problems") or []
-    probs = [probs] if isinstance(probs, str) else probs if isinstance(probs, list) else [json.dumps(probs)]
-    probs = [gw_mod.one_line(x, 300) for x in probs if str(x).strip()][:3]  # blanks never use up the cap
+    # Evidence and problems are model text that reaches the owner's screen (`backtest probe` prints a hit's evidence as
+    # its drop reason) and files: one line each, with no control character, redacted before the cut.
+    out = {"knows": d["knows"], "outcome": o, "evidence": gw_mod.one_line(d.get("evidence", ""), 300)}
+    # A broken item (harness audit F7): kept only when reported, so an answer without it keeps its old shape.
+    probs = gw_mod.one_line_items(d.get("problems"), 300, 3)
     if probs:
         out["problems"] = probs
     return out

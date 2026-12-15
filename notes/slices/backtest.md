@@ -546,8 +546,10 @@ are under `/tmp/claude-0/s/211866069032/scratchpad/btprob/` (named `btprob/...` 
    - `PROBE_TEMPLATE` gains one sentence after the `Return JSON` object: `If the item itself looks broken (the
      outcome question is ambiguous, or the title and brief describe different ventures), add "problems": ["one
      sentence"].` The template grows from 459 to 614 characters. `PROBE_SYSTEM` is unchanged.
-   - `parse_probe` reads `problems` as the planner and the drafter do. A string is one problem; a list is kept; any
-     other value becomes its JSON on one line. Blank entries are dropped. Each problem is collapsed to one line,
+   - `parse_probe` reads `problems` as the planner and the drafter do: since the integration round, all three use
+     `gateway.one_line_items`. A string is one problem; a list is kept; any other value, and any list item that is
+     not a string, becomes its JSON on one line. A null item is skipped. (Before that round, a non-string list item
+     was kept as its Python `str()`.) Blank entries are dropped. Each problem is collapsed to one line,
      passed through `gateway.redact`, then cut to 300 characters (redaction comes before the cut, so a secret that
      straddles the cut is still caught). At most 3 are kept. The key is added only when at least one problem is
      left, so an answer without problems has exactly its old shape.
@@ -817,4 +819,22 @@ folder can be cleared. From the repository root, `git apply
 
   An escape sequence in a problem (to clear the screen, or OSC 52 to set the clipboard) prints as visible, inert
   text. The new case in the same parametrized test failed before the change.
+
+### Second integration round (12-15, after an independent spec and standards check)
+
+- **Evidence is one line with no control character.** A hit's evidence is printed by `backtest probe` as the drop
+  reason, a few lines above the problems. The check reproduced a raw OSC 52 clipboard write, a screen clear, a forged
+  output line and an RLO character through it. `parse_probe` now keeps evidence as `gateway.one_line(evidence, 300)`.
+  Tests: `test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal`, and
+  `test_the_probe_command_prints_one_problem_in_the_singular_and_no_control_character`, which runs the command through
+  `cli.main` and also pins the singular "1 problem" wording.
+- **Problems are read by the shared `gateway.one_line_items`.** It handles a non-string list item as JSON and skips a
+  null item. An item with nothing visible (only control or format characters) is skipped before the cap, so three
+  such items cannot crowd out a real one. New cases are in the parametrized shape test.
+- **The model-order pin.** `test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model` now has two
+  models on one item, given out of order, so a mutant that drops `sorted()` fails.
+- **Limit, not changed.** A probe reply whose `knows` or `outcome` is invalid still parses to `None`, and any
+  problems in it are lost. The answer counts as unparseable, which the summary reports. Keeping them would change
+  the `None` contract that the leak decision and the counts rely on. The template limits `outcome` to yes, no or
+  unknown.
 

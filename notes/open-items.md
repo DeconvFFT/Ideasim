@@ -123,9 +123,19 @@ Still open from this round:
 | Events cut for the model (dream limit) | Events cut at `EVENT_CHARS` carry `"event_cut": true` for the drafter and the judge, and the drafter's prompt says so | `tests/test_dream.py::test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_data` |
 | Terminal control characters in model text | `gateway.one_line` shows C0/C1 and bidi control characters as U+FFFD before redacting and cutting; used by the dream pass and the probe's problems | `tests/test_gateway.py::test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut`, `tests/test_dream.py::test_a_drafter_problem_cannot_drive_the_owner_s_terminal` |
 | Check gaps | Pins for keeping every problem, summing (not assigning) cache tokens, and dropping blanks before the cap | `tests/test_backtest.py::test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model` and the cases added to the two tests above (pins) |
+| Second check (integration) | Model text reaching the terminal is filtered everywhere the check found it: probe evidence, planner problems (now redacted too), judge lens notes, report.md (`report.render_md`) and `ideasim report`. One shared reader handles every model's problem list (`gateway.one_line_items`). The dream pass shows a quote past the cut inside a window around it, marks missing events, and both dream prompts state these marks as facts | `tests/test_gateway.py` (every Cc and Cf character, `printable`, `one_line_items`), `tests/test_backtest.py::test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal`, `tests/test_harness.py::test_a_planner_problem_is_redacted_and_cannot_drive_the_owner_s_terminal`, `::test_report_md_holds_no_control_or_format_character_but_newlines_and_tabs`, `tests/test_cli.py::test_cli_report_prints_no_control_character_from_an_older_report_file`, `tests/test_dream.py::test_a_quote_past_the_cut_is_shown_inside_the_window_around_it` and more |
 
-Gate: `bash scripts/check.sh` gave 724 passed, exit 0, with no skip or xfail. `bash scripts/smoke_cli.sh` on an empty
-folder: every step exited as expected.
+Gate after the second check's fixes: `bash scripts/check.sh` gave 753 passed, exit 0, with no skip or xfail.
+`bash scripts/smoke_cli.sh` on an empty folder: every step exited as expected.
+
+Left as limits (recorded, not changed):
+- A probe reply with an invalid `knows` or `outcome` loses its problems, because it parses to `None`, as an
+  unparseable answer.
+- MEMORY.md and `notes/` export lines are approved note bodies, written to files that agents read. They are not run
+  through `one_line`. The owner reviews each body first, and `describe()` now shows any control or format character
+  as U+FFFD.
+- A `GatewayError` message (the CLI's stderr or result text) is printed by `stopped: ...` as it is. It is the CLI's
+  own text, not normally model text.
 
 ## Done in this unit (with the test that shows it)
 
@@ -154,7 +164,7 @@ None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test
 
 ## Gate
 
-The latest gate is in "Closed in the problem-channel round" above (724 passed). This section records the
+The latest gate is in "Closed in the problem-channel round" above (753 passed). This section records the
 integration unit's own gate.
 
 `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,
