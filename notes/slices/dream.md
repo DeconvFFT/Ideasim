@@ -1553,3 +1553,18 @@ it too):
   bidi controls, zero-width characters, U+FEFF and the tag characters that can hide text in a line the owner reviews.
   `_problems` uses the shared `gateway.one_line_items`, which skips an item with nothing visible.
 
+
+### Third check (2026-12-15)
+
+- **Redact before the window.** `_shown` redacts the whole event, and the quote it looks for, before it cuts the
+  600-character window. Before this, a key that straddled either edge of the window was cut first, and the half
+  that was shown no longer matched `SECRET_RE`. Test: `test_a_key_that_straddles_either_edge_of_what_is_shown_is_redacted_whole`
+  (failed on 56a2be9). The quote is searched in redacted text, so a quote holding a key is still found.
+- **The boundary.** A quote that ends exactly at character 600 is in the first part, so no window and no
+  `event_start` are added. Test: `test_a_quote_ending_exactly_at_the_cut_is_shown_in_the_first_part`.
+- **Kept characters.** `gateway.one_line` keeps the soft hyphen, ZWNJ and ZWJ (`KEPT_FORMAT`); every other Cc, Cf
+  and Cs character is shown as U+FFFD. A lone surrogate from a JSON escape no longer makes a print or a store fail.
+- **Gateway errors.** A `GatewayError` in a pass becomes one redacted line of at most 300 characters in the summary.
+  Test: `test_a_gateway_error_in_a_pass_is_one_line_in_the_summary`.
+- **Limit, not changed.** `_check_key` does not re-check notes promoted before the window existed. Their quotes were
+  checked against the full event then, as now.

@@ -619,7 +619,9 @@ def parse_probe(text: str) -> dict | None:
         return None
     # Evidence and problems are model text that reaches the owner's screen (`backtest probe` prints a hit's evidence as
     # its drop reason) and files: one line each, with no control character, redacted before the cut.
-    out = {"knows": d["knows"], "outcome": o, "evidence": gw_mod.one_line(d.get("evidence", ""), 300)}
+    ev = d.get("evidence")
+    ev = "" if ev is None else ev if isinstance(ev, str) else json.dumps(ev, ensure_ascii=False)  # as problems are
+    out = {"knows": d["knows"], "outcome": o, "evidence": gw_mod.one_line(ev, 300)}
     # A broken item (harness audit F7): kept only when reported, so an answer without it keeps its old shape.
     probs = gw_mod.one_line_items(d.get("problems"), 300, 3)
     if probs:

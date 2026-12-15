@@ -123,9 +123,15 @@ Still open from this round:
 | Events cut for the model (dream limit) | Events cut at `EVENT_CHARS` carry `"event_cut": true` for the drafter and the judge, and the drafter's prompt says so | `tests/test_dream.py::test_an_event_shown_cut_is_marked_so_the_models_can_tell_the_cut_from_the_data` |
 | Terminal control characters in model text | `gateway.one_line` shows C0/C1 and bidi control characters as U+FFFD before redacting and cutting; used by the dream pass and the probe's problems | `tests/test_gateway.py::test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_the_cut`, `tests/test_dream.py::test_a_drafter_problem_cannot_drive_the_owner_s_terminal` |
 | Check gaps | Pins for keeping every problem, summing (not assigning) cache tokens, and dropping blanks before the cap | `tests/test_backtest.py::test_probe_problems_lists_every_problem_of_every_answer_by_item_then_model` and the cases added to the two tests above (pins) |
-| Second check (integration) | Model text reaching the terminal is filtered everywhere the check found it: probe evidence, planner problems (now redacted too), judge lens notes, report.md (`report.render_md`) and `ideasim report`. One shared reader handles every model's problem list (`gateway.one_line_items`). The dream pass shows a quote past the cut inside a window around it, marks missing events, and both dream prompts state these marks as facts | `tests/test_gateway.py` (every Cc and Cf character, `printable`, `one_line_items`), `tests/test_backtest.py::test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal`, `tests/test_harness.py::test_a_planner_problem_is_redacted_and_cannot_drive_the_owner_s_terminal`, `::test_report_md_holds_no_control_or_format_character_but_newlines_and_tabs`, `tests/test_cli.py::test_cli_report_prints_no_control_character_from_an_older_report_file`, `tests/test_dream.py::test_a_quote_past_the_cut_is_shown_inside_the_window_around_it` and more |
+| Second check (integration) | Model text reaching the terminal is filtered everywhere the check found it: probe evidence, planner problems (now redacted too), judge lens notes, report.md (`report.render_md`) and `ideasim report`. One shared reader handles every model's problem list (`gateway.one_line_items`). The dream pass shows a quote past the cut inside a window around it, marks missing events, and both dream prompts state these marks as facts | `tests/test_gateway.py` (every Cc and Cf character, `printable`, `one_line_items`), `tests/test_backtest.py::test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal`, `tests/test_harness.py::test_a_planner_problem_is_redacted_and_cannot_drive_the_owner_s_terminal`, `::test_report_md_holds_no_control_or_format_character_but_newlines_and_tabs` (replaced in the third check, below), `tests/test_cli.py::test_cli_report_prints_no_control_character_from_an_older_report_file`, `tests/test_dream.py::test_a_quote_past_the_cut_is_shown_inside_the_window_around_it` and more |
+| Third check: `--local` leak (must fix) | Round 2 filtered `report.render_md`, which the judges read. The `--local` scrub matches persona text in its raw forms, so an answer holding a format character reached both cloud judges as U+FFFD text. `render_md` is raw again; only the file (`run.py`) and `ideasim report` go through `printable` | `tests/test_local_backend.py::test_answers_with_format_characters_stay_on_this_machine_in_any_form` (failed on 56a2be9), positive control `::test_without_the_privacy_promise_answers_with_format_characters_would_reach_both_judges`; `tests/test_harness.py::test_report_md_on_disk_holds_no_control_character_and_the_judges_read_the_render_unchanged` replaces the round-2 render test: the same property, now checked on the file, plus judge_b reading the raw text |
+| Third check: key cut by the dream window (must fix) | `dream._shown` redacts the whole event (and the quote) before it cuts the window, so a key that straddles either edge is redacted whole; a quote ending exactly at character 600 stays in the first part | `tests/test_dream.py::test_a_key_that_straddles_either_edge_of_what_is_shown_is_redacted_whole` (failed on 56a2be9), `::test_a_quote_ending_exactly_at_the_cut_is_shown_in_the_first_part` |
+| Third check: lone surrogates (should fix) | Cs joins the replaced categories: a lone surrogate from a JSON escape made `ideasim run` exit 6 when printing or storing it | `tests/test_gateway.py::test_a_lone_surrogate_from_a_json_escape_is_shown_as_u_fffd_so_printing_and_storing_it_cannot_fail` |
+| Third check: over-replacement (note) | Soft hyphen, ZWNJ and ZWJ are kept (`gateway.KEPT_FORMAT`): they cannot move the cursor or reorder text, and replacing them broke emoji sequences and Persian words. Changed assertion, recorded here: the gateway tests' unsafe set is Cc, Cf and Cs minus these three; bidi controls are still replaced | `tests/test_gateway.py` (the kept characters survive; every other Cc/Cf/Cs character is replaced) |
+| Third check: other notes | Probe evidence of any JSON shape is kept (`None` gives "", other values JSON); a dream `GatewayError` is one redacted line in the summary; docstrings for `_shown`, `printable` and `one_line_items` say what they do | `tests/test_backtest.py` (evidence shapes), `tests/test_dream.py::test_a_gateway_error_in_a_pass_is_one_line_in_the_summary` |
 
 Gate after the second check's fixes: `bash scripts/check.sh` gave 753 passed, exit 0, with no skip or xfail.
+Gate after the third check's fixes: 759 passed, exit 0, with no skip or xfail.
 `bash scripts/smoke_cli.sh` on an empty folder: every step exited as expected.
 
 Left as limits (recorded, not changed):
@@ -136,6 +142,9 @@ Left as limits (recorded, not changed):
   as U+FFFD.
 - A `GatewayError` message (the CLI's stderr or result text) is printed by `stopped: ...` as it is. It is the CLI's
   own text, not normally model text.
+- `_check_key` does not re-check dream notes promoted before the quote window: their quotes were checked against
+  the full event then, as now, so nothing promoted is unchecked; only what the judge was shown differs.
+- A quote longer than the 600-character window is shown from its start; the prompts do not say the rest is cut off.
 
 ## Done in this unit (with the test that shows it)
 
@@ -164,7 +173,7 @@ None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test
 
 ## Gate
 
-The latest gate is in "Closed in the problem-channel round" above (753 passed). This section records the
+The latest gate is in "Closed in the problem-channel round" above (759 passed). This section records the
 integration unit's own gate.
 
 `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,

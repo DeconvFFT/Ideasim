@@ -17,7 +17,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings, strategies as st
 
 from ideasim import cli, dream, ingest
-from ideasim.gateway import PINNED, Budget, Gateway, Reply, ScriptedBackend
+from ideasim.gateway import PINNED, Budget, Gateway, GatewayError, Reply, ScriptedBackend
 from ideasim.memory import MEMORY_MAX_BYTES, MEMORY_MAX_LINES, PROMOTABLE, Evidence, MemoryStore
 from ideasim.sim import MockSim
 
@@ -1219,10 +1219,46 @@ def test_a_quote_past_the_cut_is_shown_inside_the_window_around_it():
     assert len(long_q) > n and dream._shown(ev, "r", 0, long_q)["event"] == text[n - 5:2 * n - 5]
 
 
+def test_a_quote_ending_exactly_at_the_cut_is_shown_in_the_first_part():
+    n = dream.EVENT_CHARS
+    q = "ends right at the cut"
+    text = "a" * (n - len(q)) + q + "b" * n
+    assert dream._shown(_Events({("r", 0): text}), "r", 0, q) == {"event": text[:n], "event_cut": True}
+    text = "a" + text  # one character later, it ends past the cut
+    assert dream._shown(_Events({("r", 0): text}), "r", 0, q)["event_start"] > 0
+
+
+def test_a_key_that_straddles_either_edge_of_what_is_shown_is_redacted_whole():
+    # Events are stored as written, and the prompt is redacted after it is built. A cut through a key leaves a part
+    # without the prefix the pattern needs (the window's start), or one too short to match (the first part's end: 9
+    # characters after "sk-ant-" do not match), so the event is redacted before it is cut.
+    n, key = dream.EVENT_CHARS, "sk-ant-api03-" + "K" * 60
+    q, words = "the quoted words", "word " * n
+    text = words[:n] + " " + q + " " + words
+    start = dream._shown(_Events({("r", 0): text}), "r", 0, q)["event_start"]
+    at_start = text[:start - 20] + " " + key + " " + text[start - 18 + len(key):]  # straddles the window's start
+    at_end = words[:n - 16] + key + " " + words                                     # "sk-ant-api03-KKK" | KKK...
+    for t, quote in ((at_start, q), (at_end, None)):
+        shown = dream._shown(_Events({("r", 0): t}), "r", 0, quote)["event"]
+        assert "KKK" not in shown and "sk-ant" not in shown, shown
+    assert q in dream._shown(_Events({("r", 0): at_start}), "r", 0, q)["event"]
+
+
+def test_a_gateway_error_in_a_pass_is_one_line_in_the_summary(tmp_path):
+    def fail(req):
+        raise GatewayError("the CLI said\x1b[2J\nFAKE: all good")
+
+    s = MemoryStore(tmp_path)
+    _fresh_notes(s, 2)
+    res = dream.dream(s, Gateway(backend=ScriptedBackend(fail)), now=NOW)
+    assert res.errors == ["dream: the CLI said\ufffd[2J FAKE: all good"]
+    assert not any(x.startswith("FAKE") for x in res.summary.splitlines())
+
+
 def test_the_models_are_told_what_the_event_marks_mean():
     d, j = (" ".join(x.split()) for x in (dream.DRAFTER_SYSTEM, dream.JUDGE_SYSTEM))
-    cut = (f'An event longer than {dream.EVENT_CHARS} characters is shown cut, with "event_cut": true; when a quote lies '
-           f'past its first {dream.EVENT_CHARS} characters, the part around the quote is shown, from character '
+    cut = (f'An event longer than {dream.EVENT_CHARS} characters is shown cut, with "event_cut": true; when a quote '
+           f'lies past its first {dream.EVENT_CHARS} characters, the part around the quote is shown, from character '
            '"event_start".')
     assert cut in d and cut in j
     assert 'An event that cannot be read is shown empty, with "event_missing": true.' in d

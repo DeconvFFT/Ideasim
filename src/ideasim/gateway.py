@@ -140,39 +140,49 @@ def redact(text: str) -> str:
     return SECRET_RE.sub("[REDACTED]", text)
 
 
-# Characters that can drive a terminal or hide text when model text is shown to the owner: Cc (C0, DEL and C1; ESC
-# starts the sequences that clear a screen or set the clipboard) and Cf (the bidi controls that reorder the text around
-# them, zero-width characters, U+FEFF, and the tag characters that can carry hidden text).
-UNSAFE_CATEGORIES = ("Cc", "Cf")
+# Characters that can drive a terminal, hide text, or break printing when model text is shown to the owner: Cc (C0,
+# DEL and C1; ESC starts the sequences that clear a screen or set the clipboard), Cf (the bidi controls that reorder
+# the text around them, zero-width characters, U+FEFF, and the tag characters that can carry hidden text) and Cs (a
+# lone surrogate, which a model can write as a JSON escape, and which print() and UTF-8 files cannot encode). Three Cf
+# characters are kept: ordinary text needs them, and they neither move the cursor nor reorder or carry text: the soft
+# hyphen, ZWNJ (Persian and Indic words) and ZWJ (emoji sequences).
+UNSAFE_CATEGORIES = ("Cc", "Cf", "Cs")
+KEPT_FORMAT = "\u00ad\u200c\u200d"
+
+
+def _unsafe(c: str) -> bool:
+    return c not in KEPT_FORMAT and unicodedata.category(c) in UNSAFE_CATEGORIES
 
 
 def _defuse(s: str, keep: str = "") -> str:
-    """s with each Cc or Cf character not in `keep` shown as U+FFFD: visible, and inert on a terminal."""
-    if s.isprintable():  # no Cc or Cf character, the common case
+    """s with each unsafe character not in `keep` shown as U+FFFD: visible, and inert on a terminal."""
+    if s.isprintable():  # no Cc, Cf or Cs character: one_line's common case (printable()'s text has newlines)
         return s
-    return "".join(c if c in keep or unicodedata.category(c) not in UNSAFE_CATEGORIES else "\ufffd" for c in s)
+    return "".join("\ufffd" if c not in keep and _unsafe(c) else c for c in s)
 
 
 def one_line(text, n: int) -> str:
     """Model or owner text shown on one line of a terminal or file: leading and trailing whitespace is dropped, each
-    whitespace run becomes one space, each control or format character left becomes U+FFFD, and secrets are redacted
-    before the cut to n characters, so a secret that straddles the cut is still masked."""
+    whitespace run becomes one space, each unsafe character left (see UNSAFE_CATEGORIES) becomes U+FFFD, and secrets
+    are redacted before the cut to n characters, so a secret that straddles the cut is still masked."""
     return redact(_defuse(" ".join(str(text).split())))[:n]
 
 
 def printable(text: str) -> str:
-    """Multi-line model text shown as it is (report.md): CRLF becomes a newline, and every control or format character
-    but a newline or a tab becomes U+FFFD."""
+    """Multi-line model text shown as it is (report.md on disk, `ideasim report`): CRLF becomes a newline, and every
+    unsafe character but a newline or a tab becomes U+FFFD. Not for text a model reads: the --local persona-text scrub
+    matches the raw text."""
     return _defuse(str(text).replace("\r\n", "\n"), keep="\n\t")
 
 
 def _visible(t: str) -> bool:
-    return any(not c.isspace() and unicodedata.category(c) not in UNSAFE_CATEGORIES for c in t)
+    return any(not c.isspace() and unicodedata.category(c) not in UNSAFE_CATEGORIES for c in t)  # kept ZWJ is unseen
 
 
 def one_line_items(value, n: int, k: int, prefix: str = "") -> list[str]:
     """A model's optional list of one-sentence items (the planner's, the dream drafter's or a probe model's
-    "problems"), as the owner reads them. An absent or empty value gives none. A string is one item. Any other value,
+    "problems"), as the owner reads them. An absent or falsy value (null, false, 0, "", [], {}) gives none. A string
+    is one item. Any other value,
     and any list item that is not a string, is kept as its JSON, so an item is not dropped for its shape; a null item
     is skipped, as is an item with nothing visible. Each item is one_line(prefix + item, n), and at most k are kept."""
     if not value:

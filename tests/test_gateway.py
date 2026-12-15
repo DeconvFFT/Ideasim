@@ -106,7 +106,9 @@ def test_one_line_text_cannot_drive_the_owner_s_terminal_and_is_redacted_before_
     assert g.one_line(7, 10) == "7" and g.one_line("plain words, unchanged", 300) == "plain words, unchanged"
 
 
-UNSAFE = [chr(c) for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) in ("Cc", "Cf")]
+KEPT = "\u00ad\u200c\u200d"  # soft hyphen, ZWNJ (Persian, Indic scripts), ZWJ (emoji sequences): harmless, needed
+UNSAFE = [chr(c) for c in range(sys.maxunicode + 1)
+          if unicodedata.category(chr(c)) in ("Cc", "Cf", "Cs") and chr(c) not in KEPT]
 
 
 def test_one_line_shows_every_control_and_format_character_as_u_fffd_and_whitespace_as_one_space():
@@ -117,6 +119,17 @@ def test_one_line_shows_every_control_and_format_character_as_u_fffd_and_whitesp
         assert g.one_line("a" + c + "b", 9) == ("a b" if c.isspace() else "a\ufffdb"), hex(ord(c))
     for c in "é中😀 -~\u00a0\u3000":  # printable text is kept (Unicode spaces collapse to one space)
         assert g.one_line("a" + c + "b", 9) == ("a b" if c.isspace() else "a" + c + "b")
+    for c in KEPT:
+        assert g.one_line("a" + c + "b", 9) == g.printable("a" + c + "b") == "a" + c + "b"
+    assert g.one_line("Ugh \U0001F468\u200d\U0001F4BB, \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", 99) == \
+        "Ugh \U0001F468\u200d\U0001F4BB, \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+
+
+def test_a_lone_surrogate_from_a_json_escape_is_shown_as_u_fffd_so_printing_and_storing_it_cannot_fail():
+    lone = json.loads('"a\\ud83db"')  # a model can write the escape; json gives back a lone surrogate
+    assert g.one_line(lone, 9) == g.printable(lone) == "a\ufffdb"
+    assert g.one_line_items([json.loads('"\\ud83d"'), "real"], 300, 5) == ["real"]
+    g.one_line(lone, 9).encode("utf-8")  # raises UnicodeEncodeError if a surrogate is left
 
 
 def test_printable_keeps_newlines_and_tabs_and_shows_every_other_control_and_format_character_as_u_fffd():

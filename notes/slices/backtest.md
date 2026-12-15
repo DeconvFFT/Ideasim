@@ -838,3 +838,9 @@ folder can be cleared. From the repository root, `git apply
   the `None` contract that the leak decision and the counts rely on. The template limits `outcome` to yes, no or
   unknown.
 
+
+### Third check (2026-12-15)
+
+- **Evidence of any shape.** `parse_probe` reads `evidence` as `""` when it is `null`, as itself when it is a
+  string, and as JSON (`ensure_ascii=False`) otherwise, then `gateway.one_line(…, 300)`. A dict or a list no longer
+  prints as a Python repr. Tests: the evidence cases in `tests/test_backtest.py`.

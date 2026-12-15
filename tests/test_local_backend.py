@@ -758,6 +758,53 @@ def test_without_the_privacy_promise_short_answers_would_reach_both_judges(tmp_p
     assert {("judge", v) for v in ("4", "True", "None", "['Ledgr', 'Tilly']")} <= quoted
 
 
+# Short answers holding format characters (soft hyphen, ZWJ, BOM, ZWSP) and a CRLF: a filter between the run and the
+# judges (report.md's U+FFFD rewrite) would turn them into a form the scrub does not know.
+FORMAT = {"q_intent": [4, "Too\u00adpricey", "\ufeffNope"],
+          "q_objection": ["Ugh \U0001F468\u200d\U0001F4BB", "\ufeffNope", "No\r\nway", "Pa\u200bss"],
+          "q_current": ["Pen\u200band paper", "Too\u00adpricey"]}
+FORMAT_STRINGS = sorted({v.strip() for vs in FORMAT.values() for v in vs if isinstance(v, str)})
+
+
+def _format_brain(req):
+    qids = [q for q in re.findall(r"^\d+\. \[(\w+)\]", req.prompt, re.M)]
+    pick = {q: FORMAT[q][int(hashlib.sha256((req.system + q).encode()).hexdigest(), 16) % len(FORMAT[q])]
+            for q in qids}
+    text = json.dumps(pick)
+    return g.Reply(text, len(req.prompt + req.system) // 4 + 1, len(text) // 4 + 1)
+
+
+def _forms(values) -> list[str]:
+    """Each value raw, and as the owner-facing filters write it (one_line and printable)."""
+    return sorted({f for v in values for f in (v, g.printable(v), g.one_line(v, 300)) if f.strip()})
+
+
+def test_answers_with_format_characters_stay_on_this_machine_in_any_form(tmp_path):
+    srv = FakeOpenAI(brain=_format_brain)
+    try:
+        cloud = Cloud()
+        res = run_mod.run(_cfg(tmp_path), _routed(srv, cloud, tmp_path))
+    finally:
+        srv.stop()
+    assert sorted({r.role for r in cloud.requests}) == ["judge", "judge_b", "planner", "writer"]
+    assert _leaks(cloud.requests, _forms(FORMAT_STRINGS)) == []
+    assert res.report["objections"][0]["quotes"]  # the report did quote these objections, locally
+
+
+def test_without_the_privacy_promise_answers_with_format_characters_would_reach_both_judges(tmp_path):
+    """Positive control for the test above: the same oracle finds the answers when no role is private."""
+    srv = FakeOpenAI(brain=_format_brain)
+    try:
+        cloud = Cloud()
+        run_mod.run(_cfg(tmp_path), _routed(srv, cloud, private=()))
+    finally:
+        srv.stop()
+    found = set(_leaks(cloud.requests, _forms(FORMAT_STRINGS)))
+    assert {r for r, _ in found} >= {"judge", "judge_b"}
+    raw_quotes = {"Ugh \U0001F468\u200d\U0001F4BB", "\ufeffNope", "No\r\nway", "Pa\u200bss"}  # report.md's objections
+    assert {v for r, v in found if r == "judge_b"} & raw_quotes
+
+
 def _persona_ids(srv) -> set[str]:
     return {json.loads(e["body"]["messages"][0]["content"].split("PROFILE_JSON:", 1)[1].split("\n", 1)[0])["id"]
             for e in srv.chats()}

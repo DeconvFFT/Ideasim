@@ -635,13 +635,29 @@ def test_a_judge_lens_note_is_one_redacted_line_that_cannot_drive_the_owner_s_te
     assert judge_mod.lens_notes({"k": "v"}) == '{"k": "v"}' and judge_mod.lens_notes(None) == ""
 
 
-def test_report_md_holds_no_control_or_format_character_but_newlines_and_tabs(tmp_path):
-    res, _ = _full_run(tmp_path, sim.MockSim(), controls=False)
+def test_report_md_on_disk_holds_no_control_character_and_the_judges_read_the_render_unchanged(tmp_path):
+    # The file is what the owner opens, cats or serves. The judges read render_md's output itself: in --local mode
+    # the persona-text scrub matches the raw answer text, so the render they read must not be rewritten.
+    spy = Spy()
+    inner = spy.inner
+
+    def backend(req):
+        r = spy(req)
+        if req.role == "writer":
+            return g.Reply(r.text + " Buyers\x1b[2J\x1b]52;c;aGk=\x07\r\nHidden\U000e0041\u202e text.", r.input_tokens,
+                           r.output_tokens, r.stop)
+        return r
+
+    spy.inner = inner
+    res, _ = _full_run(tmp_path, backend, controls=True)
+    md = (res.out_dir / "report.md").read_text()
+    assert "Buyers\ufffd[2J\ufffd]52;c;aGk=\ufffd\nHidden\ufffd\ufffd text." in md
+    assert not [c for c in md if c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cf", "Cs")]
     rep = json.loads((res.out_dir / "report.json").read_text())
-    rep["summary"] = "Buyers like it.\x1b[2J\x1b]52;c;aGk=\x07\r\nHidden\U000e0041\u202e text."
-    md = report_mod.render_md(rep)
-    assert "Buyers like it.\ufffd[2J\ufffd]52;c;aGk=\ufffd\nHidden\ufffd\ufffd text." in md
-    assert not [c for c in md if c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cf")]
+    raw = report_mod.render_md(rep)
+    assert "Buyers\x1b[2J" in raw and md == g.printable(raw)
+    judge_b = next(r for r in spy.requests if r.role == "judge_b")
+    assert "Buyers\x1b[2J" in judge_b.prompt
 
 
 # --- text inside a prompt's data block can never close it -----------------------------------------------------------

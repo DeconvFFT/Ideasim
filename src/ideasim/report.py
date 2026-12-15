@@ -6,7 +6,6 @@ from collections import Counter
 import numpy as np
 
 from . import ssr, stats
-from .gateway import printable
 from .plan import json_data
 
 REPLY_LABELS = {"empty": "empty", "not_json": "not JSON", "cut_off": "cut off at max_tokens",
@@ -199,4 +198,6 @@ def render_md(rep: dict) -> str:
         L.append(f"| {role} | {rep['models'].get(role, '')} | {r['calls']} | {r['input_tokens']} | "
                  f"{r.get('cache_read_tokens', 0)} | {r.get('cache_write_tokens', 0)} | {r['output_tokens']} | "
                  f"{r['usd']:.4f} |")
-    return printable("\n".join(L) + "\n")  # model text (summary, quotes, flags) cannot drive a terminal
+    # Raw: the judges read this render, and the --local scrub matches persona text as written. run.py filters the
+    # file it writes (gateway.printable).
+    return "\n".join(L) + "\n"

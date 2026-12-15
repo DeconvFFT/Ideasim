@@ -701,20 +701,24 @@ def _flags(n: dict, corpus: _Corpus) -> list[str]:
 
 
 def _shown(corpus: _Corpus, run_id, off, quote=None) -> dict:
-    """An event as a model is shown it: at most EVENT_CHARS characters, marked so that a cut or a missing event made
-    here is not read as a fault in the transcript (and reported as a problem with the data). A longer event is marked
-    "event_cut"; when a cited quote lies past its first EVENT_CHARS characters, the window shown is the part around the
-    quote, from character "event_start". An event that cannot be read (no such run, offset or line) is shown empty and
-    marked "event_missing"."""
+    """An event as a model is shown it: redacted, then at most EVENT_CHARS characters. Redacting first keeps a key
+    whole when the cut runs through it (events are stored as written, and the prompt is redacted only once built, by
+    which time a cut key may have lost the prefix the pattern needs). A longer event is marked "event_cut", so a cut
+    made here is not read as an event cut short in the transcript. When a cited quote lies past the first EVENT_CHARS
+    characters, the window shown is the part around it (from its start, for a quote longer than the window), from
+    character "event_start" of the redacted event. An event that cannot be read (no such run, offset or line) is shown
+    empty and marked "event_missing", so the model can tell it from an empty event."""
     text = corpus.text(run_id, off)
     if text is None:
         return {"event": "", "event_missing": True}
+    text = redact(text)
     if len(text) <= EVENT_CHARS:
         return {"event": text}
-    i = text.find(quote) if isinstance(quote, str) and quote else -1
+    q = redact(quote) if isinstance(quote, str) and quote else ""
+    i = text.find(q) if q else -1
     start = 0
-    if i >= 0 and i + len(quote) > EVENT_CHARS:
-        start = i if len(quote) >= EVENT_CHARS else min(i - (EVENT_CHARS - len(quote)) // 2, len(text) - EVENT_CHARS)
+    if i >= 0 and i + len(q) > EVENT_CHARS:
+        start = i if len(q) >= EVENT_CHARS else min(i - (EVENT_CHARS - len(q)) // 2, len(text) - EVENT_CHARS)
     return {"event": text[start:start + EVENT_CHARS], "event_cut": True, **({"event_start": start} if start else {})}
 
 
@@ -829,9 +833,9 @@ def _call(gw: Gateway, role: str, prompt: str, system: str, max_tokens: int, run
     try:
         return gw.call(role, prompt, system=system, max_tokens=max_tokens, run_id=run_id)
     except BudgetExceeded as e:
-        res.errors.append(redact(f"{role}: gateway budget: {e}")[:300])
+        res.errors.append(_one_line(f"{role}: gateway budget: {e}", 300))  # the summary prints errors on one line
     except GatewayError as e:
-        res.errors.append(redact(f"{role}: {e}")[:300])
+        res.errors.append(_one_line(f"{role}: {e}", 300))
     finally:
         res.tokens_by_role[role] = res.tokens_by_role.get(role, 0) + gw.spent_tokens - before
     return None

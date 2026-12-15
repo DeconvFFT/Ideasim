@@ -58,4 +58,10 @@
   - The planner, the dream drafter and the probe share one problems reader.
   - The dream pass shows a quote past the 600-character cut inside a window around it, and marks missing events.
   - Gate: 753 passed.
-
+- Third check of that round:
+  - The round-2 filter on `report.render_md` let `--local` persona text reach the cloud judges: the scrub matches
+    raw text, and U+FFFD changed it. The render is raw again; only report.md on disk and `ideasim report` are
+    filtered.
+  - The dream window redacts before it cuts, so a key at its edge is redacted whole.
+  - Lone surrogates are replaced; the soft hyphen, ZWNJ and ZWJ are kept.
+  - Gate: 759 passed. Smoke: every step exited as expected.

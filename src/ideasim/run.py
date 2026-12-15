@@ -19,7 +19,7 @@ from . import idea as idea_mod
 from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
-from .gateway import Gateway, GatewayError
+from .gateway import Gateway, GatewayError, printable
 from . import ssr
 
 VERSION = "ideasim-0.1"
@@ -208,7 +208,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     report_mod.finalise(rep)
     _write(ctx.out / "answers.jsonl", "".join(json.dumps(a, sort_keys=True) + "\n" for a in ctx.answers))
     _write(ctx.out / "report.json", json.dumps(rep, indent=2, sort_keys=True) + "\n")
-    _write(ctx.out / "report.md", report_mod.render_md(rep))
+    _write(ctx.out / "report.md", printable(report_mod.render_md(rep)))  # model text cannot drive a terminal
     if ctx.store:
         rsha = hashlib.sha256((ctx.out / "report.json").read_bytes()).hexdigest()
         with ctx.store.db:

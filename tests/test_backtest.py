@@ -380,6 +380,9 @@ def test_probe_evidence_is_one_line_that_cannot_drive_the_owner_s_terminal():
     # A hit's evidence is printed in the `backtest probe` summary (as the drop reason) and kept in leakage.jsonl.
     got = bt.parse_probe(_reply(knows=True, outcome="yes", evidence="it funded\x1b]52;c;aGk=\x07\nFAKE: line\u202e"))
     assert got["evidence"] == "it funded\ufffd]52;c;aGk=\ufffd FAKE: line\ufffd"
+    assert bt.parse_probe(_reply(evidence=None))["evidence"] == ""  # the drop reason then says "no evidence given"
+    assert bt.parse_probe(_reply(evidence={"source": "news", "year": 2019}))["evidence"] == \
+        '{"source": "news", "year": 2019}'  # another shape: its JSON, as problems are kept
 
 
 class ReportingMock(sim.MockSim):
