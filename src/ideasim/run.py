@@ -9,6 +9,7 @@ import concurrent.futures as cf
 import hashlib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from . import idea as idea_mod
 from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
-from .gateway import Gateway
+from .gateway import Gateway, GatewayError
 from . import ssr
 
 VERSION = "ideasim-0.1"
@@ -75,7 +76,8 @@ def worker_prompt(offer: str, questions: list[dict], framing: str = "neutral", o
     lines = [f"{i + 1}. [{q['id']}] {q[key]}" for i, q in enumerate(qs)]
     ctx = FRAMINGS[framing]
     head = f"<context>\n{ctx}\n</context>\n" if ctx else ""
-    return (head + "Here is an offer.\n<offer>\n" + offer + "\n</offer>\n\nQuestions:\n" + "\n".join(lines)
+    return (head + "Here is an offer.\n<offer>\n" + plan_mod.as_data(offer) + "\n</offer>\n\nQuestions:\n"
+            + "\n".join(lines)
             + "\n\nReturn JSON with one key per question id and your answer, in your own words, as the value.")
 
 
@@ -100,6 +102,22 @@ class Context:
         self.answers: list[dict] = []
         self.plan: dict = {}
         self.personas: list[dict] = []
+        self.reply_issues: dict[str, dict[str, int]] = {}  # role -> {"not_json": n}: replies the run could not parse
+        self._issues_lock = threading.Lock()
+
+    def note_reply_issue(self, role: str, kind: str) -> None:
+        with self._issues_lock:
+            r = self.reply_issues.setdefault(role, {})
+            r[kind] = r.get(kind, 0) + 1
+
+    def model_replies(self) -> dict[str, dict[str, int]]:
+        """Per role, replies that could not be used as asked: the gateway's counts (cut off, refused, empty) plus
+        this run's (not JSON)."""
+        out = {r: dict(v) for r, v in self.gw.incidents().items()}
+        for role, v in self.reply_issues.items():
+            for k, n in v.items():
+                out.setdefault(role, {})[k] = out.get(role, {}).get(k, 0) + n
+        return {r: dict(sorted(v.items())) for r, v in sorted(out.items())}
 
     @property
     def intent_q(self) -> str:
@@ -127,11 +145,13 @@ class Context:
             p, k, text = job
             sysmsg = WORKER_SYSTEM.format(profile=json.dumps({"id": p["id"], "traits": p["traits"]}, sort_keys=True))
             reply = self.gw.call("worker", worker_prompt(text, self.plan["questions"], framing, order, wording),
-                                 system=sysmsg, max_tokens=600, run_id=self.run_id)
+                                 system=sysmsg, run_id=self.run_id)
             try:
                 ans = plan_mod.extract_json(reply)
                 ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
             except plan_mod.PlanError:
+                if reply.strip():  # an empty reply is counted by the gateway
+                    self.note_reply_issue("worker", "not_json")
                 ans = {q["id"]: (reply if q["kind"] == "intent" else "") for q in self.plan["questions"]}
             return p, k, ans
 
@@ -153,9 +173,13 @@ class Context:
 
 
 def run(cfg: RunConfig, gw: Gateway) -> RunResult:
+    if cfg.memory_dir and getattr(gw, "private_roles", None):  # --local: persona text stays on this machine
+        raise GatewayError("this gateway keeps persona text on this machine (--local), but a memory store would keep "
+                           "persona answers for later cloud calls (the dream pass quotes them, and the planner reads "
+                           "MEMORY.md); run without memory_dir")
     ctx = Context(cfg, gw)
     raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
-                  system=plan_mod.PLANNER_SYSTEM, max_tokens=4000, run_id=ctx.run_id)
+                  system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
     ctx.personas = plan_mod.sample_personas(ctx.plan, ctx.grounding, cfg.per_segment, cfg.seed)
@@ -171,12 +195,16 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
 
     rep = report_mod.build(ctx, base, scores, controls)
     rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
-                             max_tokens=800, run_id=ctx.run_id).strip()
+                             run_id=ctx.run_id).strip()
     if cfg.judge and cfg.controls:
         from . import judge as judge_mod
         rep["judge"] = judge_mod.judge(ctx, rep)
     rep["cost"] = {"by_role": gw.by_role(), "usd": gw.total_usd(), "tokens": gw.spent_tokens,
                    "note": "notional, at API list prices; runs on a Claude subscription are billed by plan"}
+    rep["model_replies"] = ctx.model_replies()
+    if getattr(gw, "private_roles", None):  # --local: what stayed on this machine, and what the cloud judges missed
+        rep["privacy"] = gw.privacy()
+        rep["caveats"].append(_privacy_caveat(rep["privacy"], judged="judge" in rep))
     report_mod.finalise(rep)
     _write(ctx.out / "answers.jsonl", "".join(json.dumps(a, sort_keys=True) + "\n" for a in ctx.answers))
     _write(ctx.out / "report.json", json.dumps(rep, indent=2, sort_keys=True) + "\n")
@@ -188,6 +216,14 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
                                  (ctx.run_id, ctx.idea.sha256, cfg.seed, rsha, gw.spent_usd, gw.spent_tokens,
                                   json.dumps(rep["flags"])))
     return RunResult(ctx.run_id, ctx.out, rep, rep["flags"])
+
+
+def _privacy_caveat(priv: dict, judged: bool) -> str:
+    local = sorted({r["model"] for role in priv["private_roles"] for r in priv["routes"].get(role, []) if r["local"]})
+    n = sum(priv["withheld_spans"].values())
+    return (f"Local mode: {', '.join(priv['private_roles'])} calls ran on {', '.join(local)} on this machine, and "
+            f"{n} persona-text span{' was' if n == 1 else 's were'} withheld from cloud models"
+            + (", so the cloud judges read this report with persona answers redacted." if judged else "."))
 
 
 def _write(p: Path, s: str) -> None:

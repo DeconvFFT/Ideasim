@@ -12,9 +12,11 @@ tool output or web pages keep their source type and can never be promoted into M
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -275,3 +277,136 @@ class MemoryStore:
                 cites = "; ".join(f"{e['run_id']}#{e['offset']}: \"{e['quote']}\"" for e in n["evidence"])
                 out.append(f"- {n['body']} [{n['source_type']}] ({cites})")
             (self.root / "notes" / f"{slug}.md").write_text("\n".join(out) + "\n")
+
+    # --- dream pass primitives (src/ideasim/dream.py) ---------------------------------------------------------
+    # The dream pass and approve() hold one IMMEDIATE transaction around a change and its ledger row, so a crash
+    # leaves both or neither. The tx_* methods never commit and refuse to run outside atomic().
+
+    @contextmanager
+    def atomic(self):
+        """BEGIN IMMEDIATE ... COMMIT, rolled back on any exception. IMMEDIATE takes the write lock before the first
+        read, so a precondition and the write it guards see the same state even with a second process."""
+        if self.db.in_transaction:
+            raise RuntimeError("atomic() does not nest")
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.db
+        except BaseException:
+            self.db.rollback()
+            raise
+        self.db.commit()
+
+    def _in_tx(self) -> None:
+        if not self.db.in_transaction:
+            raise RuntimeError("tx_* methods run inside store.atomic()")
+
+    def current_seq(self) -> int:
+        row = self.db.execute("SELECT v FROM meta WHERE k='seq'").fetchone()
+        return int(row[0]) if row else 0
+
+    def evidence_ok(self, ev: Evidence) -> bool:
+        """check_evidence that reads a damaged transcript line or a malformed run id as "does not check"."""
+        try:
+            return self.check_evidence(Evidence(*ev))
+        except (ValueError, TypeError, AttributeError, OSError):
+            return False
+
+    def _checked(self, evidence: list[Evidence], what: str) -> list[Evidence]:
+        evidence = [Evidence(*e) for e in evidence]
+        if not evidence or not all(self.evidence_ok(e) for e in evidence):
+            raise NoEvidence(f"{what} needs quotes that appear in their cited transcript events")
+        return evidence
+
+    def tx_add_evidence(self, nid: int, evidence: list[Evidence]) -> int:
+        """Adds checked evidence rows to a note; returns how many were new. Evidence rows are never removed."""
+        self._in_tx()
+        evidence = self._checked(evidence, "evidence")
+        before = self.db.execute("SELECT count(*) FROM evidence WHERE note_id=?", (nid,)).fetchone()[0]
+        self._add_evidence(nid, evidence)
+        added = self.db.execute("SELECT count(*) FROM evidence WHERE note_id=?", (nid,)).fetchone()[0] - before
+        if added:
+            self.db.execute("UPDATE notes SET updated_seq=? WHERE id=?", (self._seq(), nid))
+        return added
+
+    def tx_set_status(self, nid: int, status: str, merged_into: int | None = None) -> None:
+        self._in_tx()
+        self.db.execute("UPDATE notes SET status=?, merged_into=?, updated_seq=? WHERE id=?",
+                        (status, merged_into, self._seq(), nid))
+
+    def tx_set_body(self, nid: int, body: str, evidence: list[Evidence], status: str | None = None) -> None:
+        """An approved edit: new body, its evidence added (old rows kept), optional status, full-text row refreshed."""
+        self._in_tx()
+        evidence = self._checked(evidence, "an edit")
+        if status is None:
+            self.db.execute("UPDATE notes SET body=?, updated_seq=? WHERE id=?", (body, self._seq(), nid))
+        else:
+            self.db.execute("UPDATE notes SET body=?, status=?, merged_into=NULL, updated_seq=? WHERE id=?",
+                            (body, status, self._seq(), nid))
+        self._add_evidence(nid, evidence)
+        self.tx_reindex(nid)
+
+    def tx_promote(self, nid: int) -> None:
+        self._in_tx()
+        n = self.get_note(nid)
+        if n["source_type"] not in PROMOTABLE:
+            raise NotPromotable(f"note {nid} comes from {n['source_type']!r} data and is never promoted")
+        self.db.execute("UPDATE notes SET promoted=1, updated_seq=? WHERE id=?", (self._seq(), nid))
+
+    def tx_merge(self, keep: int, drop: int) -> None:
+        """merge() inside the caller's transaction: keep gains a copy of every evidence row of drop."""
+        self._in_tx()
+        if keep == drop:
+            raise ValueError("a note cannot merge into itself")
+        rows = self.db.execute("SELECT run_id, offset, quote FROM evidence WHERE note_id=?", (drop,)).fetchall()
+        self._add_evidence(keep, [Evidence(*r) for r in rows])
+        self.db.execute("UPDATE notes SET updated_seq=? WHERE id=?", (self._seq(), keep))
+        self.db.execute("UPDATE notes SET status='merged', merged_into=?, updated_seq=? WHERE id=?",
+                        (keep, self._seq(), drop))
+
+    def tx_add_note(self, topic: str, body: str, evidence: list[Evidence], source_type: str,
+                    promoted: bool = False) -> int:
+        self._in_tx()
+        if source_type not in SOURCE_TYPES:
+            raise ValueError(f"unknown source type {source_type!r}")
+        if promoted and source_type not in PROMOTABLE:
+            raise NotPromotable(f"{source_type!r} data is never promoted")
+        evidence = self._checked(evidence, "a note")
+        nid = self.db.execute(
+            "INSERT INTO notes(topic, body, source_type, promoted, updated_seq) VALUES (?,?,?,?,?)",
+            (topic, body, source_type, int(promoted), self._seq())).lastrowid
+        self._add_evidence(nid, evidence)
+        self.db.execute("INSERT INTO notes_fts(rowid, topic, body) VALUES (?,?,?)", (nid, topic, body))
+        return nid
+
+    def tx_reindex(self, nid: int) -> None:
+        """Make the note's full-text row match the note (one row, same topic and body)."""
+        self._in_tx()
+        r = self.db.execute("SELECT topic, body FROM notes WHERE id=?", (nid,)).fetchone()
+        self.db.execute("DELETE FROM notes_fts WHERE rowid=?", (nid,))
+        if r is not None:
+            self.db.execute("INSERT INTO notes_fts(rowid, topic, body) VALUES (?,?,?)", (nid, r[0], r[1]))
+
+    def fts_drift(self) -> list[int]:
+        """Notes whose full-text row is missing, duplicated or out of step with the note (read only)."""
+        rows: dict[int, list[tuple]] = {}
+        for rowid, topic, body in self.db.execute("SELECT rowid, topic, body FROM notes_fts"):
+            rows.setdefault(rowid, []).append((topic, body))
+        out = []
+        for nid, topic, body in self.db.execute("SELECT id, topic, body FROM notes ORDER BY id"):
+            if rows.get(nid) != [(topic, body)]:
+                out.append(nid)
+        return out
+
+    def transcript_runs(self) -> list[str]:
+        return sorted(p.stem for p in (self.root / "transcripts").glob("*.jsonl")
+                      if re.fullmatch(r"[A-Za-z0-9_.-]+", p.stem))
+
+    def transcript_digest(self, run_id: str) -> tuple[int, str, int]:
+        """(events, sha256, bytes) of a run's transcript; (0, "", 0) when it is missing."""
+        p = self._tpath(run_id)
+        if not p.exists():
+            return 0, "", 0
+        data = p.read_bytes()
+        with p.open() as f:
+            n = sum(1 for _ in f)
+        return n, hashlib.sha256(data).hexdigest(), len(data)

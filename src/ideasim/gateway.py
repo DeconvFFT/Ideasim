@@ -4,18 +4,36 @@ It pins a model id per role, records tokens and cost per call, enforces a per-ru
 secrets out of logs (only hashes and counts are logged). Backends:
 
 - ClaudeCLIBackend: `claude -p --model <pinned>` on the owner's machine, billed to their Claude subscription.
-  The prompt goes on stdin, never argv. Dollar figures are notional API-rate accounting.
+  The prompt goes on stdin and the system prompt in a private temp file, never argv. Dollar figures are notional
+  API-rate accounting.
 - RecordedBackend: replays replies recorded per (role, model, system, prompt) hash. Used by tests and fixtures.
 - ScriptedBackend: a function from Request to Reply. Test-only stand-in for the Claude API.
+- LocalBackend: an OpenAI-compatible server on this machine (vLLM, Ollama, llama.cpp, LM Studio) for `--local`
+  workers. Loopback only, cost 0, its own model id pinned.
+
+RoutedGateway sends chosen roles (persona workers) to other backends while the rest stay on the default one, and
+keeps the --local promise: no persona text leaves the machine.
+
+Per role the gateway also sets the reasoning effort (sent to the CLI as --effort) and a max_tokens backstop (sent to
+backends that take one). Replies cut off at max_tokens, refused or empty are counted per role (`incidents`), so a
+run can report them instead of scoring them quietly. See notes/audit/harness-audit.md.
 """
 from __future__ import annotations
 
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
+import sys
+import tempfile
 import threading
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -31,6 +49,35 @@ PINNED: dict[str, str] = {
     "dream": "claude-haiku-5-5",     # dream-pass drafter
     "dream_judge": "claude-sonnet-5-5",
 }
+
+# Reasoning effort, sent explicitly so a CLI or API default change cannot move it silently. Each value is the pinned
+# model's API default (claude-api model-migration notes, read 2026-12-09): no sweep has measured a better level per
+# role yet, so ROLE_EFFORT overrides nothing until one does (notes/audit/harness-audit.md, "measure" findings).
+# Effort, not prompt wording, is how a role asks for more or less thinking.
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+MODEL_EFFORT: dict[str, str] = {
+    "claude-opus-5-5": "medium",
+    "claude-sonnet-5-5": "high",
+    "claude-haiku-5-5": "medium",
+    "claude-fable-5-2": "high",
+}
+ROLE_EFFORT: dict[str, str] = {}
+
+# max_tokens per role: a backstop against a runaway reply, not a length control (the prompts say what length is
+# wanted). Thinking counts toward max_tokens on every pinned model and Opus 5.5 always thinks, so each value leaves
+# room for thinking plus the longest reply the role's parser takes. Only backends that take a per-request cap send it
+# (LocalBackend does; the claude CLI has no such flag and keeps its own). A reply cut at the cap is counted.
+MAX_TOKENS: dict[str, int] = {
+    "planner": 32_000,      # the study design: segments, 3-6 questions, hypotheses, degraded offers, problems
+    "worker": 8_192,        # one persona's answers to 3-6 questions; also bounds a local model's runaway reply
+    "writer": 16_000,
+    "judge": 16_000,
+    "judge_b": 16_000,
+    "baseline": 16_000,
+    "dream": 32_000,        # up to 12 proposals with verbatim quotes
+    "dream_judge": 32_000,
+}
+DEFAULT_MAX_TOKENS = 16_000  # roles added through pins (the backtest's leak_probe)
 
 # USD per million tokens (input, output), Anthropic first-party rates cached 2026-11-03.
 PRICES: dict[str, tuple[float, float]] = {
@@ -83,13 +130,18 @@ class Request:
     model: str
     prompt: str
     system: str = ""
-    max_tokens: int = 1024
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    effort: str | None = None  # None: the backend's own default
 
     def key(self) -> str:
+        """What a recorded reply is replayed for. max_tokens is a backstop and not part of it; effort changes the
+        reply, so it is (left out when unset, so recordings made without one still match)."""
         h = hashlib.sha256()
         for part in (self.role, self.model, self.system, self.prompt):
             h.update(part.encode())
             h.update(b"\x00")
+        if self.effort:
+            h.update(b"effort=" + self.effort.encode() + b"\x00")
         return h.hexdigest()
 
 
@@ -98,6 +150,18 @@ class Reply:
     text: str
     input_tokens: int = 0
     output_tokens: int = 0
+    stop: str = ""  # "", "end_turn", "max_tokens" (cut off), "refusal", or another backend reason
+
+
+def incident(reply: Reply) -> str | None:
+    """Why a reply cannot be used as asked, or None: cut off at max_tokens, refused, or empty."""
+    if reply.stop == "refusal":
+        return "refused"
+    if reply.stop == "max_tokens":
+        return "cut_off"
+    if not reply.text.strip():
+        return "empty"
+    return None
 
 
 @dataclass
@@ -133,7 +197,7 @@ class RecordedBackend:
                     self._rows[row["key"]] = row
 
     def record(self, req: Request, reply: Reply) -> None:
-        row = {"key": req.key(), "role": req.role, "model": req.model, **asdict(reply)}
+        row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort, **asdict(reply)}
         self._rows[row["key"]] = row
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
@@ -147,25 +211,34 @@ class RecordedBackend:
             reply = self.fallback(req)
             self.record(req, reply)
             return reply
-        return Reply(row["text"], row["input_tokens"], row["output_tokens"])
+        return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""))
 
 
 class ClaudeCLIBackend:
     """Calls the Claude Code CLI in print mode, so calls bill to the owner's Claude subscription.
 
     No tools, no MCP, no session persistence, no user settings: a persona or planner gets text in, text out.
+    The prompt goes on stdin. The system prompt (a persona's profile, for workers) goes in a file readable by this
+    user only (0600, in a fresh 0700 directory), passed as --system-prompt-file and removed when the call returns:
+    argv is in the process list, readable by every user on the machine. Effort goes as --effort. The CLI has no
+    per-request max_tokens flag, so req.max_tokens is not sent; the CLI's own output cap applies.
     """
 
     def __init__(self, binary: str = "claude", timeout: int = 600):
         self.binary = binary
         self.timeout = timeout
 
-    def argv(self, req: Request) -> list[str]:
+    def argv(self, req: Request, system_file: Path | None = None) -> list[str]:
+        """The command line. It never holds prompt or system-prompt text; `system_file` is the file holding it."""
         a = [self.binary, "-p", "--model", req.model, "--output-format", "json", "--tools", "",
              "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
              "--setting-sources", ""]
-        if req.system:
-            a += ["--system-prompt", req.system]
+        if req.effort:
+            if req.effort not in EFFORT_LEVELS:
+                raise GatewayError(f"unknown effort {req.effort!r}")
+            a += ["--effort", req.effort]
+        if system_file is not None:
+            a += ["--system-prompt-file", str(system_file)]
         return a
 
     def __call__(self, req: Request) -> Reply:
@@ -173,8 +246,19 @@ class ClaudeCLIBackend:
         env["DISABLE_TELEMETRY"] = "1"
         env["DISABLE_ERROR_REPORTING"] = "1"
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-        p = subprocess.run(self.argv(req), input=req.prompt, capture_output=True, text=True,
-                           timeout=self.timeout, env=env)
+        with tempfile.TemporaryDirectory(prefix="ideasim-") as d:  # mkdtemp: mode 0700, removed on exit
+            path = None
+            if req.system:
+                path = Path(d) / "system.txt"
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(req.system)
+            try:
+                p = subprocess.run(self.argv(req, path), input=req.prompt, capture_output=True, text=True,
+                                   timeout=self.timeout, env=env)
+            except subprocess.TimeoutExpired:
+                raise GatewayError(f"claude CLI timed out after {self.timeout}s (role {req.role}, model {req.model})"
+                                   ) from None
         try:
             out = json.loads(p.stdout)
         except json.JSONDecodeError as e:
@@ -184,7 +268,10 @@ class ClaudeCLIBackend:
         usage = out.get("usage") or {}
         tin = int(usage.get("input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)) \
             + int(usage.get("cache_creation_input_tokens", 0))
-        return Reply(str(out.get("result", "")), tin, int(usage.get("output_tokens", 0)))
+        # The result's stop reason, when the CLI reports one (the field name is the API's; not confirmed for
+        # CLI 2.1.340 without a real call, so a result without it reads as a normal stop).
+        stop = str(out.get("stop_reason") or "")
+        return Reply(str(out.get("result", "")), tin, int(usage.get("output_tokens", 0)), stop)
 
 
 @dataclass
@@ -193,6 +280,7 @@ class Gateway:
     budget: Budget = field(default_factory=Budget)
     log_path: Path | None = None
     pins: dict[str, str] | None = None
+    efforts: dict[str, str] | None = None  # role -> effort level, over ROLE_EFFORT and MODEL_EFFORT
 
     def __post_init__(self):
         self._pins = dict(PINNED)
@@ -200,16 +288,44 @@ class Gateway:
             if model not in PRICES:
                 raise GatewayError(f"unknown model {model!r} for role {role!r}")
             self._pins[role] = model
+        self._efforts = {**ROLE_EFFORT, **(self.efforts or {})}
+        for role, level in self._efforts.items():
+            if role not in self._pins:
+                raise GatewayError(f"effort set for unknown role {role!r}")
+            if level not in EFFORT_LEVELS:
+                raise GatewayError(f"effort for {role!r} must be one of {', '.join(EFFORT_LEVELS)} (got {level!r})")
         self.spent_usd = 0.0
         self.spent_tokens = 0
         self._last_cost: dict[str, tuple[float, int]] = {}
         self._roles: dict[str, dict] = {}
+        self._incidents: dict[str, dict[str, int]] = {}
         self._lock = threading.Lock()
 
     def model_for(self, role: str) -> str:
         if role not in self._pins:
             raise GatewayError(f"unknown role {role!r}")
         return self._pins[role]
+
+    def effort_for(self, role: str, model: str) -> str | None:
+        """The role's effort: a per-role setting, else the model's API default (None for a local model)."""
+        return self._efforts.get(role) or MODEL_EFFORT.get(model)
+
+    @staticmethod
+    def max_tokens_for(role: str) -> int:
+        return MAX_TOKENS.get(role, DEFAULT_MAX_TOKENS)
+
+    def _count_incident(self, role: str, reply: Reply) -> str | None:
+        """Call with the lock held."""
+        kind = incident(reply)
+        if kind:
+            r = self._incidents.setdefault(role, {})
+            r[kind] = r.get(kind, 0) + 1
+        return kind
+
+    def incidents(self) -> dict[str, dict[str, int]]:
+        """Per role, replies that could not be used as asked: {"cut_off", "refused", "empty"} -> count."""
+        with self._lock:
+            return {role: dict(sorted(v.items())) for role, v in sorted(self._incidents.items())}
 
     @staticmethod
     def cost(model: str, tin: int, tout: int) -> float:
@@ -225,9 +341,11 @@ class Gateway:
         if self.budget.tokens is not None and self.spent_tokens + est_tok > self.budget.tokens:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
-    def call(self, role: str, prompt: str, system: str = "", max_tokens: int = 1024, run_id: str = "") -> str:
+    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
+        """One model call. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for."""
         model = self.model_for(role)
-        req = Request(role=role, model=model, prompt=prompt, system=system, max_tokens=max_tokens)
+        req = Request(role=role, model=model, prompt=prompt, system=system,
+                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
         with self._lock:
             self._check_budget(role)
         reply = self.backend(req)
@@ -242,9 +360,13 @@ class Gateway:
             r["input_tokens"] += reply.input_tokens
             r["output_tokens"] += reply.output_tokens
             r["usd"] += usd
+            kind = self._count_incident(role, reply)
             if self.log_path is not None:
                 row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16],
-                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens, "usd": usd}
+                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens, "usd": usd,
+                       "effort": req.effort, "max_tokens": req.max_tokens}
+                if kind:
+                    row["incident"] = kind
                 Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
                 with Path(self.log_path).open("a") as f:
                     f.write(redact(json.dumps(row, sort_keys=True)) + "\n")
@@ -261,3 +383,527 @@ class Gateway:
 
     def total_usd(self) -> float:
         return round(sum(r["usd"] for r in self.by_role().values()), 8)
+
+
+# --- --local: persona workers on an OpenAI-compatible server on this machine (SPEC 4.1 item 4, SPEC 4.4) ---------
+
+class NotLoopback(GatewayError):
+    """A local backend was pointed at, or its name resolved to, somewhere other than this machine."""
+
+
+def is_loopback_ip(host: str) -> bool:
+    """True only for a loopback IP literal (127.0.0.0/8, ::1, ::ffff:127.x). Names are never resolved here."""
+    try:
+        return ipaddress.ip_address(str(host)).is_loopback
+    except ValueError:
+        return False
+
+
+def loopback_base_url(url: str) -> tuple[str, str]:
+    """Check an OpenAI-style base URL; return (base ending in /v1, "host:port" for logs) or raise NotLoopback.
+
+    Only plain http to a loopback IP literal or the exact name "localhost" passes. Anything a resolver could map
+    elsewhere (other names, "localhost.", decimal or octal IPs, 0.0.0.0) is refused, as are credentials in the URL,
+    queries, fragments, other schemes and other paths. https is refused too: on loopback it protects nothing, and
+    one plain-http code path keeps the per-connect address filter simple. No socket is opened here.
+    """
+    if not isinstance(url, str) or not url or any(c.isspace() or ord(c) < 32 for c in url):
+        raise NotLoopback("local base URL is empty or has whitespace or control characters")
+    try:
+        p = urllib.parse.urlsplit(url)
+        port = p.port
+    except ValueError as e:
+        raise NotLoopback(f"local base URL is not valid: {e}") from None
+    if p.scheme != "http":
+        raise NotLoopback(f"local base URL must start with http:// (got {p.scheme or 'no'} scheme)")
+    if p.username is not None or p.password is not None:
+        raise NotLoopback("local base URL must not carry credentials; pass api_key instead")
+    if p.query or p.fragment:
+        raise NotLoopback("local base URL must not have a query or fragment")
+    host = p.hostname or ""
+    if host != "localhost" and not is_loopback_ip(host):
+        raise NotLoopback(f"refusing non-loopback host {host!r}: --local keeps persona text on this machine")
+    path = p.path.rstrip("/") or "/v1"
+    if not path.endswith("/v1"):
+        raise NotLoopback(f"local base URL path must be empty or end in /v1 (got {p.path!r})")
+    h = f"[{host}]" if ":" in host else host
+    return f"http://{h}{f':{port}' if port is not None else ''}{path}", f"{h}:{port or 80}"
+
+
+_LOCAL_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}")
+
+
+def check_local_model_id(model) -> str:
+    """The exact id the local server serves (e.g. qwen3:8b), so the pin is explicit and cannot pose as a cloud one."""
+    if not isinstance(model, str) or not _LOCAL_MODEL_ID.fullmatch(model):
+        raise GatewayError(f"pin the exact model id the local server serves, e.g. qwen3:8b (got {str(model)[:40]!r})")
+    if model in PRICES or model.lower().startswith("claude"):
+        raise GatewayError(f"{model!r} is a cloud model id or the 'local' placeholder; pin the local model's own id")
+    return model
+
+
+class _LoopbackConnection(http.client.HTTPConnection):
+    """Connects to loopback addresses only. The host is resolved here and every non-loopback answer is dropped before
+    a socket opens, so a resolver (or /etc/hosts) that maps "localhost" elsewhere gets no packet, not even a TCP
+    handshake. With no loopback address left, NotLoopback is raised and nothing is sent. The sockaddr connected to is
+    the resolved loopback one, never re-resolved."""
+
+    def connect(self):
+        sys.audit("http.client.connect", self, self.host, self.port)  # as http.client's own connect does
+        infos = socket.getaddrinfo(self.host, self.port, 0, socket.SOCK_STREAM)
+        loop = [ai for ai in infos if is_loopback_ip(str(ai[4][0]).split("%", 1)[0])]
+        if not loop:
+            seen = ", ".join(sorted({str(ai[4][0]) for ai in infos})) or "no address"
+            raise NotLoopback(f"{self.host} resolves to {seen}, not loopback; no connection was made")
+        err: OSError | None = None
+        for family, socktype, proto, _, addr in loop:
+            sock = socket.socket(family, socktype, proto)
+            try:
+                if isinstance(self.timeout, (int, float)):
+                    sock.settimeout(self.timeout)
+                sock.connect(addr)
+            except OSError as e:
+                sock.close()
+                err = e
+                continue
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+            self.sock = sock
+            return
+        raise err
+
+
+class _LoopbackHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_LoopbackConnection, req)
+
+
+def _loopback_opener() -> urllib.request.OpenerDirector:
+    """Plain HTTP plus error handling, nothing else: no ProxyHandler (so http_proxy and friends are ignored), no
+    redirect handler (a 3xx is an error, never a second request), no file, ftp or data schemes."""
+    o = urllib.request.OpenerDirector()
+    for h in (_LoopbackHandler(), urllib.request.HTTPErrorProcessor(), urllib.request.HTTPDefaultErrorHandler()):
+        o.add_handler(h)
+    return o
+
+
+_THINK = re.compile(r"\A\s*<think>.*?</think>\s*", re.S)
+
+
+class LocalBackend:
+    """An OpenAI-compatible chat server on this machine (vLLM, Ollama, llama.cpp, LM Studio), for --local workers.
+
+    POST {base}/chat/completions, urllib only. The base URL must be loopback (checked when built, and every connect
+    keeps only the loopback addresses the name resolves to); environment proxies and redirects are ignored, so a
+    prompt can only reach this machine. The model id is pinned: a request pinned to another model is refused before
+    any network, and so is a reply that says another model answered (strict_model=False for servers that report a
+    fixed name). Tokens come from the reply's `usage`; a reply without it is an error, since the token budget could
+    not be enforced. Cost 0.
+    A leading <think>...</think> block (Qwen3, DeepSeek-R1 on Ollama) is dropped: it is not the persona's answer.
+    """
+
+    def __init__(self, base_url: str, model: str, timeout: float = 120.0, api_key: str | None = None,
+                 strict_model: bool = True, max_response_bytes: int = 8 << 20,
+                 temperature: float | None = None, seed: int | None = None):
+        self.base_url, self.endpoint = loopback_base_url(base_url)
+        self.model = check_local_model_id(model)
+        self.timeout = timeout
+        self.strict_model = strict_model
+        self.max_response_bytes = max_response_bytes
+        self.temperature = temperature
+        self.seed = seed
+        if api_key and (not api_key.isprintable() or any(c.isspace() for c in api_key)):
+            raise GatewayError("local api_key has whitespace or control characters")  # never echo the key
+        self._api_key = api_key or None
+        self._opener = _loopback_opener()
+
+    def __repr__(self) -> str:
+        return f"LocalBackend({self.base_url!r}, model={self.model!r})"
+
+    def _mask(self, text: str) -> str:
+        text = redact(text)
+        return text.replace(self._api_key, "[REDACTED]") if self._api_key else text
+
+    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+        where = f"local model server {self.endpoint}"
+        headers = {"Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        r = urllib.request.Request(self.base_url + path, data=data, headers=headers, method=method)
+        try:
+            with self._opener.open(r, timeout=self.timeout) as resp:
+                raw = resp.read(self.max_response_bytes + 1)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                err = json.loads(e.read(4096))
+                msg = err.get("error", err) if isinstance(err, dict) else err
+                msg = msg.get("message", msg) if isinstance(msg, dict) else msg
+                detail = f": {self._mask(str(msg))[:160]}"
+            except (ValueError, OSError, http.client.HTTPException):
+                pass
+            finally:
+                e.close()
+            hint = " (redirects are not followed)" if 300 <= e.code < 400 else ""
+            raise GatewayError(f"{where} returned HTTP {e.code}{hint}{detail}") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+            reason = getattr(e, "reason", e)
+            raise GatewayError(f"{where} unreachable: {type(reason).__name__}: {self._mask(str(reason))[:120]}") \
+                from None
+        if len(raw) > self.max_response_bytes:
+            raise GatewayError(f"{where} sent more than {self.max_response_bytes} bytes")
+        try:
+            out = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            raise GatewayError(f"{where} returned non-JSON") from None
+        if not isinstance(out, dict):
+            raise GatewayError(f"{where} returned JSON that is not an object")
+        return out
+
+    def __call__(self, req: Request) -> Reply:
+        if req.model != self.model:
+            raise GatewayError(f"pin mismatch: this local backend serves {self.model!r}, the request is pinned to "
+                               f"{req.model!r}")
+        where = f"local model server {self.endpoint}"
+        messages = ([{"role": "system", "content": req.system}] if req.system else []) \
+            + [{"role": "user", "content": req.prompt}]
+        body = {"model": self.model, "messages": messages, "max_tokens": req.max_tokens, "stream": False}
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        if self.seed is not None:
+            body["seed"] = self.seed
+        out = self._request("POST", "/chat/completions", body)
+        served = out.get("model")
+        if self.strict_model and served is not None and served != self.model:
+            raise GatewayError(f"{where} answered as {str(served)[:80]!r}, not the pinned {self.model!r}")
+        try:
+            text = out["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            raise GatewayError(f"{where} reply has no choices[0].message.content") from None
+        if not isinstance(text, str):
+            raise GatewayError(f"{where} reply content is not text")
+        usage = out.get("usage")
+        tin = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+        tout = usage.get("completion_tokens") if isinstance(usage, dict) else None
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (tin, tout)):
+            raise GatewayError(f"{where} reply has no valid usage field, so its tokens cannot be budgeted")
+        finish = out["choices"][0].get("finish_reason") if isinstance(out["choices"][0], dict) else None
+        stop = {"length": "max_tokens", "content_filter": "refusal"}.get(finish, str(finish or ""))
+        return Reply(_THINK.sub("", text, count=1), tin, tout, stop)
+
+    def models(self) -> list[str]:
+        """Model ids the server lists at GET {base}/models (vLLM, Ollama, llama.cpp and LM Studio all serve it)."""
+        data = self._request("GET", "/models").get("data")
+        if not isinstance(data, list):
+            raise GatewayError(f"local model server {self.endpoint} gave no model list")
+        return sorted({str(m["id"]) for m in data if isinstance(m, dict) and "id" in m})
+
+    def preflight(self) -> None:
+        """Fail before a run spends anything if the server is down or does not serve the pinned model. No prompt."""
+        served = self.models()
+        if self.strict_model and self.model not in served:
+            raise GatewayError(f"local model server {self.endpoint} does not serve the pinned model {self.model!r} "
+                               f"(it serves: {', '.join(served[:8]) or 'nothing'})")
+
+
+def parse_local(spec: str, **kw) -> LocalBackend:
+    """`MODEL@URL`, as the --local flag takes it, e.g. `qwen3:8b@http://127.0.0.1:11434/v1`."""
+    model, sep, url = spec.rpartition("@")
+    if not sep or not model or not url:
+        raise GatewayError("--local takes MODEL@URL, e.g. qwen3:8b@http://127.0.0.1:11434/v1")
+    return LocalBackend(url, model, **kw)
+
+
+@dataclass(frozen=True)
+class Route:
+    """One place a role's calls can go: a backend and the exact model id it is pinned to."""
+    backend: Backend
+    model: str
+
+    @property
+    def local(self) -> bool:
+        return isinstance(self.backend, LocalBackend)
+
+
+_SENTENCES = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _json_objects(text: str) -> list[dict]:
+    """Every JSON object that decodes at a "{" of text, outermost first (nested ones are inside them). This is a
+    superset of what a reply parser that takes a fenced or bare object (plan.extract_json, used by run.py) can read."""
+    dec, out, i = json.JSONDecoder(), [], text.find("{")
+    while i != -1:
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except ValueError:
+            end = i + 1
+        else:
+            out.append(obj)
+        i = text.find("{", end)
+    return out
+
+
+class PersonaTaint:
+    """Fingerprints of persona text, so text bound for a non-local backend can be scrubbed of it.
+
+    Two kinds of match, both literal, each raw and JSON-escaped (once and twice), and each also with "<" escaped the
+    way the prompt builders fence data (&lt; and \\u003c):
+    - Whole answer values of any length, as quoted tokens: "<value>". That is how downstream code quotes answers
+      (report.md writes objections as - "<text>"; the judge json.dumps each answer), so a 4-character answer is
+      caught where it is quoted, while the same word elsewhere is left alone. A value is what run.py keeps: the
+      reply itself, or str() of each JSON value in it (so 4 is kept as "4").
+    - Pieces of min_len characters or more (whole strings, lines, sentences) anywhere, quoted or not.
+    A short answer pasted unquoted, cut mid-sentence or paraphrased is not caught; the current prompt builders do
+    none of these. Over-scrubbing is the safe failure.
+    """
+
+    MARK = "[persona text withheld: local mode]"
+    _QUOTED = '"' + MARK + '"'
+
+    def __init__(self, min_len: int = 16):
+        self.min_len = min_len
+        self._forms: dict[str, str] = {}  # form -> what replaces it
+        self._ordered: list[tuple[str, str]] | None = []  # longest first; None until the next scrub sorts it
+        self._lock = threading.Lock()
+
+    def __len__(self) -> int:
+        return len(self._forms)
+
+    def _merge(self, forms: dict[str, str]) -> None:
+        # Prompt builders fence data by escaping "<" (plan.as_data: &lt;, plan.json_data: \u003c), so each form is
+        # also kept in those two spellings.
+        spelled: dict[str, str] = {}
+        for f, rep in forms.items():
+            for v in (f, f.replace("<", "&lt;"), f.replace("<", "\\u003c")):
+                spelled[v] = max(spelled.get(v, rep), rep, key=lambda r: (len(r), r))
+        with self._lock:
+            for f, rep in spelled.items():
+                old = self._forms.get(f)
+                new = rep if old is None else max(old, rep, key=lambda r: (len(r), r))  # independent of call order
+                if new != old:
+                    self._forms[f] = new
+                    self._ordered = None  # sorted at the next scrub: workers add often, the cloud scrubs rarely
+
+    def _add(self, pieces) -> None:
+        forms = {}
+        for p in pieces:
+            p = p.strip()
+            if len(p) >= self.min_len:
+                once = {p, json.dumps(p)[1:-1], json.dumps(p, ensure_ascii=False)[1:-1]}
+                for f in once | {json.dumps(x, ensure_ascii=a)[1:-1] for x in once for a in (True, False)}:
+                    forms[f] = self.MARK
+        self._merge(forms)
+
+    def _add_quoted(self, values) -> None:
+        forms = {}
+        for v in values:
+            for s in {v, v.strip()}:
+                if not s.strip():
+                    continue  # an empty answer says nothing, and "" is everywhere in JSON
+                for q in ('"' + s + '"', json.dumps(s), json.dumps(s, ensure_ascii=False)):
+                    forms[q] = self._QUOTED
+                    for esc in (json.dumps(q)[1:-1], json.dumps(q, ensure_ascii=False)[1:-1]):
+                        forms[esc] = json.dumps(self._QUOTED)[1:-1]
+        self._merge(forms)
+
+    def add_whole(self, text: str) -> None:
+        """The exact string only: a worker prompt, whose parts (offer, questions) are the cloud's own text."""
+        self._add([text])
+
+    def add_lines(self, text: str) -> None:
+        """The string and each line: a persona system prompt, whose PROFILE_JSON line is the persona spec."""
+        self._add([text, *text.splitlines()])
+
+    def add_answer(self, text: str) -> None:
+        """A persona's reply: the reply and every JSON value in it as whole quoted values of any length, and the
+        reply, its strings, and their lines and sentences as pieces."""
+        strings, values = [text], []  # every string is a value too; the reply itself is what run.py keeps if not JSON
+        for obj in _json_objects(text):
+            values += [v if isinstance(v, str) else str(v) for v in obj.values()]  # run.py keeps str(value)
+            stack = [obj]
+            while stack:
+                v = stack.pop()
+                if isinstance(v, str):
+                    strings.append(v)
+                elif isinstance(v, dict):
+                    stack.extend(v.values())
+                elif isinstance(v, list):
+                    stack.extend(v)
+        self._add_quoted(values + strings)
+        self._add([piece for s in strings for piece in (s, *_SENTENCES.split(s))])
+
+    def scrub(self, text: str) -> tuple[str, int]:
+        """Replace every fingerprinted span with MARK (quoted where the span was quoted). Returns (text, spans)."""
+        with self._lock:
+            if self._ordered is None:
+                self._ordered = sorted(self._forms.items(), key=lambda kv: (-len(kv[0]), kv[0]))
+            forms = self._ordered
+        n = 0
+        for f, rep in forms:
+            if f in text:
+                n += text.count(f)
+                text = text.replace(f, rep)
+        return text, n
+
+
+def _tally() -> dict:
+    return {"calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0}
+
+
+@dataclass
+class RoutedGateway(Gateway):
+    """A Gateway that sends chosen roles elsewhere: for --local, workers to a loopback server; planner, writer and
+    judge stay on the default backend.
+
+    routes: role -> one or more LocalBackend or Route. With several, each persona (the request's system prompt) goes
+    to one route by a stable hash, so a persona keeps one model family across every question, framing and control
+    in a run: mixing families inside a persona would confound the order and wording controls.
+    private_roles: roles whose text must stay on this machine. Each needs routes, all local. What those calls sent
+    and got back is fingerprinted and scrubbed from anything later sent to a non-local backend (the judge quotes
+    persona answers), so the promise holds whatever the downstream prompt builders do.
+
+    Accounting: each call is priced by the model it ran on (local: 0); the budget estimate is kept per (role, model),
+    so a free local call never hides the cost of the next paid one; local tokens count toward the token budget.
+    by_role adds the role's model (several joined by "+"), a per-model breakdown and the number of local calls.
+    """
+
+    routes: dict = field(default_factory=dict)
+    private_roles: frozenset = frozenset()
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.private_roles = frozenset(self.private_roles)
+        self._routes: dict[str, tuple[Route, ...]] = {}
+        for role, rs in sorted(self.routes.items()):
+            if role not in self._pins:
+                raise GatewayError(f"unknown role {role!r}")
+            if role in (self.pins or {}):
+                raise GatewayError(f"role {role!r} is pinned twice: by pins and by its routes")
+            items = []
+            for r in (rs if isinstance(rs, (list, tuple)) else [rs]):
+                if isinstance(r, LocalBackend):
+                    r = Route(r, r.model)
+                if not isinstance(r, Route):
+                    raise GatewayError(f"a route for {role!r} must be a LocalBackend or Route(backend, model)")
+                if r.local and r.model != r.backend.model:
+                    raise GatewayError(f"route for {role!r} pins {r.model!r} on a backend serving {r.backend.model!r}")
+                if not r.local and r.model not in PRICES:
+                    raise GatewayError(f"unknown model {r.model!r} for role {role!r}")
+                items.append(r)
+            models = [r.model for r in items]
+            if not items or len(set(models)) != len(models):
+                raise GatewayError(f"role {role!r} needs one or more routes with distinct models (got {models})")
+            self._routes[role] = tuple(items)
+        for role in sorted(self.private_roles):
+            if role not in self._routes or not all(r.local for r in self._routes[role]):
+                raise GatewayError(f"private role {role!r} needs local routes only; it must never fall back to a "
+                                   f"non-local backend")
+        self._local_models = {r.model for rs in self._routes.values() for r in rs if r.local}
+        self._taint = PersonaTaint() if self.private_roles else None
+        self._by_model: dict[tuple[str, str], dict] = {}
+        self._withheld: dict[str, int] = {}
+
+    def model_for(self, role: str) -> str:
+        rs = self._routes.get(role)
+        return "+".join(r.model for r in rs) if rs else super().model_for(role)
+
+    def route_for(self, role: str, system: str = "") -> Route | None:
+        """The route a call takes (None: the default backend). A pure function of (role, system prompt)."""
+        rs = self._routes.get(role)
+        if not rs:
+            return None
+        if len(rs) == 1:
+            return rs[0]
+        return rs[int.from_bytes(hashlib.sha256(system.encode()).digest()[:8], "big") % len(rs)]
+
+    def _usd(self, model: str, tin: int, tout: int) -> float:
+        return 0.0 if model in self._local_models else self.cost(model, tin, tout)
+
+    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
+        route = self.route_for(role, system)
+        model = route.model if route else self.model_for(role)
+        backend = route.backend if route else self.backend
+        local = bool(route and route.local)
+        if role in self.private_roles and not local:  # unreachable by construction; kept as a last line
+            raise GatewayError(f"refusing to send private role {role!r} off this machine")
+        withheld = 0
+        if self._taint is not None and not local:
+            prompt, a = self._taint.scrub(prompt)
+            system, b = self._taint.scrub(system)
+            withheld = a + b
+        req = Request(role=role, model=model, prompt=prompt, system=system,
+                      max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model))
+        key = f"{role}@{model}"
+        with self._lock:
+            self._check_budget(key)
+        reply = backend(req)
+        if self._taint is not None and role in self.private_roles:
+            self._taint.add_lines(system)
+            self._taint.add_whole(prompt)
+            self._taint.add_answer(reply.text)
+        usd = self._usd(model, reply.input_tokens, reply.output_tokens)
+        tok = reply.input_tokens + reply.output_tokens
+        with self._lock:
+            self.spent_usd += usd
+            self.spent_tokens += tok
+            self._last_cost[key] = (usd, tok)
+            for t in (self._roles.setdefault(role, _tally()), self._by_model.setdefault((role, model), _tally())):
+                t["calls"] += 1
+                t["input_tokens"] += reply.input_tokens
+                t["output_tokens"] += reply.output_tokens
+                t["usd"] += usd
+            if withheld:
+                self._withheld[role] = self._withheld.get(role, 0) + withheld
+            kind = self._count_incident(role, reply)
+            if self.log_path is not None:
+                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16],
+                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens, "usd": usd,
+                       "local": local, "effort": req.effort, "max_tokens": req.max_tokens}
+                if kind:
+                    row["incident"] = kind
+                if local:
+                    row["endpoint"] = backend.endpoint
+                if withheld:
+                    row["withheld"] = withheld
+                Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
+                with Path(self.log_path).open("a") as f:
+                    f.write(redact(json.dumps(row, sort_keys=True)) + "\n")
+        return reply.text
+
+    def by_role(self) -> dict[str, dict]:
+        """Per-role totals with the model(s) each role ran on. USD is recomputed per model from summed tokens."""
+        out = {}
+        for role, v in sorted(self._roles.items()):
+            models = {}
+            for (r, m), t in sorted(self._by_model.items()):
+                if r == role:
+                    models[m] = {**t, "usd": round(self._usd(m, t["input_tokens"], t["output_tokens"]), 8),
+                                 "local": m in self._local_models}
+            out[role] = {**v, "usd": round(sum(t["usd"] for t in models.values()), 8), "model": self.model_for(role),
+                         "local_calls": sum(t["calls"] for t in models.values() if t["local"]), "models": models}
+        return out
+
+    def privacy(self) -> dict:
+        """What stayed on this machine, for the report: private roles, every route, and how many persona-text spans
+        were withheld from each non-local role."""
+        return {"private_roles": sorted(self.private_roles),
+                "routes": {role: [{"model": r.model, "local": r.local,
+                                   **({"endpoint": r.backend.endpoint} if r.local else {})} for r in rs]
+                           for role, rs in sorted(self._routes.items())},
+                "withheld_spans": dict(sorted(self._withheld.items())),
+                "fingerprints": len(self._taint) if self._taint is not None else 0}
+
+    def preflight(self) -> None:
+        """Check every local server is up and serves its pinned model, before any paid call is made."""
+        seen: set[int] = set()
+        for rs in self._routes.values():
+            for r in rs:
+                if r.local and id(r.backend) not in seen:
+                    seen.add(id(r.backend))
+                    r.backend.preflight()

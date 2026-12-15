@@ -17,3 +17,18 @@
   model download; runs stay offline.
 - In flight: slices web+security, backtest harness, dream pass, local worker backend (implement, two reviewers,
   fixer, verifier); backtest candidate research (post-cutoff crowdfunding and Show HN outcomes) for owner review.
+
+## 2026-12-15
+
+- Playbook v2 kit from DeconvFFT/aiengineerhq main (3a1f932) committed f642487, with notes/model-check.md and its
+  tested checker scripts/model_check.py. v1's research/ files kept pending the owner; hooks not wired.
+- M4 (backtest harness, read-only web UI, local worker backend, CLI) and M5 (dream pass) integrated, plus the harness
+  changes from the unhobbling audit (notes/audit/harness-audit.md). One commit, because cli.py, gateway.py and
+  tests/test_cli.py carry both milestones and a split tree would not be the one that was tested.
+- Evidence: full gate (scripts/check.sh) passes with no xfail; user-path transcript
+  notes/evidence/2026-12-15-m4-m5-cli-smoke.txt from scripts/smoke_cli.sh (mock backend, every exit code as expected).
+- Not run: anything on real models (spends the owner's subscription), TLC on specs/dream_gate.tla (no jar).
+- Backtest candidate hosts (HN, Kickstarter, Indiegogo, Gamefound) were declined by the owner on 2026-12-09; the real
+  backtest set (O1) waits on the owner. Open decisions and code items: notes/open-items.md.
+- Harness audit check: one finding still missing (usage not logged by billing class) and three note fixes; taken up
+  in the next coding round with the C-items from notes/open-items.md.

@@ -1,0 +1,124 @@
+# Open items (integration unit, 2026-12-15)
+
+One list of what is still open after the slice, harness and audit units were joined up. Sources:
+`notes/slices/backtest.md`, `dream.md`, `local-backend.md`, `web-security.md`, `notes/audit/harness-audit.md`, and
+the final checks' problem lines. Each item is either done, with the test that shows it, or open, with who decides and
+a recommended answer.
+
+## Answer first
+
+- **M4 and M5 now run end to end through the CLI on the plain mock backend.** The commands are below. The checks
+  were run on scratch copies; the mock makes no network call. The probe drops nothing, and the sealed test scores
+  once and refuses a second plain run. The dream pass files a pattern, `approve` applies it, MEMORY.md lists it, and
+  a second approve is refused (exit 2).
+- **No strict xfail is left in `tests/`.** Two markers were deleted because their defects are fixed: the plain-mock
+  probe, and the library-level `--local` memory refusal.
+- **What is left is mostly yours:** the real backtest set (T4.2), real runs on your subscription (T4.3 and the
+  measurements), two statistics choices that depart from SPEC 5.3, three `--local` questions, the TLC jar, and the
+  M6 stop.
+- **Code items left open are small and none blocks M4 or M5.** Each has a recommendation below.
+
+## How to run M4 and M5 (checked on the mock backend, 2026-12-15)
+
+Swap `--backend mock` for `claude-cli` (or `record:<file>`) only after you decide to spend. Exit codes: 0 ok, 1 gate
+closed, 2 usage or refused review action, 5 refused or stopped, 6 an unexpected error (never a closed gate).
+
+```
+# M4 (backtest), on a copy of fixtures/backtest/synthetic-v1
+ideasim backtest split set                                   # frozen and unchanged; sealed test: not scored yet
+ideasim backtest selfcheck --n-pos 20 --n-neg 20             # the gate's power at your planned size; no model
+ideasim backtest probe set --backend mock --out out          # "no model named an outcome correctly", rc 0
+ideasim backtest evaluate set --backend mock --split dev --out out ...     # gate CLOSED (dev split; synthetic), rc 0
+ideasim backtest evaluate set --backend mock --split test --out out ...    # scores the sealed test once, rc 0
+ideasim backtest gate out/backtest/set-test --set set        # "ledger recorded this file as scoring attempt 1", rc 1
+ideasim backtest evaluate set --split test ...               # refused: already scored, needs --force-reason, rc 5
+
+# M5 (dream)
+ideasim ingest --memory mem <seed docs>
+ideasim run <idea> --backend mock --memory mem               # twice, with different --seed
+ideasim dream --backend mock --memory mem --now <ISO time>   # "waiting for review: pattern-offer-self-serve-..."
+ideasim proposals --memory mem --status all
+ideasim approve --memory mem <id> --now <ISO time>           # "applied"; MEMORY.md lists the note; a 2nd approve: rc 2
+```
+
+Transcripts: `/tmp/claude-0/s/211866069032/scratchpad/integ/smoke/m4.txt` and `m5.txt`. The same flows are tested
+through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
+
+## Decisions for the owner
+
+| # | Decision needed | Recommended answer | Why, and what it costs |
+|---|---|---|---|
+| O1 | **T4.2: the real backtest set.** Build `items.jsonl` (`synthetic: false`, source URLs, an `outcome_definition` per item), probe the candidates, then freeze once. | Aim for the top of SPEC's size range or beyond. Run `backtest selfcheck` at the planned split size first. Back up `SEALED_LEDGER.jsonl` with every copy of the set. | Power is low at realistic sizes. At 20/20, a real AUROC gain of 0.08 passes each gate comparison about 26% of the time. Losing the ledger's tail silently reopens the sealed test (backtest.md, Limits). |
+| O2 | **The paired test departs from SPEC 5.3.** It is DeLong with conservative t degrees of freedom, not a paired bootstrap. | Keep DeLong. | The bootstrap broke the gate's 0.1 false-open bound (0.136 at 7/5). DeLong keeps it (0.045-0.055 in the reviewer's world). backtest.md has the tables. |
+| O3 | **Gate level: 0.06 per baseline**, against SPEC's 0.1 for validation. | Keep 0.06. | It keeps the false-open rate at or under 0.1. Raising it, or going back to Welch df, buys power and loses the bound. |
+| O4 | **T4.3: real backtest runs on your subscription.** | Start with the dev split and `--backend record:<file>`, and set `--budget-usd-total`. | About 292 calls per mock-sized run. The sealed test scores once. A forced re-score cannot open the gate. |
+| O5 | **M6 stop.** PLAN.md: "Stop before M6 and ask the owner." | M6 starts only after a real sealed scoring with the gate OPEN, and your go. | The gate is CLOSED on every synthetic set by design. |
+| O6 | **TLC for `specs/dream_gate.tla`.** There is no `tla2tools.jar` on this machine, and downloads are off. | Supply the jar (an install you approve), then run TLC once on `specs/dream_gate.cfg`. | A Python transliteration checks every reachable state of the same bound. It is not a check of the .tla text itself. |
+| O7 | **`--local`, question 1: the judges get persona answers redacted** (local-backend.md). | Keep redaction. Done here: the report now says so (see D5). | Routing the judge locally is weaker. Sending answers breaks "no persona text leaves the machine". |
+| O8 | **`--local`, question 2: `--local` with `--memory`** is refused, in the CLI and now in `run.run` too. | Keep the refusal until answer events from local workers are tagged `local_only` and `dream.py` keeps them out of model prompts and MEMORY.md (C9). | Without that tagging, a later cloud dream pass quotes local answers. |
+| O9 | **`--local`, question 3: `strict_model` on by default.** | Yes. Add a `--local-loose` flag only if a server needs it. | The pin is the point. Old llama.cpp builds that report a fixed model name would be refused. |
+| O10 | **`--local` in `backtest evaluate`, and the second-family diversity question for M4** (web-security problem 2). | Decide after the first real M4 run. If yes: add a `hybrid_local` predictor that takes local routes, and probe the local model for leakage too. | It changes what M4 measures. It needs a local model installed (an install you approve). Only MockSim has answered behind the loopback server so far. |
+| O11 | **Seed-excerpt retrieval** (web-security finding 4). `Context.memory_text` ANDs every word of title and category, so a seed excerpt almost never reaches the planner. | Switch to OR ranked by bm25, keeping the existing cap (4 chunks, 600 characters each, `run.py` `memory_text`). Then one owner run checks which seed text reaches the cloud planner. | SPEC 4.4 allows seed excerpts to reach the planner. More of your seed text would go to the cloud than today, so it is your call. |
+| O12 | **Web UI: HTTP Basic with the token as password, as a third channel.** The brief names "Bearer or cookie" (web-security, Design decisions). | Keep it. | It is the only header a browser sends without script. Cross-site reuse is covered by the Sec-Fetch-Site and Origin checks, `Cross-Origin-Resource-Policy: same-origin`, no CORS, and a read-only UI. The note asks reviewers to look hardest here. |
+| O13 | **L4: `CLAUDE_CODE_MAX_OUTPUT_TOKENS` in the CLI child environment.** The security test pins the child environment to a fixed allow-list. | Add it: `env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(req.max_tokens)` in `ClaudeCLIBackend.__call__`, and the name in the test's allowed set. | It carries no secret. Without it, the Claude route has no per-request output backstop. It widens a pinned allow-list, so it is your call. |
+| O14 | **L1: two of the three judge checks are facts of the rendered report** (controls passed, caveats present). | Move both to code, and keep the model for `no_absolute_market_claims`. | The checklist is the product's judge spec. Code already flags failed controls (`report.finalise`). |
+| O15 | **Measurements that need real calls** (harness audit M1-M4, Step 7, L6, residual risks). M1: effort per role (the `--effort` flag now exists, see D11). M2: share of `cut_off` per role. M3: p99 call time per role. M4: spend against the caps. Step 7: one finding at a time on the dev split. L6: escapes echoed into answers. Also: one real call to confirm the CLI's `stop_reason` field, and a comparison against a recorded pre-change run, because explicit effort may differ from the CLI's old default. | Batch them into one budgeted measurement session after O4 starts. Record first, compare against a recorded pre-change run, and keep the sealed test sealed. | Each one spends your subscription. |
+| O16 | **The playbook diff** (`notes/audit/playbook.diff`). | Drop it. The v2 playbook superseded it (`notes/audit/playbook-audit.md`, first lines). | Re-check against v2 before proposing any finding again. |
+
+## Decisions left to code (the next coding unit can take these; none blocks M4 or M5)
+
+| # | Item | Recommended answer | File owner |
+|---|---|---|---|
+| C1 | **Wiring 2: add `leak_probe` to `gateway.PINNED`** (optional). | Leave it out. The backtest pins the probe per model. Adding it would also make `--effort leak_probe=...` legal, with no caller. | gateway.py |
+| C2 | **The backtest ledger after a hard kill.** A SIGKILL in the roughly 0.1 s CPU-only window between `open_sealed` and the first output write counts as a scoring. | Keep it conservative as documented. An fsynced `writing` marker would close the window, but it adds a ledger kind that the CLI's ledger reader (C3) must learn. | backtest.py |
+| C3 | **`cli._bt_split` and `cli._bt_gate` read ledger entry kinds directly.** | Add a public `Ledger` helper (`status()`, `scoring_of(sha)`) and have the CLI call it, before any ledger format change. | backtest.py, cli.py |
+| C4 | **The round-one 13-mutant backtest check was not re-run after round two.** | Re-run the 11 that still apply (mutants 3 and 4 targeted the replaced bootstrap). The integration unit's 14 new mutants on I1/I2 code were all caught (`integ/mut_i1_i2.txt`). | tests |
+| C5 | **MEMORY.md after an approval** is re-rendered after the approval transaction commits. A crash in between leaves MEMORY.md one change behind until the next approval or pass. | Write a `memory_md_dirty` flag in `meta` inside the transaction. Clear it after the render, and re-render at store open when it is set. | dream.py; memory.py (a new method only) |
+| C6 | **A mined pattern can quote "[redacted]"** when the owner redacted that line. | Skip redacted lines when mining picks quotes. The gate already holds, because the pattern still waits for approval. | dream.py |
+| C7 | **Web finding 3: seed text laundered through worker answers into a promotable `run` note.** | In `MemoryStore.promote`, refuse a `run` or `owner` note whose body or any evidence quote shares a verbatim span of 40 or more characters with a `seed`, `tool` or `web` chunk. Today the owner-review gate is the only stop. | memory.py (changes an existing method, so not this unit's) |
+| C8 | **`RecordedBackend` cannot wrap a private route**, so `--local` runs cannot be replayed. | Add a recorded LocalBackend wrapper when O10 is taken up. | gateway.py |
+| C9 | **`local_only` tagging** (needed before O8 can be lifted). | Tag answer events from private routes in `run.py`, and filter them out of `dream.py` model prompts and the MEMORY.md renderer. Test it with the reviewer's e2 and e3 flows. | run.py, dream.py, memory.py |
+| C10 | **`PRICES["local"]` is unused.** | Leave it. A local pin is priced 0 through its route. | gateway.py |
+| C11 | **The egress guard blocks torch's `ldconfig`, `gcc` and `ld` launches** in a fresh process (the neural scorer's import). | Leave it. No test fails, and `assert_guarded` tolerates only blocked `subprocess.Popen`, never a socket or lookup. | egress.py |
+| C12 | **Harness flags L2, L3, L5.** L2: the judge's `notes` are asked for and then dropped. L3: planner-written questions reach workers unfenced. L5: an empty system prompt would get the CLI's default. | L2: store `notes` in `rep["judge"]["lenses"]`. L3: measure first (fencing changes every worker prompt). L5: assert a non-empty system prompt in `ClaudeCLIBackend`. | judge.py, run.py, gateway.py |
+| C13 | **`wiki-uncapped` is caught only by randomly generated examples** (dream.md, Limits). | Pin one `@example` with a wiki page over its cap, as was done for P3 (D7). | tests |
+| C14 | **Web limits:** the timing tests (drip, cap) use 0.8-2.5 s windows; the connection cap counts connections, not clients; two `evaluate` commands started at the same moment could pick the same output folder. | Folder: create it with `mkdir(exist_ok=False)` and retry the suffix. Leave the other two documented. | cli.py, web.py |
+| C15 | **Residual risks to watch, no change now:** `--system-prompt-file` is a hidden CLI option and a future CLI could drop it (it would fail loudly); a vLLM server whose `max_model_len` is under the prompt plus 8192 rejects worker calls (lower `MAX_TOKENS["worker"]` for that server); recordings made before efforts were keyed are not replayed (fails loudly); a new reply field compared with fenced input needs `plan.from_data`. | Keep watching. | - |
+| C16 | **`rechecks-wrong-notes`** is the one uncaught dream mutant. | Nothing to do. It is equivalent: `_select` picks only active notes (dream.md, D2). | - |
+
+## Done in this unit (with the test that shows it)
+
+| # | Item (source) | Test |
+|---|---|---|
+| D1 | MockSim answers `leak_probe` (backtest wiring 1). The strict xfail on the plain-mock probe is deleted. | `tests/test_integration.py::test_mocksim_answers_the_leak_probe_without_claiming_to_know_any_outcome`, `::test_backtest_probe_and_evaluate_run_end_to_end_on_the_plain_mock_backend`, `tests/test_cli.py::test_backtest_probe_on_the_plain_mock_backend` (marker deleted) |
+| D2 | A real set's first sealed scoring whose gate is closed by construction is refused before the ledger opens: `selfcheck_worlds=0`, or the predictors leave out the hybrid or a gate baseline. Also refused: `selfcheck_fpr_worlds < 1` while the self-check runs (it divided by zero). | `test_a_first_sealed_scoring_whose_gate_is_closed_by_construction_is_refused_before_the_ledger_opens[5 cases]`, `test_once_the_sealed_test_is_spent_a_forced_rescore_is_not_refused_for_a_closed_gate`, `test_the_cli_refuses_a_sealed_scoring_with_the_selfcheck_off_before_any_model_call`, `test_a_selfcheck_with_no_false_positive_worlds_is_refused_before_any_model_call` |
+| D3 | Final-check nits B3 and B2: metrics record the ledger head, and the self-check gets the scored split's own predictions. | `test_metrics_record_the_ledger_head_that_the_scoring_chained_to`, `test_evaluate_gives_the_selfcheck_the_scored_splits_own_predictions` |
+| D4 | `run.run` refuses `memory_dir` with a gateway that keeps persona text local (local-backend "Library path"). The strict xfail is deleted. | `tests/test_local_backend.py::test_a_local_run_refuses_a_memory_store_through_the_library_too` (marker deleted) |
+| D5 | `rep["privacy"] = gw.privacy()` and a "Local mode: ..." report caveat (local-backend follow-ups 2 and 3). This was done in `run.py`, not `report.py`, because the caveat goes through the existing caveats list. | `tests/test_integration.py::test_run_local_with_controls_and_judges_on_withholds_every_persona_answer_from_the_cloud` |
+| D6 | Losing `private_roles={"worker"}` in `cli.py` is now caught: `run --local` with controls and judges on, through `cli.main` (final-check item 3). | same test: no persona answer reaches a cloud prompt, the judge prompt holds the marker, and `privacy.private_roles == ["worker"]` |
+| D7 | Dream mutants `p3-demote-stale` and `p3-renderer-lists-inactive` are pinned by two `@example`s on P3 (final-check item 2), and the gate machine's MEMORY.md invariant now also requires `status == "active"`. | `tests/test_dream.py::test_property_nothing_gated_applies_without_approval`; before/after table in `notes/slices/dream.md`, "Integration (12-15)" |
+| D8 | Three taint layers in `RoutedGateway` are pinned (final-check item 4): `add_lines(system)`, `add_whole(prompt)`, and the `ensure_ascii=False` JSON quote form. | `test_a_line_of_a_persona_system_prompt_is_withheld_from_a_cloud_role`, `test_a_whole_worker_prompt_is_withheld_but_its_parts_are_the_clouds_own_text`, `test_a_short_answer_quoted_as_json_without_ascii_escapes_is_withheld` |
+| D9 | An unexpected exception in any command exits 6 with its traceback, never 1, which means "gate closed" (final-check item 5). | `test_an_unexpected_error_exits_with_its_own_code_not_the_closed_gate_code` (evaluate, selfcheck, run) |
+| D10 | Backtest wiring 3 (no change needed) and wiring 4 (the CLI). Web-security problem 1 (the plain-mock KeyError). | `tests/test_cli.py` backtest tests; D1 |
+| D11 | `--effort ROLE=LEVEL` on `run`, `dream` and `backtest evaluate`. `BacktestConfig.efforts` is recorded in `metrics.json`. This is the harness audit's "changes another owner applies", item 3, and it makes M1 runnable. | `test_effort_can_be_set_per_role_from_the_command_line_for_runs_and_backtests` (5 of 5 mutants caught, `integ/mut_effort.txt`) |
+| D12 | Done by earlier units, checked here: security findings 1 (system prompt out of argv) and 2 (data blocks fenced); dream D6 CLI; local-backend CLI wiring. | `tests/test_security.py::test_claude_cli_argv_never_holds_system_prompt_text_or_a_secret_in_it`, `::test_seed_text_cannot_close_the_planner_memory_data_block`; `tests/test_cli.py::test_dream_proposals_approve_the_owners_review_loop_from_the_command_line`, `::test_reject_and_a_stale_approval_from_the_command_line`, `::test_run_local_stops_cleanly_on_a_down_or_non_loopback_server_and_refuses_memory` |
+
+Mutation evidence for this unit, each mutant on a scratch copy: I1/I2 caught 14 of 14, I5 caught 10 of 10, and
+`--effort` caught 5 of 5. The dream pins are in D7. Outputs are under `/tmp/claude-0/s/211866069032/scratchpad/integ/`.
+
+## Strict xfails still present
+
+None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test_cli.py` plain-mock probe and
+`test_local_backend.py` library refusal) were deleted with their fixes (D1, D4); no assertion changed.
+
+## Gate
+
+`bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,
+after every code and test change of this unit (the last was backtest.py at 02:32:50): `603 passed in 232.37s`,
+exit 0, no xfail and no skip. Before this unit's changes, the same gate gave exit 0 with 2 strict xfails
+(`integ/gate_baseline.txt`). The dream files alone
+give `76 passed in 60.01s`. Changes to existing tests:
+- deleted the two strict xfail markers (D1, D4);
+- added two `@example`s to P3 (D7);
+- tightened one gate-machine invariant (D7).
+No assertion was removed or loosened.

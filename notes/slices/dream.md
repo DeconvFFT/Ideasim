@@ -1,0 +1,992 @@
+# Slice: dream
+
+The dream pass (M5; SPEC 4.2, 4.3; PLAN T5.1-T5.2): offline consolidation of the local memory store, with a review
+gate. Files: `src/ideasim/dream.py` (new, 1306 lines), `src/ideasim/memory.py` (135 lines added, 0 removed or
+changed), `tests/test_dream.py` (new, 66 cases), `tests/test_dream_gate_model.py` (new, 10 cases including the state
+machine), `specs/dream_gate.tla` and `specs/dream_gate.cfg` (new).
+
+**Status: done.** The one open item is the owner's: TLC needs a `tla2tools.jar`, which is not on this machine.
+- **Round 3 of the independent check (12-09, round 6 here).** Four of the checker's 19 new mutants survived both
+  dream test files at seeds 4242, 9191 and 5, and its scenarios showed each one is reachable:
+  - `renderer-bytes-off-by-one` and `renderer-header-uncounted`: the store's renderer wrote a 25,601-byte MEMORY.md,
+    over the budget, and P4 passed. My round-4 claim, below, that the renderer's byte budget was covered was wrong.
+  - `revalidate-skips-merge`: a waiting merge whose note the owner edited stayed `waiting` after a pass.
+  - `model-pid-per-pass`: a delete the owner rejected was filed again once the drafter looked at its note again.
+
+  New tests close all four; only tests changed. I also wrote 9 mutants of the same kinds, and looked for catches
+  that hang on random examples: `merge-copies-two-rows` (the checker's, caught at 4242 only) and three older mutants
+  now fail pinned examples. Round 6 put all 95 mutants on copies of the files at seeds 4242 and 9191: `187 of 190`
+  caught. Round 6b put them on the final files at seed 5: `94 of 95` caught. The misses are `rechecks-wrong-notes`
+  (equivalent) and `merge-copies-two-rows` at 9191, which round 6 ran before its pinned examples existed (D2,
+  "Round 6").
+- **Round 2 of the independent check (12-09).** Two of the checker's mutants survived: `silent-model-merge` (P3) and
+  `pointer-counts-chars` (P4). Both are now caught at every seed tried. I also wrote 21 mutants of my own aimed at the
+  same kinds of gap. That search found more gaps, and new tests closed each one:
+  - the gate's precondition for merge targets and for patterns;
+  - the pass's revalidation of waiting rows (for edits; round 6 adds every other kind);
+  - which notes MEMORY.md may list;
+  - the byte and line budgets of the store's renderer. (Correction, round 6: what round 4 pinned was the
+    renderer's line limit and its byte counting of 2-byte text, not its byte boundary; round 6 closes that.)
+
+  The final run (round 5, seeds 5 and 6, each run in its own copy) put all 67 mutants on the final files: `132 of
+  134 mutant runs caught`. The only miss is `rechecks-wrong-notes` at both seeds, and it is equivalent (D2). No run
+  was caught by the machine alone.
+- **A false failure, fixed.** A stress run found that the machine rule `owner_redacts_a_quote_approves_then_puts_it_back`
+  could pick a pattern whose quote is `"[redacted]"`, which made its premise false. The rule now skips such changes.
+  No assertion changed (D2, "A false failure").
+- Only tests changed in rounds 4-6. `dream.py` (`72e45efd`), `memory.py` (`ef5de837`), `dream_gate.tla`
+  (`dd77d97d`) and `dream_gate.cfg` (`63926e5c`) are byte-identical to what round 5 checked (D3) and to the copies
+  taken at the start of round 6 (`dream_r3/orig/`).
+- TLC was not run: there is no `tla2tools.jar` on this machine (`/usr/bin/java` exists), and downloads are off.
+  A Python transliteration of the spec checks every reachable state of the same bound instead (below).
+- The CLI is wired: `ideasim dream --force`, `proposals`, `approve` and `reject`. I wrote the exact patch for
+  `cli.py` (D6), and the cli.py owner applied it at 12-09 02:37-02:38, with its own two tests in
+  `tests/test_cli.py`. Against the live tree, both of those tests pass, and so does my suggested test (D6).
+
+Full gate, `bash scripts/check.sh -o addopts= -q -p no:cacheprovider` on the shared tree, 12-09 09:22-09:25, after
+every change of round 6: `538 passed, 4 xfailed in 165.87s`, exit 0. No xfail is in a dream file (the markers are in
+`test_cli.py`, `test_local_backend.py` and `test_security.py`): both dream files give `76 passed` with none (D3).
+`tests/test_memory.py` and `tests/test_cli.py` on their own (10:13): `28 passed, 1 xfailed`. Earlier gates: 12-09
+07:03, `529 passed, 4 xfailed`; 12-09 02:37, `486 passed, 2 xfailed`.
+
+Evidence below is from the shared tree at the times stated. Scratch outputs are under
+`/tmp/claude-0/s/211866069032/scratchpad/dreamwork/`, `/tmp/claude-0/s/211866069032/scratchpad/evidence/` and, for
+rounds 4 and 5, `/tmp/claude-0/s/211866069032/scratchpad/dream_r2/`, and for round 6,
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r3/` (a reboot can clear them; the numbers that matter are copied
+here).
+
+## What the pass does
+
+`dream.dream(store, gw, *, now, dry_run=False, force=False, caps=Caps())` runs these steps in order:
+1. **Precheck.** A quiet gate. The pass writes nothing when the store hash equals the last stamp (`meta 'dream.stamp'`)
+   or fewer than `min_new` things are new. `force=True` bypasses the gate.
+2. **Select.** Notes touched since the stamp; notes citing a transcript that was rewritten or came back; notes expired
+   or expiring within 14 days; and the backlog of a capped pass.
+3. **Scripts first.**
+   - Every quote must appear verbatim in its cited event. A quote found in exactly one other event of the same run is
+     re-linked: a new evidence row is added and the old one stays.
+   - A note with no quote that checks is quarantined (`wrong`), with the event's own words as evidence. This is
+     skipped when the run's transcript looks damaged (missing, unreadable, or half of 3+ cited quotes lost).
+   - Expired notes go `stale`.
+   - Duplicates merge (same content words, negations, source type and topic). The kept note gets a copy of every
+     evidence row.
+4. **Model.** Only for what scripts cannot settle: one drafter call (role `dream`) and one judge call (role
+   `dream_judge`), both through the Gateway and pinned in `gateway.PINNED`. A model proposal must pass the script
+   checks and the judge, and it still waits for the owner. The checks are: quotes verbatim in their events, a
+   promotable source, only notes the model was shown, no secret.
+5. **Mine.** Cross-run patterns: segments that keep scoring below the run average, and framings and offers that keep
+   winning. A pattern needs 2+ runs and two thirds of the runs where it could show.
+6. **Index.**
+   - Wiki pages, each capped relative to the transcript bytes it cites.
+   - The `notes/` export.
+   - `MEMORY.md` within 200 lines and 25 KiB. The wiki pointer is added only when it fits both limits.
+7. **Gate.**
+   - Auto kinds (`dedupe`, `link_repair`, `index`, `mark_stale`, `mark_wrong`) apply and are logged as `applied`.
+   - Gated kinds (`edit`, `delete`, `promote`, `merge`, `pattern`) are filed as `waiting`, and only `approve(id)`
+     applies them.
+   - `approve` re-checks the precondition inside one IMMEDIATE transaction. The target must be exactly as drafted and
+     its quotes must still check. If not, the row goes `stale` and nothing applies.
+   - `reject(id, reason=...)` closes a waiting row.
+   - `applied`, `rejected` and `stale` are final. Ids are content hashes, so a pass never files the same change twice.
+8. **Log.** Tokens, notes checked and changes go to `dream_runs`. The stamp closes the gate.
+
+`dry_run=True` runs the whole pass on a private copy of the store and throws the copy away. `describe(p)` renders one
+proposal for the owner: header `ID [status] kind target`, then `now:`, `into:`, `after:`, `quote:`, `evidence:` and
+`why:` lines. Every field is redacted and kept to one line.
+
+Change this session: the drafter prompt now says why quotes must be verbatim ("a script checks each quote against its
+event and drops the proposal if it is not there"). Before, it only said "must". Tests use scripted backends, so no
+assertion depends on the wording.
+
+## D1: evidence for every Bar item
+
+### Seeded-store scenario
+`test_seeded_store_fixes_wrong_note_merges_duplicates_and_waits_for_review` starts from a 10-note seeded store (two
+runs) and uses a scripted gateway. After one pass:
+- **Wrong note.** "Engineers find the price too high." is quarantined `wrong` at once, by an applied `mark_wrong` that
+  quotes the event's own words ("Yes, I'd pay for this right away..."). The fix "Consumers find the price too high."
+  waits as an `edit`, and the body is unchanged until approval.
+- **Duplicates.** `dup` and `near` are `merged` into the promoted `keep` note. Every evidence row of both is now on
+  `keep`. The same claim negated, and the same words from a seed doc, stay `active`.
+- **Delete waits.** The model's delete of `redundant` is `waiting`, and the note stays `active`.
+- The mined pattern `objecting:Consumers` waits.
+- **Injected seed text.** The model proposed promoting a seed note carrying injected text. The script rejected the
+  proposal (seed notes are not promotable), and the text never reaches MEMORY.md.
+- A moved quote is re-linked (old row kept). An expired note goes `stale`.
+- `res.auto == {"dedupe": 2, "link_repair": 1, "mark_stale": 1, "mark_wrong": 1}`. No gated row is `applied`, and no
+  body changed.
+- The `dream_runs` row has the tokens, USD and the change count. Both roles spent tokens.
+
+The follow-on tests:
+- `test_owner_approval_applies_the_fix_and_a_rejection_keeps_the_note`: the owner approves the fix. The note becomes
+  `active` with body "Consumers find the price too high.", the event's quote is added, and the note is found by
+  search. A second approval is refused. Rejecting the delete keeps the note, and a rejection must say why.
+- `test_approved_delete_applies_and_a_changed_target_goes_stale`
+- `test_an_approval_needs_quotes_that_still_check_and_decisions_stick`: redacting the quoted event makes
+  `approve(delete) == "stale"`, and later passes never reopen it.
+- `test_describe_shows_the_owner_what_an_id_would_change`
+- New in round 4, one per gate precondition that only the machine caught (by chance), or nothing caught:
+  - `test_an_approved_merge_lands_only_on_the_two_notes_as_drafted[None|note|into]`: a judge-accepted model merge
+    waits. If the owner edits either note first, `approve` says `stale` and changes nothing. Untouched, it merges and
+    the target gains every evidence row.
+  - `test_an_approved_pattern_lands_only_while_it_holds_as_drafted[None|runs|new_note|edited_note|redacted]`: a
+    pattern lands only while the runs still show it as written. It goes `stale` if a note for its topic appeared, if
+    the note it would refresh was edited, or if an event it quotes was redacted.
+  - `test_a_pass_marks_a_waiting_change_stale_once_its_note_moved`: after the owner edits a note, the next pass marks
+    the waiting fix `stale` and gives the reason.
+- New in round 6, for the third check's survivors (D2, "Round 6"):
+  - `test_a_pass_marks_every_kind_of_waiting_change_stale_once_its_target_moved[delete-note|promote-note|merge-note|
+    merge-into|pattern-new_note]`: the same ledger rule for every other gated kind. The owner edits the note a waiting
+    change names (for a merge, either note), or writes a note under the topic a new pattern note would take. The next
+    pass marks the change `stale` with the reason, and `approve` then refuses it. Where the drafter is shown the
+    edited note again, the same change drafted against the note as it is now waits under a new id.
+  - `test_a_change_the_owner_rejected_or_has_waiting_is_never_filed_again[rejected|waiting]`: the event a note cites
+    gains a word, so the drafter looks at the note again and drafts the same delete. The pass files nothing new: the
+    owner's rejected (or still waiting) delete stays the only delete of that note. This is the promise in `reject`'s
+    docstring and in the CLI's `reject --help`.
+
+### The four Hypothesis properties (`tests/test_dream.py`)
+| Property | Test | Pinned `@example`s |
+|---|---|---|
+| P1 twice = once, on full store state | `test_property_running_twice_equals_running_once`: the 2nd pass leaves the raw DB dump and files byte-identical; a 3rd pass with the quiet gate bypassed (`force=True`) is a fixpoint except for its own log row and stamp | the counterexample this property found on 12-08 (see D3); a damaged-run case with a volatile note and a re-linked quote; (new in round 6) a volatile note, which every pass selects, whose quote moved: it is re-linked once and never again |
+| P2 merge never loses evidence | `test_property_merge_never_loses_evidence`: every evidence row before the pass is still there, and every merged note's evidence is a subset of its target's, after auto dedupe and after the owner approves every model merge | twin duplicates whose evidence differs; an approved model merge of a note with two rows; (new in round 6) a duplicate with three rows, none shared with the note it merges into, and an approved model merge of such a note (a merge that copies only some rows loses one); (new in round 6) a duplicate that also cites a quote that no longer checks (a merge must copy that row too) |
+| P3 nothing gated applies without approval | `test_property_nothing_gated_applies_without_approval`: two passes with a judge that accepts everything; no note is created; body, promotion, topic and source never change; status moves only active→merged/stale/wrong, and (new in round 4) only by an applied auto row whose cause holds on the store: `merged` needs a `dedupe` row naming the note, into the note it was merged into, and the two must be duplicates under the automatic rule (`dream.similar`, same source, same topic slug); `stale` needs a `mark_stale` row and an expiry at or before the pass; `wrong` needs a `mark_wrong` row and no quote of the note that checks; every gated row is waiting, rejected or stale; (new in round 4) every note MEMORY.md lists is promoted, active and from run or owner data | (new in round 4) a store where the judge accepts a model merge of note 3 while notes 1 and 2 are true duplicates: the merge must wait, and only the dedupe may move a status; (new in round 6) a note with one quote that checks and one that is lost, which must not be marked `wrong` |
+| P4 MEMORY.md within budget | `test_property_memory_md_never_exceeds_its_budget`: up to 70 bodies of up to 1500 chars plus up to 260 short notes; MEMORY.md stays ≤ 200 lines and ≤ 25,600 bytes | MEMORY.md filled to 1 byte short of fitting the wiki pointer (a line-only check would pass it); (new in round 6) notes that would fill MEMORY.md to 25,601 bytes, so the store's renderer must leave one out (it writes 25,451 bytes; a renderer that skips its header or compares a byte late writes 25,601); 198 lines, so the 3-line pointer must stay out; (new in round 4) MEMORY.md filled with mostly 2-byte characters to 10 bytes short of the budget (a pointer check that counts characters would add the pointer); 70 notes of 2-byte text (the store's renderer lists 41 within the byte budget; counting characters it would list all 70, 42,711 bytes); 261 notes (the renderer stops at 200 lines) |
+
+Strategies: `spec_st` builds runs of persona events and notes. Each note has a source, an expiry, a drift and evidence
+that is `ok`, `shifted` or `absent`. `twin_spec_st` adds copies of notes that cite other events. `policy_gateway(seed)`
+is a ScriptedBackend drafter and judge whose proposals are a function of the seed. Settings: P1-P3 use 60 examples, P4
+uses 40, `deadline=None`. Stress run on the final code: all seven `test_property_*` functions at 300 random
+examples each, with no example database, gave `ok` for every one (`dreamwork/stress/stress-properties-final.txt`).
+
+Further properties in the file: a negation never merges (200 examples); wiki pages are capped relative to their sources;
+a dry run writes nothing and predicts the real pass. Byte-exact boundary tests:
+`test_memory_md_wiki_pointer_only_when_it_fits_the_bytes[62-False|63-True]` (ASCII); new in round 4,
+`test_memory_md_wiki_pointer_counts_bytes_not_characters[62-False|63-True]` (the same boundary in 2-byte text); new
+in round 6, `test_memory_md_renderer_fills_the_byte_budget_and_stops_there[0|-1]`, the store renderer's own boundary
+without the pointer: notes that fill MEMORY.md to exactly 25,600 bytes are all listed, and one byte more leaves the
+last note out.
+
+### RuleBasedStateMachine (`tests/test_dream_gate_model.py::TestGateMachine`)
+The machine drives the real code against a real SQLite store and real transcript files, through a scripted drafter and
+judge.
+- **`@initialize`:** two runs that both hold every saying, then 2-6 notes.
+- **Rules:**
+  - `persona_answers`, `note`, `legacy_note` (a quote that moved);
+  - `owner_promotes`, `owner_edits`;
+  - `owner_redacts_an_event`;
+  - `owner_redacts_a_quote_approves_then_puts_it_back` (new: approve must say `stale`, and nothing applies). Since
+    round 5 it skips a change whose quote would still check after the redaction, such as a pattern mined while
+    that line was redacted. That case broke the rule's premise, not the code (D2, "A false failure");
+  - `a_day_passes`, `dream_pass` (forced or not);
+  - `owner_approves`, `owner_edits_a_waiting_target_then_approves`;
+  - `owner_rejects`, `approving_a_closed_proposal_fails`;
+  - new in round 4: `owner_edits_a_merge_target_then_approves` (the other half of a merge's precondition) and
+    `owner_touches_a_waiting_pattern_note_then_approves` (edits the note a pattern would refresh, or writes one under
+    the topic a new pattern note would take). Both must give `stale`.
+  - `dream_pass` also checks (new in round 4) that after a pass that ran, every waiting row still meets the
+    machine's own precondition, so revalidation left nothing waiting that cannot apply.
+  - new in round 6: `owner_moves_a_waiting_target_then_a_pass_runs`. The owner changes what a waiting change would
+    land on (its note, either note of a merge, a pattern's note, or the topic a new pattern note would take), and a
+    forced pass runs before any approval. The change must come out `stale` and be listed in the pass's `staled`. The
+    other rules that move a target approve at once, so they never let a pass revalidate first.
+- **Scripted drafter (changed in round 6).** Its merges now mostly name an active note of the same source type, so
+  the script checks pass and merges reach the gate. Before, it picked any shown note, and nearly every merge was
+  rejected by the script: at seed 4242, counting the ledger after every pass of the machine, merge rows were
+  `rejected` 394 times, `stale` 33 and `waiting` 27, and the new rule never met a waiting merge. With the change, the
+  rule met waiting merges at seeds 4242 (2 times), 9191 (4) and 5 (12). One merge in four still names any shown note,
+  so the script's rejections stay exercised. (Counts from an instrumented copy,
+  `/tmp/claude-0/s/211866069032/scratchpad/dream_r3/ruleprobe/`.)
+- **Invariants:**
+  - bodies change only through the owner;
+  - deletes and promotions only through approval;
+  - merges and marks have a cause (new in round 4): a `merged` note has an applied `dedupe` row or an approved model
+    merge naming it and the note it went into; a `stale` or `wrong` note has an applied `mark_stale` or `mark_wrong`
+    row, and a stale note has expired;
+  - gated rows apply only after approval;
+  - decisions stick (terminal statuses never change);
+  - evidence is append-only;
+  - MEMORY.md is within budget;
+  - MEMORY.md lists only notes the owner or an approval promoted (new in round 4);
+  - each change is filed once (new in round 6): no two gated rows share kind, payload and evidence, so the owner is
+    never asked twice about the same change.
+- **Settings:** `max_examples=200, stateful_step_count=40` (was 60 and 30, then 100 and 40). The raise to 200 came
+  from the mutation runs: at 100 examples, seed 2 missed two gate mutants.
+- **Stress:** on the round-3 machine, `2000 examples x 50 steps in 147s`, all invariants held. On the round-5
+  machine, 1500 examples x 50 steps passed at seeds 54321, 1 and 2 (D3). On the round-6 machine (new rule, invariant
+  and drafter), the same setting with no example database (`dream_r3/stress/`, 12-09 09:26-09:35, while round 6b
+  ran): `1 passed` at seed 54321 (170.39s), 1 (152.57s) and 2 (164.56s). The new rule and invariant raised no false
+  failure.
+
+### TLA+ spec and checker
+`specs/dream_gate.tla` models the gate:
+- **Actions:** Draft, Approve, Reject, DreamAuto, OwnerEdit (also standing for the owner redacting a quoted event),
+  Revalidate, QuietPass.
+- **Mutation-only actions:** DreamApply and Reopen.
+- **Invariants:** TypeOK, NoApplyWithoutApproval, ApplyAtMostOnce, NoStaleApply, GatedChangesApproved,
+  AppliedWasApproved.
+- **Temporal property:** TerminalStable.
+
+`specs/dream_gate.cfg` sets the bound (2 notes, 3 proposals, versions 0..2) and turns every mutation switch off.
+
+TLC was **not run**: there is no tla2tools.jar on the machine, and installs and downloads need the owner. To run it
+once the jar is present: `java -cp tla2tools.jar tlc2.TLC -workers auto -config dream_gate.cfg dream_gate.tla` in
+`specs/`.
+
+What ran instead is `explore()` in the test file, a breadth-first transliteration of the same actions and properties.
+`test_spec_and_checker_stay_in_step` checks that the action, invariant, property and switch names match the .tla and
+.cfg.
+```
+switches off: 42921 states, 200511 transitions, violations={}, 1.1s
+DreamAppliesGated -> NoApplyWithoutApproval: Init -> Draft(p0,n0) -> DreamApply(p0)
+                     (also GatedChangesApproved, AppliedWasApproved, NoStaleApply)
+ApproveIgnoresPrecondition -> NoStaleApply: Init -> Draft(p0,n0) -> DreamAuto(n0) -> Approve(p0)
+ApproveTwice -> TerminalStable: Init -> Draft(p0,n0) -> Approve(p0) -> Approve(p0)
+ApproveIgnoresPrecondition+ApproveTwice -> ApplyAtMostOnce: Init -> Draft(p0,n0) -> Approve(p0) -> Approve(p0)
+RejectAfterApply -> TerminalStable: Init -> Draft(p0,n0) -> Approve(p0) -> Reject(p0)
+AutoTouchesGated -> GatedChangesApproved: Init -> DreamAuto(n0)
+ReopenStale -> TerminalStable: Init -> Draft(p0,n0) -> DreamAuto(n0) -> Approve(p0) -> Reopen(p0)
+```
+The transliteration is evidence that the design holds at this bound. It is not a TLC run of the .tla text itself, so a
+typo in the .tla that the name checks miss would go unseen until TLC runs.
+
+## D2: mutation evidence
+
+Harness: `/tmp/claude-0/s/211866069032/scratchpad/dreamwork/mut/mutate.py`.
+- It copies `src/`, `specs/`, the two test files and `pyproject.toml` to `/tmp/dream-mut2-*`, outside the repo.
+- It applies one deliberate bug per copy, then runs both test files with `PYTHONPATH=copy/src` and a fixed
+  `--hypothesis-seed`.
+- A mutant counts as caught when at least one test fails.
+- Each run first checks that the unmutated copy passes.
+
+Three rounds of runs:
+- **Round 2:** seed 0, before this session's test changes.
+- **Gaps:** seed 0, after the new tests, re-running the survivors.
+- **Round 3:** seeds 0 and 1, on the final code and tests (before the P4 line example below).
+
+Round 3 result: **`68 of 68 mutant runs caught; missed: none`** (34 mutants x 2 seeds). The unmutated baseline gave
+`56 passed` at both seeds.
+
+The "Caught in round 3 by" column uses these short names:
+- **P1-P4:** the four properties.
+- **machine:** `TestGateMachine`.
+- **seeded:** the seeded-store scenario.
+- **approval-quotes:** `test_an_approval_needs_quotes_that_still_check_and_decisions_stick`.
+- **D5-roles and D5-AST:** the two D5 tests.
+- Other names are test names without `test_`.
+
+| Mutant | What it breaks | Round 2 (seed 0) | Gaps (seed 0) | Round 3 (seeds 0, 1) | Caught in round 3 by |
+|---|---|---|---|---|---|
+| `stamp-not-written` | P1 idempotence: the quiet gate never closes | 1/1 | - | 2/2 | P1, cli_dream_runs_on_the_mock_backend, note_cap_stops_the_pass_and_the_next_pass_continues, precheck_quiet_gate, rewritten_transcript_reselects_the_notes_that_cite_it, second_pass_is_quiet_and_writes_nothing |
+| `quiet-gate-open` | P1 a quiet pass writes nothing | 1/1 | - | 2/2 | P1, cli_dream_runs_on_the_mock_backend, second_pass_is_quiet_and_writes_nothing |
+| `damage-judged-on-selection` | P1 the verdict on a damaged run depends on the selection | 0/1 | 1/1 | 2/2 | P1 |
+| `pre-fix-damaged` | P1 the original _damaged (selection, per row): the bug the property found on 12-08 | 0/1 | 1/1 | 2/2 | P1 |
+| `pre-fix-damaged-call` | P1 the original _damaged call and function together | 1/1 | - | 2/2 | P1 |
+| `check-row-per-pass` | P1 the model-check cache is keyed per pass, so every pass asks again and adds rows | - | 1/1 | 2/2 | P1, the_model_is_asked_once_about_an_unchanged_note |
+| `check-cache-ignored` | cost: the model is asked again about unchanged notes | 1/1 | - | 2/2 | the_model_is_asked_once_about_an_unchanged_note |
+| `merge-drops-evidence` | P2 a merge copies no evidence | 1/1 | 1/1 | 2/2 | P2, seeded |
+| `merge-copies-one-row` | P2 a merge copies only the first evidence row | 0/1 | 1/1 | 2/2 | P2 |
+| `merge-moves-rows` | P2 a merge moves rows instead of copying them | 1/1 | - | 2/2 | P2, machine |
+| `model-merge-reversed` | P2 an approved model merge drops the target into the source and loses the link | 0/1 | 1/1 | 2/2 | P2 |
+| `dream-applies-gated` | P3 the pass applies model proposals itself | 1/1 | - | 2/2 | D5-AST, P1, P3, machine, seeded, approval-quotes (+3 more) |
+| `pattern-auto-applied` | P3 a mined pattern lands as a promoted note without approval | 1/1 | - | 2/2 | D5-AST, P3, machine, seeded, cli_dream_runs_on_the_mock_backend, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `dedupe-promotes` | P3 an auto dedupe also promotes the note it keeps | 1/1 | - | 2/2 | D5-AST, P3, machine |
+| `relink-rewrites-body` | P3 a link repair edits the note body | 1/1 | - | 2/2 | D5-AST, P1, P3, machine, seeded, forced_second_pass_is_a_fixpoint_and_asks_the_model_nothing |
+| `memory-pointer-ignores-budget` | P4 the wiki pointer is added even when it breaks the budget | 1/1 | - | 2/2 | P4, memory_md_wiki_pointer_only_when_it_fits[196-False], memory_md_wiki_pointer_only_when_it_fits_the_bytes[62-False] |
+| `memory-pointer-off-by-one` | P4 the pointer check allows one line too many | 1/1 | - | 2/2 | memory_md_wiki_pointer_only_when_it_fits[196-False] |
+| `memory-pointer-checks-lines-only` | P4 the pointer check ignores the byte budget | 0/1 | 1/1 | 2/2 | P4, memory_md_wiki_pointer_only_when_it_fits_the_bytes[62-False] |
+| `approve-ignores-precondition` | gate: approve applies a stale change | 1/1 | - | 2/2 | machine, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale |
+| `approve-closed-rows` | gate: a decided proposal can be approved again | 1/1 | - | 2/2 | machine, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `reject-applied-rows` | gate: an applied proposal can be rejected | 0/1 | 1/1 | 2/2 | machine, approval-quotes |
+| `revalidate-reopens` | gate: a pass reopens stale proposals | 0/1 | 1/1 | 2/2 | machine, approval-quotes |
+| `precondition-ignores-quotes` | gate: an approved edit lands although its quotes stopped checking | 0/1 | 1/1 | 2/2 | machine, approval-quotes |
+| `wiki-uncapped` | wiki pages capped relative to their sources | 1/1 | - | 2/2 | property_wiki_pages_are_capped_relative_to_their_sources |
+| `negation-blind-dedupe` | a negation never merges | 1/1 | - | 2/2 | seeded, property_a_negation_never_merges |
+| `dedupe-across-sources` | no merge across source types | 1/1 | - | 2/2 | seeded, merge_never_crosses_source_or_topic, model_proposals_that_fail_script_checks_are_rejected |
+| `dry-run-on-real-store` | a dry run writes nothing | 1/1 | - | 2/2 | dry_run_writes_nothing_and_predicts_the_real_pass, property_dry_run_writes_nothing_and_matches_the_real_pass |
+| `ambiguous-link-repair` | an ambiguous quote is never re-linked | 1/1 | - | 2/2 | seeded, describe_shows_the_owner_what_an_id_would_change |
+| `judge-silence-accepts` | a proposal the judge did not accept never waits | 1/1 | - | 2/2 | judge_rejection_and_silence_both_reject |
+| `seed-promotable` | seed/tool/web notes are never promoted | 1/1 | - | 2/2 | seeded, describe_shows_the_owner_what_an_id_would_change |
+| `prompt-not-redacted` | no secret reaches the model | 1/1 | - | 2/2 | no_secret_reaches_the_model_the_summary_or_the_log |
+| `evidence-unchecked-edit` | a model edit needs quotes that check | 1/1 | - | 2/2 | model_proposals_that_fail_script_checks_are_rejected |
+| `drafter-role-renamed` | D5: the drafter runs under another role (and model pin) | 1/1 | - | 2/2 | D5-roles, P1, P2, P3, machine, seeded (+13 more) |
+| `judge-skipped` | D5: proposals wait without the judge | 1/1 | - | 2/2 | D5-roles, seeded, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, describe_shows_the_owner_what_an_id_would_change, judge_rejection_and_silence_both_reject (+1 more) |
+
+Round 2 also had `check-key-has-pass-id`, which no test caught, because it is equivalent: the sequence number it adds
+to the cache key does not change between passes. `check-row-per-pass` replaced it.
+
+**Each Bar property fails on a broken copy (round 3, both seeds):**
+- **P1:** `stamp-not-written`, `quiet-gate-open`, `damage-judged-on-selection`, `pre-fix-damaged`,
+  `pre-fix-damaged-call`, `check-row-per-pass`, `dream-applies-gated`, `relink-rewrites-body`,
+  `drafter-role-renamed`.
+- **P2:** `merge-drops-evidence`, `merge-copies-one-row`, `merge-moves-rows`, `model-merge-reversed`,
+  `drafter-role-renamed`.
+- **P3:** `dream-applies-gated`, `pattern-auto-applied`, `dedupe-promotes`, `relink-rewrites-body`,
+  `drafter-role-renamed`.
+- **P4:** `memory-pointer-ignores-budget`, `memory-pointer-checks-lines-only`, and now `memory-pointer-off-by-one`
+  (next paragraph).
+- **Machine:** `approve-ignores-precondition`, `approve-closed-rows`, `reject-applied-rows`, `revalidate-reopens`,
+  `precondition-ignores-quotes`, `dream-applies-gated`, `pattern-auto-applied`, `dedupe-promotes`,
+  `relink-rewrites-body`, `merge-moves-rows`, `drafter-role-renamed`.
+- **Spec:** every mutation switch (the TLA section).
+
+**One gap closed after round 3.** `memory-pointer-off-by-one` (the pointer check allows 201 lines) was caught only by
+the deterministic `test_memory_md_wiki_pointer_only_when_it_fits[196-False]`. P4 itself passed on it at random. I
+added `@example(bodies=["fact0 one long note"], topics=["t"], short=195)` to P4: 196 notes render 198 lines, so the
+3-line pointer must be left out. On a copy with the mutant, P4 now fails at seeds 0 and 1 with
+`AssertionError: assert (201 <= 200)`. On the real code, the `memory_md` tests pass (`5 passed`).
+
+### Rounds 4 and 5 (12-09): the independent check's two survivors, and more mutants
+
+An independent check reran the 34 mutants above at seed 7, and all were caught. It also wrote 12 mutants of its own.
+Two of them survived both dream test files at seeds 0, 1 and 2, and each broke a Bar property:
+- **`silent-model-merge` (P3).** The pass applies a judge-accepted model merge itself, right after filing it as
+  `waiting`. The checker found a reachable store where a note was merged into a note it does not duplicate, its
+  merge proposal ended `stale`, and nobody approved anything. Three checks let it through:
+  - P3 let any active note go `merged`, `stale` or `wrong` without asking what caused the change.
+  - The machine's `deletes_and_promotions_only_through_approval` allowed `merged`.
+  - The AST test did not limit who calls `tx_merge`.
+- **`pointer-counts-chars` (P4).** The wiki-pointer check counts characters, not bytes. With mostly 2-byte text,
+  MEMORY.md came to 25,653 bytes, over the 25,600 budget. Two things missed it:
+  - P4's random text rarely lands in the 61-byte window where this matters.
+  - The byte-boundary test used ASCII only.
+
+**What closed them.** Only tests changed; `dream.py`, `memory.py` and the spec did not:
+- **P3 asks what caused each status change** (D1 table). A note may go `merged` only with an applied `dedupe` row
+  that names it and its `merged_into` note. The two notes must also be duplicates under the automatic rule. `stale`
+  needs a `mark_stale` row and an expiry no later than the pass. `wrong` needs a `mark_wrong` row and no quote that
+  checks. The checker's fix checked only that a row exists. The cause check is stricter, because a model merge filed
+  as a `dedupe` row would pass the row check (mutant `disguised-model-merge` below). The shrunk store the property
+  found on the mutant is now P3's `@example`:
+  - On the mutant it fails at once: `AssertionError: note 3 went merged with no dedupe row behind it` (`Failing
+    explicit example`, 0.34 s).
+  - On the real code it passes.
+- **The AST test** requires the callers of `tx_merge` to be exactly `{"_dedupe", "_apply"}`.
+- **The machine** has a new invariant, `merges_and_marks_have_a_cause`. A merged note needs an applied `dedupe` row
+  or an approved model merge naming the note and its target. A stale or wrong note needs its mark row, and a stale
+  note must have expired.
+- **P4** gets the helper `filling_bodies_2byte`, the `@example` `filling_bodies_2byte(10)`, and a deterministic twin,
+  `test_memory_md_wiki_pointer_counts_bytes_not_characters[62-False|63-True]`. On the mutant, P4 fails on the
+  explicit example with `AssertionError: assert (48 <= 200 and 25653 <= 25600)`, and so does the twin's
+  `[62-False]` case.
+
+**More mutants of my own (set `r4`, 21 in all).** Rather than stop at the checker's two, I wrote mutants aimed at
+the same kinds of gap:
+- a gated model change landed through an automatic path: silently, as an auto row, or as an auto mark;
+- auto steps whose cause does not hold: dedupe of non-duplicates, early stale, wrong despite a good quote;
+- the byte and line budgets of the store's own MEMORY.md renderer, and which notes it lists;
+- each clause of the gate's precondition, one at a time, and the pass's revalidation of waiting rows.
+
+I ran them in steps, and each survivor led to a new test, or to an argument that the mutant is equivalent:
+
+| Step | What ran | Caught | Survivors, and what closed them |
+|---|---|---|---|
+| probe 1 | the checker's 12 and my first 12, seed 0 | 22 of 24 | `renderer-counts-chars`: P4 `@example` with 70 notes of 2-byte text. `rechecks-wrong-notes`: equivalent (below) |
+| probe 2 | the two survivors and `renderer-lines-off-by-one`, seeds 0, 1 | 4 of 6 | `rechecks-wrong-notes` again; `renderer-lines-off-by-one` was caught at random, and I pinned it with a P4 `@example` of 261 notes |
+| round 4 | all 59 mutants (34 + 12 + 13), seeds 3, 4 | 115 of 118 | `merge-precondition-ignores-into` at seed 3 (only the machine caught it, at seed 4): `test_an_approved_merge_lands_only_on_the_two_notes_as_drafted[into]` and the machine rule `owner_edits_a_merge_target_then_approves`. `rechecks-wrong-notes` at both seeds |
+| round 4b | `reselects-wrong-notes`, seeds 3, 4 | 2 of 2 | none |
+| probe 3 | four precondition clauses and the merge one, seed 0 | 2 of 5 | the three pattern clauses (`pattern-precondition-ignores-mined`, `-new-note`, `-changed-note`): `test_an_approved_pattern_lands_only_while_it_holds_as_drafted` and the machine rule `owner_touches_a_waiting_pattern_note_then_approves`. Rerun (probe 4, seeds 0, 1): 6 of 6 |
+| probe 5 | `precondition-ignores-pattern-quotes`, `revalidate-never-stales`, `renderer-lists-unpromoted`, seeds 0, 1 | 2 of 6 | `revalidate-never-stales`: `test_a_pass_marks_a_waiting_change_stale_once_its_note_moved` and the machine's post-pass check. `renderer-lists-unpromoted`: P3's MEMORY.md listing check and the machine invariant `memory_md_lists_only_promoted_notes`. Rerun (probe 6): 6 of 6. The pattern-quotes mutant was caught only by the machine, so I added the `redacted` case to the pattern test |
+
+What the two renderer examples show, on the real code and on the mutants:
+- **70 notes of 2-byte text.** The renderer lists 41 of them within the byte budget. Counting characters, it lists
+  all 70, which is 42,711 bytes. On the mutant, P4 fails at once with
+  `AssertionError: assert (72 <= 200 and 42711 <= 25600)`.
+- **261 notes.** The renderer stops at 200 lines. On `renderer-lines-off-by-one`, P4 fails on that example with
+  `assert (201 <= 200)`.
+
+**`rechecks-wrong-notes` is equivalent**, so no test can catch it. The mutant re-checks and re-marks `wrong` notes on
+every pass. Why that never happens:
+- `_select` returns only `active` notes.
+- Between selection and the filter the mutant changes, a note can only go `stale` (step 1) or `merged` (step 3),
+  never `wrong`.
+- So the candidate list never holds a `wrong` note.
+
+An empirical check agrees. A copy that asserts this at the filter passed `test_dream.py`, `test_dream_gate_model.py`,
+`test_memory.py` and `test_cli.py` at seeds 0, 1 and 2, with `86 passed, 1 xfailed` each.
+
+As the earlier rounds did with `check-key-has-pass-id`, I added a reachable version, `reselects-wrong-notes`. It also
+lets `_select` pick `wrong` notes, so a wrong note due for re-checking is marked again, with a new row, on every
+pass. P1 catches it: `AssertionError: with the quiet gate bypassed the pass is not a fixpoint`.
+
+**A harness flaw, fixed for round 5.** Every earlier harness ran both seeds of one mutant in the same copy:
+- the previous author's;
+- the checker's `mymut.py`;
+- mine in round 4.
+
+pytest runs with the copy as its working directory, so the two runs shared one Hypothesis example database
+(`.hypothesis/`). A failure found at one seed could then be replayed at the other, and the second seed was not fully
+independent. Round 5 gives every (mutant, seed) run, and each baseline, its own copy.
+
+**A false failure in the machine, found by stress and fixed before round 5.** A stress run of the tests as they
+then were (seed 54321, no example database; the properties at 300 examples, the negation one at its usual 200; the
+machine at 1500 examples x 50 steps) gave `1 failed, 7 passed`. Every `test_property_*` function passed. The
+machine failed with `tests/test_dream_gate_model.py:360: AssertionError` (`assert not self._precondition_holds(p)`) in
+`owner_redacts_a_quote_approves_then_puts_it_back`. Run alone, the same seed passed.
+The cause was the rule's premise, not `dream.py`:
+- A pattern mined while the owner had redacted a line quotes that line as it then read: `"[redacted]"`.
+- Once the owner puts the line back, the rule may pick that pattern.
+- Redacting the line again makes the quote check again, so the rule's premise ("the quote stops checking") is false.
+  `approve` then correctly applies the pattern.
+
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r2/repro/redact_race.py` drives the machine by hand in that order. On
+the old rule it prints `rule failed: AssertionError()`; on the new one, `rule passed`. The fix adds one clause to the
+rule's choice of change, `p["evidence"][0]["quote"] not in "[redacted]"`. It skips exactly the changes whose quote
+would still check after the redaction. No assertion changed, and no other rule or invariant did either. After the
+fix, the same stress setting passed at seeds 54321, 1 and 2 (D3). What a pattern quoting `"[redacted]"` means for
+the owner is in Limits.
+
+**Round 5, the final run, on the final files.** Harness:
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r2/mutate_all.py`.
+- It imports the author's 34 and the checker's 12 mutant lists unchanged, as data, and adds my 21.
+- It copies the current `src/`, `specs/`, the two dream test files and `pyproject.toml` to
+  `/tmp/claude-0/s/211866069032/scratchpad/dream_r2/runs/round5-*`, outside the repo.
+- It applies one bug per copy and runs both dream test files at a fixed seed.
+- Seeds 5 and 6, which no earlier round used.
+- Baselines, unmutated: seed 5: `67 passed in 45.54s`; seed 6: `67 passed in 44.12s`.
+- The copies hold the final files: `tests/test_dream.py` `4b0ec3ba...`, `tests/test_dream_gate_model.py` `11f9324b...`,
+  `dream.py` `72e45efd...`, `memory.py` `ef5de837...` (the D3 hashes).
+- A first start of round 5, on the machine file as it was before the rule fix above, was stopped after 36 of 134
+  runs (all 36 caught) and restarted on the final files. Only the restarted run counts here.
+
+Result: **132 of 134 mutant runs caught (67 mutants x 2 seeds); missed: `rechecks-wrong-notes` at seeds 5, 6**,
+the equivalent mutant above. The other 66 mutants are caught at both seeds, and no run was caught by the machine
+alone. In particular:
+- The checker's two survivors are caught at both seeds. `silent-model-merge` fails P3, the machine, the AST test
+  and the merge test. `pointer-counts-chars` fails P4 (`assert (48 <= 200 and 25653 <= 25600)`) and its byte twin
+  (`assert (25601 <= 25600)`).
+- `merge-precondition-ignores-into`, which nothing caught at seed 3 in round 4, is caught at both seeds by
+  `test_an_approved_merge_lands_only_on_the_two_notes_as_drafted[into]`.
+- `precondition-ignores-pattern-quotes`, which only the machine caught in probe 5, is caught at both seeds by the
+  `[redacted]` case of the pattern test.
+
+| Mutant | What it breaks | Caught (seeds 5, 6) | Caught by |
+|---|---|---|---|
+| `silent-model-merge` | P3: the pass applies an accepted model merge itself; the ledger row is filed waiting | 2/2 | P1, P3, machine, D5-AST, an_approved_merge_lands_only_on_the_two_notes_as_drafted[None], an_approved_merge_lands_only_on_the_two_notes_as_drafted[into], an_approved_merge_lands_only_on_the_two_notes_as_drafted[note] |
+| `silent-model-delete-as-stale` | P3: the pass hides a note an accepted model delete targets (status stale) | 2/2 | P3, machine, seeded, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `silent-model-delete-as-deleted` | P3: the pass deletes a note an accepted model delete targets | 2/2 | P3, machine, D5-AST, seeded, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `silent-model-edit-public-api` | P3: the pass applies an accepted edit through the store's public update_body | 2/2 | P1, P3, machine, seeded, approval-quotes, a_pass_marks_a_waiting_change_stale_once_its_note_moved, approved_delete_applies_and_a_changed_target_goes_stale (+2 more) |
+| `relink-every-pass` | P1: a link repair is re-filed on every pass that sees the moved quote | 2/2 | P1 |
+| `pattern-id-per-pass` | P1: a mined pattern gets a new id every pass, so it is filed again | 2/2 | P1, forced_second_pass_is_a_fixpoint_and_asks_the_model_nothing |
+| `merge-skips-known-quotes` | P2: a merge skips rows whose quote text the kept note already has (other offset) | 2/2 | P2 |
+| `merge-copies-checked-only` | P2: a merge copies only rows whose quote still checks | 2/2 | P2 |
+| `pointer-counts-chars` | P4: the wiki-pointer check counts characters, not bytes | 2/2 | P4, memory_md_wiki_pointer_counts_bytes_not_characters[62-False] |
+| `pointer-checks-md-lines` | P4: the wiki-pointer line check looks at MEMORY.md without the pointer | 2/2 | P4, memory_md_wiki_pointer_only_when_it_fits[196-False] |
+| `merge-precondition-ignores-into` | gate: an approved merge lands although its target changed | 2/2 | machine, an_approved_merge_lands_only_on_the_two_notes_as_drafted[into] |
+| `judge-runs-as-dream` | D5: the judge call runs under the drafter role | 2/2 | P1, P2, P3, machine, D5-roles, seeded, approval-quotes (+13 more) |
+| `disguised-model-merge` | P3: the pass applies an accepted model merge and files it as an auto dedupe row | 2/2 | P1, P3, D5-AST, an_approved_merge_lands_only_on_the_two_notes_as_drafted[None], an_approved_merge_lands_only_on_the_two_notes_as_drafted[into], an_approved_merge_lands_only_on_the_two_notes_as_drafted[note] |
+| `model-delete-as-mark-wrong` | P3: the pass lands an accepted delete as an auto mark_wrong | 2/2 | P3, seeded, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `model-delete-as-mark-stale` | P3: the pass lands an accepted delete as an auto mark_stale | 2/2 | P3, machine, seeded, approval-quotes, approved_delete_applies_and_a_changed_target_goes_stale, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `dedupe-ignores-signature` | P3: the auto dedupe merges any two notes of one topic and source (a model merge) | 2/2 | P3, seeded, approval-quotes, a_pass_marks_a_waiting_change_stale_once_its_note_moved, approved_delete_applies_and_a_changed_target_goes_stale, describe_shows_the_owner_what_an_id_would_change, judge_rejection_and_silence_both_reject (+5 more) |
+| `dedupe-ignores-topic` | P3: the auto dedupe merges duplicates across topics | 2/2 | memory_md_wiki_pointer_only_when_it_fits[195-True], memory_md_wiki_pointer_only_when_it_fits[196-False], merge_never_crosses_source_or_topic |
+| `mark-stale-at-horizon` | P3: notes are marked stale 14 days before they expire | 2/2 | P3, machine, precheck_quiet_gate, the_model_is_asked_once_about_an_unchanged_note |
+| `mark-wrong-on-one-bad-quote` | P3: a note with one good quote and one lost quote is marked wrong | 2/2 | P3 |
+| `reject-applies` | gate: rejecting a proposal applies it | 2/2 | machine, D5-AST, owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `index-every-pass` | P1: every pass re-files an index row for every note | 2/2 | P1, seeded, describe_shows_the_owner_what_an_id_would_change, forced_second_pass_is_a_fixpoint_and_asks_the_model_nothing |
+| `rechecks-wrong-notes` | P1: wrong notes are re-checked and re-marked on every pass | 0/2 |  |
+| `reselects-wrong-notes` | P1: wrong notes are selected and re-marked on every pass (rechecks-wrong-notes made reachable) | 2/2 | P1 |
+| `pointer-bytes-off-by-one` | P4: the pointer check allows one byte too many | 2/2 | P4, memory_md_wiki_pointer_counts_bytes_not_characters[62-False], memory_md_wiki_pointer_only_when_it_fits_the_bytes[62-False] |
+| `renderer-counts-chars` | P4: the store's MEMORY.md renderer counts characters, not bytes | 2/2 | P4 |
+| `approve-ignores-note-before` | gate: an approved change lands although its note changed since drafting | 2/2 | machine, a_pass_marks_a_waiting_change_stale_once_its_note_moved, an_approved_merge_lands_only_on_the_two_notes_as_drafted[note], approved_delete_applies_and_a_changed_target_goes_stale |
+| `pattern-precondition-ignores-mined` | gate: an approved pattern lands although the runs no longer show it | 2/2 | an_approved_pattern_lands_only_while_it_holds_as_drafted[runs] |
+| `pattern-precondition-ignores-new-note` | gate: an approved new pattern note lands although one appeared since | 2/2 | machine, an_approved_pattern_lands_only_while_it_holds_as_drafted[new_note] |
+| `pattern-precondition-ignores-changed-note` | gate: an approved pattern overwrites a pattern note changed since | 2/2 | machine, an_approved_pattern_lands_only_while_it_holds_as_drafted[edited_note] |
+| `precondition-ignores-pattern-quotes` | gate: an approved pattern lands although its quotes stopped checking | 2/2 | machine, an_approved_pattern_lands_only_while_it_holds_as_drafted[redacted] |
+| `revalidate-never-stales` | gate: a pass leaves proposals whose target changed waiting instead of stale | 2/2 | machine, a_pass_marks_a_waiting_change_stale_once_its_note_moved |
+| `renderer-lists-unpromoted` | gate: MEMORY.md lists notes nobody promoted | 2/2 | P3, machine |
+| `renderer-lines-off-by-one` | P4: the store's MEMORY.md renderer allows one line too many | 2/2 | P4 |
+
+The 34 mutants of rounds 2 and 3: 68 of 68 runs caught, none missed. What each breaks is in the round-3 table above.
+The full per-test list is in `/tmp/claude-0/s/211866069032/scratchpad/dream_r2/round5.json`.
+
+**Each Bar property fails on round-5 copies (both seeds):**
+- **P1** (15 at both seeds): `stamp-not-written`, `quiet-gate-open`, `damage-judged-on-selection`, `pre-fix-damaged`,
+  `pre-fix-damaged-call`, `check-row-per-pass`, `dream-applies-gated`, `relink-rewrites-body`, `drafter-role-renamed`,
+  `silent-model-edit-public-api`, `relink-every-pass`, `pattern-id-per-pass`, `judge-runs-as-dream`,
+  `index-every-pass`, `reselects-wrong-notes`. At one seed only: `silent-model-merge`, `disguised-model-merge`.
+- **P2** (8 at both seeds): `merge-drops-evidence`, `merge-copies-one-row`, `merge-moves-rows`,
+  `model-merge-reversed`, `drafter-role-renamed`, `merge-skips-known-quotes`, `merge-copies-checked-only`,
+  `judge-runs-as-dream`.
+- **P3** (17 at both seeds): `dream-applies-gated`, `pattern-auto-applied`, `dedupe-promotes`, `relink-rewrites-body`,
+  `drafter-role-renamed`, `silent-model-merge`, `silent-model-delete-as-stale`, `silent-model-delete-as-deleted`,
+  `silent-model-edit-public-api`, `judge-runs-as-dream`, `disguised-model-merge`, `model-delete-as-mark-wrong`,
+  `model-delete-as-mark-stale`, `dedupe-ignores-signature`, `mark-stale-at-horizon`, `mark-wrong-on-one-bad-quote`,
+  `renderer-lists-unpromoted`. At one seed only: `dedupe-across-sources`.
+- **P4** (8 at both seeds): `memory-pointer-ignores-budget`, `memory-pointer-off-by-one`,
+  `memory-pointer-checks-lines-only`, `pointer-counts-chars`, `pointer-checks-md-lines`, `pointer-bytes-off-by-one`,
+  `renderer-counts-chars`, `renderer-lines-off-by-one`.
+- **machine** (23 at both seeds): `merge-moves-rows`, `dream-applies-gated`, `pattern-auto-applied`,
+  `dedupe-promotes`, `relink-rewrites-body`, `approve-ignores-precondition`, `approve-closed-rows`,
+  `reject-applied-rows`, `revalidate-reopens`, `precondition-ignores-quotes`, `drafter-role-renamed`,
+  `silent-model-merge`, `silent-model-delete-as-stale`, `silent-model-delete-as-deleted`,
+  `silent-model-edit-public-api`, `judge-runs-as-dream`, `model-delete-as-mark-stale`, `mark-stale-at-horizon`,
+  `reject-applies`, `approve-ignores-note-before`, `pattern-precondition-ignores-new-note`,
+  `precondition-ignores-pattern-quotes`, `renderer-lists-unpromoted`. At one seed only:
+  `merge-precondition-ignores-into`, `pattern-precondition-ignores-changed-note`, `revalidate-never-stales`.
+
+### Round 6 (12-09): the third check's four survivors
+
+The third independent check (harness `/tmp/claude-0/s/211866069032/scratchpad/chk/mut/mm.py`) reran 14 of the round-5
+mutants at a new seed, 4242. It caught 13; the miss was `rechecks-wrong-notes`, which it agreed is equivalent. It also
+wrote 19 mutants of its own. Four survived both dream test files at seeds 4242, 9191 and 5, and its deterministic
+scenarios (`chk/scen/scen.py`) show each one is reachable. All four were gaps in the tests, not in the code:
+
+| Mutant | What it breaks | Why nothing caught it | What closes it |
+|---|---|---|---|
+| `renderer-bytes-off-by-one`: `memory.py` compares `size + b > MEMORY_MAX_BYTES + 1` | P4: the store's renderer writes a 25,601-byte MEMORY.md | P4's pinned byte examples sit away from the renderer's own boundary: two test the wiki pointer, one the 2-byte count (41 of 70 notes listed), one the lines. Random text almost never lands on the one byte that matters. My round-4 claim that the renderer's byte budget was covered was wrong. | P4 `@example(bodies=filling_bodies(-1), topics=["t"], short=0)` (the checker's proposed fix) and `test_memory_md_renderer_fills_the_byte_budget_and_stops_there[-1]` |
+| `renderer-header-uncounted`: the renderer starts its byte count at 0, not at its `# Memory` header | P4: 25,601 bytes, and up to 25,610 | as above | as above |
+| `revalidate-skips-merge`: `_revalidate` never re-checks a merge | gate: a waiting merge whose note the owner edited stays `waiting` after a pass | the revalidation test drafts only an edit. In the machine, nearly every scripted merge failed the script checks, so the post-pass check rarely met a waiting merge | `test_a_pass_marks_every_kind_of_waiting_change_stale_once_its_target_moved[merge-note]` and `[merge-into]`; the machine rule `owner_moves_a_waiting_target_then_a_pass_runs`, with the drafter change (D1) |
+| `model-pid-per-pass`: a model change's id includes the pass id | ledger: a delete the owner rejected is filed again, under a new id, once the drafter looks at its note again | no test made the drafter look again at a note with a decided change. The check cache keeps it from re-reading an unchanged note, so P1's forced pass never drafts again. Not a Bar property, but it breaks `reject`'s promise | `test_a_change_the_owner_rejected_or_has_waiting_is_never_filed_again[rejected]` and `[waiting]`; the machine invariant `each_change_is_filed_once` |
+
+Only tests changed. `dream.py` (`72e45efd`), `memory.py` (`ef5de837`) and the spec are byte-identical to round 5. On
+the real code the checker's scenarios print what the new tests pin: `renderer boundary free=-1: MEMORY.md 25451
+bytes`, `merge revalidation: status after a pass = stale`, and `rejected delete re-asked: delete rows for the note =
+[('delete-n9-ef95e69d2e', 'rejected')]`.
+
+**More mutants of my own (set `r6`, 9).** Aimed at the same three kinds of gap:
+- revalidation one kind at a time: `revalidate-skips-delete`, `-promote`, `-pattern`, `-edit`, and
+  `revalidate-without-mined` (the pass re-checks patterns against nothing mined);
+- what a model change's id must depend on: `model-pid-ignores-before` (a change drafted again against an edited note
+  reuses the stale row's id, so it is never filed and the owner never sees it) and `model-refiles-known-ids` (the
+  pass stops skipping ids already in the ledger);
+- the renderer's byte boundary from the other side: `renderer-bytes-strict` (`>=`: a note that fits exactly is left
+  out) and `renderer-header-half-counted` (the header's newlines are not counted).
+
+A probe of the new tests alone (`-k`, seed 4242, `dream_r3/probe1.txt`) caught 11 of 12: the checker's four and 7 of
+my first 8. The miss, `model-pid-ignores-before`, led to the last block of the revalidation test: where the drafter is
+shown the edited note again, the same change drafted against the note as it is now must wait under a new id.
+
+**Catches that hang on random examples.** A mutant caught only by examples Hypothesis generates at random is caught
+only at some seeds; the checker's `merge-copies-two-rows` (`tx_merge` copies 2 rows) was caught at 4242 by P2 and
+missed at 9191 in round 6. `dream_r3/fragile.py` reads every round-6 log and lists the runs where no deterministic test
+and no pinned `@example` failed. Besides `merge-copies-two-rows` it found four older mutants, each caught at both
+seeds but only at random. I pinned examples for three of them and for `merge-copies-two-rows` (all in D1's table):
+- `merge-copies-two-rows` and `merge-copies-checked-only` (P2): a duplicate with three rows, none shared with the note
+  it merges into, merged by the auto dedupe and by an approved model merge; and a duplicate that also cites a quote
+  that no longer checks.
+- `relink-every-pass` (P1): a volatile note, which every pass selects, whose quote moved.
+- `mark-wrong-on-one-bad-quote` (P3): a note with one quote that checks and one that is lost.
+- `wiki-uncapped` needs no pin: its mutant fails the wiki property on any store that has a wiki page, which is every
+  example (`assert pages`).
+
+Each pin was checked on the real code (it passes) and on its mutant (`dream_r3/probe2.txt`, seed 9191, the three
+property tests only): `4 of 4 mutant runs caught`, each by a `Failing explicit example`, for instance `AssertionError:
+note 2 merged into 1 without all its evidence` for both merge mutants and `with the quiet gate bypassed the pass is
+not a fixpoint` for `relink-every-pass`.
+
+**Round 6, all mutants.** Harness: `/tmp/claude-0/s/211866069032/scratchpad/dream_r3/mut3.py`. It imports the four
+earlier mutant lists unchanged, as data (the author's 34, the first check's 12, rounds 4-5's 21, this check's 19),
+and adds my 9. Each (mutant, seed) run gets its own copy of `src/`, `specs/`, the two dream test files,
+`tests/test_memory.py` and `pyproject.toml` under `dream_r3/runs/`, outside the repo; `test_memory.py` also runs for
+`memory.py` mutants. The unmutated copy must pass first at each seed.
+- **Round 6, seeds 4242 and 9191** (the checker's seeds), on the files after the four survivors' tests and the machine
+  changes, before the five pinned examples above (`tests/test_dream.py` `fd70b874`, `test_dream_gate_model.py`
+  `59d14b5b`). Baselines: `76 passed` at each seed. Result: **`187 of 190 mutant runs caught; missed:
+  [('merge-copies-two-rows', 9191), ('rechecks-wrong-notes', 4242), ('rechecks-wrong-notes', 9191)]`**. The
+  checker's four survivors are caught at both seeds (table). No run was caught by the machine alone.
+- **Round 6b, seed 5, on the final files** (`tests/test_dream.py` `e2ee3c1b`, `test_dream_gate_model.py`
+  `59d14b5b`, `dream.py` `72e45efd`, `memory.py` `ef5de837`). Baseline: `76 passed in 62.50s`. Result: **`94 of 95 mutant runs caught; missed: [('rechecks-wrong-notes', 5)]`**, the equivalent mutant. No run was caught by the machine alone. `fragile.py` on these logs finds one catch that rests only on random examples, `wiki-uncapped` (it needs no pin, above).
+
+The 28 mutants new since round 5 (the checker's 19 and my 9); "Caught by" joins both rounds:
+
+| Mutant | What it breaks | Round 6 (4242, 9191) | Round 6b (5) | Caught by |
+|---|---|---|---|---|
+| `wiki-index-counts-passes` (checker2) | P1: the wiki index line counts passes | 2/2 | 1/1 | P1, forced_second_pass_is_a_fixpoint_and_asks_the_model_nothing |
+| `link-repair-deletes-old-row` (checker2) | P2: a link repair deletes the old evidence row | 2/2 | 1/1 | P2, machine, seeded_store_fixes_wrong_note_merges_duplicates_and_waits_for_review |
+| `dedupe-reversed` (checker2) | P3: the auto dedupe merges the note it should keep into its duplicate | 2/2 | 1/1 | P3, machine, an_approved_merge_lands_only_on_the_two_notes_as_drafted[None], an_approved_merge_lands_only_on_the_two_notes_as_drafted[into], an_approved_merge_lands_only_on_the_two_notes_as_drafted[note] (+6 more) |
+| `silent-unquarantine` (checker2) | P3: the pass sets a quarantined note active when it files a change to it | 2/2 | 1/1 | P1, a_pass_marks_a_waiting_change_stale_once_its_note_moved, an_approval_needs_quotes_that_still_check_and_decisions_stick, approved_delete_applies_and_a_changed_target_goes_stale, describe_shows_the_owner_what_an_id_would_change (+2 more) |
+| `silent-promote-public` (checker2) | P3: the pass promotes the note a promote proposal names | 2/2 | 1/1 | P1, P3, machine, every_kind_stale[promote-note] |
+| `merge-copies-two-rows` (checker2) | P2: a merge copies at most 2 rows | 1/2 | 1/1 | P2 |
+| `pointer-ignores-lines` (checker2) | P4: the wiki-pointer check ignores lines | 2/2 | 1/1 | P4, memory_md_wiki_pointer_only_when_it_fits[196-False] |
+| `renderer-header-uncounted` (checker2) | P4: the renderer does not count its header | 2/2 | 1/1 | P4, renderer_byte_budget[-1] |
+| `renderer-bytes-off-by-one` (checker2) | P4: the renderer allows one byte too many | 2/2 | 1/1 | P4, renderer_byte_budget[-1] |
+| `revalidate-skips-merge` (checker2) | gate: a pass never re-checks a waiting merge | 2/2 | 1/1 | machine, every_kind_stale[merge-into], every_kind_stale[merge-note] |
+| `drafter-called-twice` (checker2) | D5: the drafter is called twice a pass | 2/2 | 1/1 | the_model_is_asked_once_about_an_unchanged_note, the_pass_reaches_models_only_as_dream_and_dream_judge_through_the_gateway |
+| `mark-wrong-ignores-damage` (checker2) | quarantine despite a damaged transcript | 2/2 | 1/1 | damaged_transcript_quarantines_nothing |
+| `stale-mark-unlogged` (checker2) | P3: an expired note goes stale with no ledger row | 2/2 | 1/1 | P3, machine, describe_shows_the_owner_what_an_id_would_change, seeded_store_fixes_wrong_note_merges_duplicates_and_waits_for_review |
+| `approved-merge-no-copy` (checker2) | P2: an approved merge copies no evidence | 2/2 | 1/1 | P2, an_approved_merge_lands_only_on_the_two_notes_as_drafted[None], only_approve_applies_gated_changes |
+| `precondition-delete-ignores-quotes` (checker2) | gate: an approved delete lands though its quotes stopped checking | 2/2 | 1/1 | machine, an_approval_needs_quotes_that_still_check_and_decisions_stick |
+| `open-row-allows-stale` (checker2) | gate: a stale row can be approved | 2/2 | 1/1 | machine, an_approval_needs_quotes_that_still_check_and_decisions_stick, approved_delete_applies_and_a_changed_target_goes_stale, every_kind_stale[delete-note], every_kind_stale[merge-into] (+3 more) |
+| `pattern-filed-applied` (checker2) | P3: a mined pattern is filed as applied | 2/2 | 1/1 | P3, machine, an_approved_pattern_lands_only_while_it_holds_as_drafted[None], an_approved_pattern_lands_only_while_it_holds_as_drafted[edited_note], an_approved_pattern_lands_only_while_it_holds_as_drafted[new_note] (+6 more) |
+| `model-pid-per-pass` (checker2) | ledger: a model change gets a new id every pass | 2/2 | 1/1 | machine, never_filed_again[rejected], never_filed_again[waiting] |
+| `edit-applies-without-status` (checker2) | seeded: an approved fix leaves the note wrong | 2/2 | 1/1 | owner_approval_applies_the_fix_and_a_rejection_keeps_the_note |
+| `revalidate-skips-delete` (r6) | gate: a pass never re-checks a waiting delete | 2/2 | 1/1 | machine, every_kind_stale[delete-note] |
+| `revalidate-skips-promote` (r6) | gate: a pass never re-checks a waiting promote | 2/2 | 1/1 | machine, every_kind_stale[promote-note] |
+| `revalidate-skips-pattern` (r6) | gate: a pass never re-checks a waiting pattern | 2/2 | 1/1 | machine, every_kind_stale[pattern-new_note] |
+| `revalidate-skips-edit` (r6) | gate: a pass never re-checks a waiting edit | 2/2 | 1/1 | machine, a_pass_marks_a_waiting_change_stale_once_its_note_moved |
+| `model-pid-ignores-before` (r6) | ledger: a model change's id ignores the note it was drafted against | 2/2 | 1/1 | every_kind_stale[delete-note], every_kind_stale[promote-note] |
+| `model-refiles-known-ids` (r6) | ledger: the pass re-files ids already in the ledger | 2/2 | 1/1 | never_filed_again[rejected], never_filed_again[waiting] |
+| `renderer-bytes-strict` (r6) | P4: the renderer leaves out a note that fits exactly | 2/2 | 1/1 | renderer_byte_budget[0] |
+| `revalidate-without-mined` (r6) | gate: a pass re-checks patterns against nothing mined | 2/2 | 1/1 | an_approved_pattern_lands_only_while_it_holds_as_drafted[None], an_approved_pattern_lands_only_while_it_holds_as_drafted[edited_note], an_approved_pattern_lands_only_while_it_holds_as_drafted[new_note], an_approved_pattern_lands_only_while_it_holds_as_drafted[redacted], an_approved_pattern_lands_only_while_it_holds_as_drafted[runs] (+3 more) |
+| `renderer-header-half-counted` (r6) | P4: the renderer does not count its header's newlines | 2/2 | 1/1 | P4, renderer_byte_budget[-1] |
+
+The 67 mutants of rounds 2-5 are caught at both seeds of round 6 and in round 6b, except `rechecks-wrong-notes`
+(equivalent, D2 above). Their per-test lists are in `dream_r3/round6.json` and `dream_r3/round6b.json`.
+
+**Each Bar property fails on round-6 copies.** Counting the mutants a property fails at all three seeds (4242, 9191 and 5):
+- **P1** (17): `check-row-per-pass`, `damage-judged-on-selection`, `drafter-role-renamed`, `dream-applies-gated`,
+  `index-every-pass`, `judge-runs-as-dream`, `pattern-id-per-pass`, `pre-fix-damaged`, `pre-fix-damaged-call`,
+  `quiet-gate-open`, `relink-every-pass`, `relink-rewrites-body`, `reselects-wrong-notes`,
+  `silent-model-edit-public-api`, `silent-unquarantine`, `stamp-not-written`, `wiki-index-counts-passes`.
+- **P2** (10, and `merge-copies-two-rows` at 4242 and at 5 on the final files): `approved-merge-no-copy`,
+  `drafter-role-renamed`, `judge-runs-as-dream`, `link-repair-deletes-old-row`, `merge-copies-checked-only`,
+  `merge-copies-one-row`, `merge-drops-evidence`, `merge-moves-rows`, `merge-skips-known-quotes`,
+  `model-merge-reversed`.
+- **P3** (21): `dedupe-ignores-signature`, `dedupe-promotes`, `dedupe-reversed`, `disguised-model-merge`,
+  `drafter-role-renamed`, `dream-applies-gated`, `judge-runs-as-dream`, `mark-stale-at-horizon`,
+  `mark-wrong-on-one-bad-quote`, `model-delete-as-mark-stale`, `model-delete-as-mark-wrong`, `pattern-auto-applied`,
+  `pattern-filed-applied`, `relink-rewrites-body`, `renderer-lists-unpromoted`, `silent-model-delete-as-deleted`,
+  `silent-model-delete-as-stale`, `silent-model-edit-public-api`, `silent-model-merge`, `silent-promote-public`,
+  `stale-mark-unlogged`.
+- **P4** (12): `memory-pointer-checks-lines-only`, `memory-pointer-ignores-budget`, `memory-pointer-off-by-one`,
+  `pointer-bytes-off-by-one`, `pointer-checks-md-lines`, `pointer-counts-chars`, `pointer-ignores-lines`,
+  `renderer-bytes-off-by-one`, `renderer-counts-chars`, `renderer-header-half-counted`, `renderer-header-uncounted`,
+  `renderer-lines-off-by-one`.
+- **machine** (37), among them every `revalidate-skips-*` mutant but `-pattern` (2 of 3 seeds), the checker's
+  `revalidate-skips-merge`, and `model-pid-per-pass` at 2 of 3 seeds (through `each_change_is_filed_once`). The full lists are in `dream_r3/table2.txt`.
+
+## Red-green
+
+The previous agent wrote the tests first:
+- **Red 1:** `ERROR collecting tests/test_dream.py` (no module). Saved in `evidence/red-1.txt`, 22:52.
+- **Red 2:** a `NotImplementedError` stub gave `FFFF...` with every behaviour test failing, including
+  `TestGateMachine` and `test_each_mutation_switch_is_caught[ApproveTwice-ApplyAtMostOnce]` (`evidence/red-2.txt`).
+- **Green:** `64 passed in 34.25s` with the CLI and memory tests (`evidence/green-gate.txt`, 23:08).
+
+This session's new behaviour was `describe()`:
+- **Red:** `AttributeError: module 'ideasim.dream' has no attribute 'describe'`, giving
+  `1 failed, 40 deselected in 5.79s`.
+- **Green:** `1 passed, 40 deselected in 0.31s`.
+
+The other tests added this session pin behaviour the code already had, so there is no code-less red run for them.
+They were shown to bite on broken copies instead. This holds for the tests added in rounds 4 and 5 too. Each check
+fails in round 5 on the mutant it was written for (D2, "Rounds 4 and 5"), at both seeds, and passes on the real code.
+The exception is the `[63-True]` case of the 2-byte twin, a control showing that the pointer is still added when it
+fits. No mutant was written for it, and only `dedupe-ignores-signature` fails it, as a side effect.
+The tests of round 6 also pin behaviour the code already had. Each fails on the mutants it was written for, at every
+seed run (D2, "Round 6"), and passes on the real code: the renderer test's `[-1]` case on the checker's two renderer
+mutants and `renderer-header-half-counted`, its `[0]` case on `renderer-bytes-strict`; each case of the revalidation
+test on its kind's `revalidate-skips-*` mutant, and its re-draft block on `model-pid-ignores-before`; the never-filed
+test on `model-pid-per-pass` and `model-refiles-known-ids`; each new pinned example on its mutant (probe 2).
+- **The gap tests.** Round 2 (seed 0, before this session's test changes) caught 25 of 34 mutants. Of the 9
+  survivors, 8 were real. The ninth, `check-key-has-pass-id`, was an equivalent mutant: the sequence number it adds
+  to the cache key does not change between passes. It was replaced by `check-row-per-pass`. After the new tests, each
+  of the 8 fails at least one of them, as do `check-row-per-pass` and `merge-drops-evidence` (the "gaps" column in the
+  table). The new tests are:
+  - `test_an_approval_needs_quotes_that_still_check_and_decisions_stick`;
+  - the second P1 example and both P2 examples (with `twin_spec_st`);
+  - the byte-boundary P4 example (`filling_bodies`) and the byte test.
+- **The D5 tests.** `test_the_pass_reaches_models_only_as_dream_and_dream_judge_through_the_gateway` and
+  `test_only_approve_applies_gated_changes` are structural. In round 3 they bite on their own: the AST test fails
+  on every mutant that changes a note outside `approve` (`dream-applies-gated`, `pattern-auto-applied`,
+  `dedupe-promotes`, `relink-rewrites-body`). The roles test fails on `drafter-role-renamed` and `judge-skipped`.
+- **The new machine rule.** Before `owner_redacts_a_quote_approves_then_puts_it_back` existed, the machine alone
+  caught 18 of 20 gate-mutant runs at seeds 0 and 1 (100 examples). It missed `revalidate-reopens` at both seeds.
+  With the rule (100 examples), it caught `revalidate-reopens` and `precondition-ignores-quotes` at seeds 0 and 1,
+  and missed both at seed 2. At 200 examples (the final setting) it catches both at seeds 0-5: seeds 2-5 in one
+  run, and seeds 0 and 1 in `machine4` on the final tests (`4 of 4 mutant runs caught`).
+
+## D3: five seeds, and the earlier failure of P1
+
+Final run on the final files of round 6 (12-09 09:20-09:22 UTC, after every change of round 6), by
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r3/seeds.sh 61 62 63 64 65`. It copies the live `src/`, `specs/`, the
+two dream test files and `pyproject.toml` into one snapshot, hashes it, and runs each seed in its own copy of the
+snapshot (no shared Hypothesis example database, and no other agent's edit can land mid-run):
+`pytest tests/test_dream.py tests/test_dream_gate_model.py -p no:cacheprovider -o addopts= -q -rN --hypothesis-seed=$s`.
+```
+seed 61: exit 0 76 passed in 70.53s (0:01:10)
+seed 62: exit 0 76 passed in 70.30s (0:01:10)
+seed 63: exit 0 76 passed in 75.17s (0:01:15)
+seed 64: exit 0 76 passed in 70.52s (0:01:10)
+seed 65: exit 0 76 passed in 70.48s (0:01:10)
+sha256 of the snapshot: src/ideasim/dream.py 72e45efd, src/ideasim/memory.py ef5de837, tests/test_dream.py e2ee3c1b,
+                        tests/test_dream_gate_model.py 59d14b5b, specs/dream_gate.tla dd77d97d, specs/dream_gate.cfg 63926e5c
+```
+The live files had the same hashes before and after the run. Also green on the final files: the round-6b baseline at
+seed 5 (D2) and the full gate (top). Green on the round-6 copies, which lacked only the five pinned examples: the
+round-6 baselines at seeds 4242 and 9191, `76 passed` each.
+
+The run before, on the final files of round 5 (12-09 05:55-06:00 UTC, after every test change of rounds 4 and 5,
+including the machine rule fix in D2), one process per seed, by
+`/tmp/claude-0/s/211866069032/scratchpad/dream_r2/seeds.sh`:
+`.venv/bin/pytest tests/test_dream.py tests/test_dream_gate_model.py -p no:cacheprovider -rN --hypothesis-seed=$s`.
+```
+seed 31: exit 0 67 passed in 44.56s
+seed 32: exit 0 67 passed in 57.27s
+seed 33: exit 0 67 passed in 65.53s (0:01:05)
+seed 34: exit 0 67 passed in 67.48s (0:01:07)
+seed 35: exit 0 67 passed in 58.03s
+sha256 after the runs: tests/test_dream.py 4b0ec3ba..., tests/test_dream_gate_model.py 11f9324b...,
+                       src/ideasim/dream.py 72e45efd..., src/ideasim/memory.py ef5de837... (the final files)
+```
+Earlier runs in this round, all green:
+- Seeds 21-25, `67 passed` each (05:42), on the files as they were just before the machine rule fix. Only
+  `tests/test_dream_gate_model.py` differed (`bfe95fd9...`).
+- The round-5 baselines (seeds 5 and 6, on copies of the final files): `67 passed` each.
+- An intermediate run in round 4, on the files as they were before the precondition tests (58 cases): `58 passed`
+  at each of seeds 11-15.
+- Stress on the final machine file: 1500 examples x 50 steps, no example database, `1 passed` at seeds 54321
+  (132.71s), 1 (110.13s) and 2 (170.98s). Seed 54321 is the one that found the rule's false failure (D2).
+
+The earlier run, on the round-3 files (56 cases):
+```
+seed 1: exit 0 56 passed in 80.74s (0:01:20)
+seed 2: exit 0 56 passed in 77.04s (0:01:17)
+seed 3: exit 0 56 passed in 76.95s (0:01:16)
+seed 4: exit 0 56 passed in 79.95s (0:01:19)
+seed 5: exit 0 56 passed in 78.71s (0:01:18)
+```
+There was an earlier pass over seeds 1-5 before the P4 example; it also gave 56 passed on each. The `@example`s run on
+every seed.
+
+**The earlier failure was another slice editing the tree, and the failure itself was real. It was not a flake.**
+On 12-08 the local-backend slice ran the full gate in the shared tree while this slice was writing `dream.py`:
+- 23:03:33, 23:04:57 and 23:05:09.170: its gate failed on `test_property_running_twice_equals_running_once`.
+- 23:04:11: this slice's own run showed the same failure (`evidence/green-1.txt`). The shrunk example is a run-0
+  transcript with three identical sayings and four "Consumers object to the price." notes: one expired, one volatile
+  with a lost quote, one with a lost quote, and one owner note. That example is now P1's first `@example`. The
+  local-backend runs hit other examples of the same bug (one had a drafter `seed` of 6).
+- 23:05:09.657: the fix landed.
+- 23:09:27: the next full gate passed with `434 passed, 2 xfailed`.
+
+The cause was a real bug, now fixed. `_damaged` judged whether a run "looks damaged" over the notes the pass had
+selected, counting per evidence row. A forced second pass selects different notes, and a re-link adds a row. Either one
+changed the verdict, so a note quarantined in one pass was spared in the next, and the pass was not a fixpoint.
+
+The fix judges the run over every active note, counting per (note, quote) pair. The verdict is now a property of the
+store. The guards:
+- The counterexample is pinned as the first `@example` of P1.
+- The exact pre-fix code (mutant `pre-fix-damaged-call`) and its parts (`pre-fix-damaged`,
+  `damage-judged-on-selection`) are all caught by P1 (table above).
+
+## D4: memory.py gains new methods only
+
+```
+$ git diff --numstat src/ideasim/memory.py
+135	0	src/ideasim/memory.py
+$ git diff -U0 src/ideasim/memory.py | grep '^@@'
+@@ -14,0 +15 @@ from __future__ import annotations      (import hashlib)
+@@ -17,0 +19 @@ import sqlite3                           (from contextlib import contextmanager)
+@@ -277,0 +280,133 @@ class MemoryStore:              (a block after export_topic_files)
+```
+An AST comparison of HEAD and the working file finds 23 existing functions, 0 changed. The 15 new ones are:
+- `atomic`, `_in_tx`, `current_seq`, `evidence_ok`, `_checked`;
+- `tx_add_evidence`, `tx_set_status`, `tx_set_body`, `tx_promote`, `tx_merge`, `tx_add_note`, `tx_reindex`;
+- `fts_drift`, `transcript_runs`, `transcript_digest`.
+
+The `tx_*` methods never commit, and they refuse to run outside `atomic()` (BEGIN IMMEDIATE). `.venv/bin/pytest
+tests/test_memory.py` gives `11 passed in 5.25s`.
+
+Re-checked in round 6 (12-09 10:13; `memory.py` is unchanged, `ef5de837`): `git diff --numstat HEAD` gives `135 0`.
+The checker's AST compare (`chk/astcmp.py`, HEAD against the working file; it counts 27 existing functions where
+mine counted 23) gives `existing: 27 changed: [] removed: []`, the same 15 added, and the same module- and
+class-level statements. `tests/test_memory.py` with `tests/test_cli.py`: `28 passed, 1 xfailed`.
+
+## D5: models only as `dream` and `dream_judge`; gated changes only through approve(id)
+
+Call sites in `dream.py`:
+- Line 788: `gw.call(role, ...)` inside `_call`, the only gateway call.
+- Line 827: `_call(gw, "dream", ...)`. Line 864: `_call(gw, "dream_judge", ...)`. Both prompts are redacted.
+- Line 1048: `_apply` is defined. Line 1154 is its only call, inside `approve`.
+- `tx_set_body`, `tx_promote` and `tx_add_note` appear only inside `_apply`.
+- Outside `_apply`, `tx_set_status` sets only `"stale"` (line 550) or `"wrong"` (line 593).
+- `tx_merge` is called by the auto dedupe (line 622) and by `_apply` (line 1059).
+
+Tests:
+- `test_the_pass_reaches_models_only_as_dream_and_dream_judge_through_the_gateway`: the recorded requests are
+  exactly `["dream", "dream_judge"]`, under `PINNED["dream"]` and `PINNED["dream_judge"]`. `gw.by_role()` has only
+  those two keys. `approve` and `reject` take no gateway parameter, so a decision is never a model's.
+- `test_only_approve_applies_gated_changes` (AST): the set of callers of `_apply` is `{"approve"}`. The body, promote
+  and add-note writers sit only inside `_apply`. The callers of `tx_merge` are exactly `{"_dedupe", "_apply"}` (new
+  in round 4: before, a merge from any other function went unchecked). Statuses outside `_apply` are only stale or
+  wrong. No SQL string in dream.py writes `notes` or `evidence`.
+- P3, the state machine and the spec cover the same gate in behaviour. The mutants `drafter-role-renamed`,
+  `judge-skipped`, `dream-applies-gated`, `pattern-auto-applied` and `dedupe-promotes` are caught (table).
+
+## D6: the CLI the owner needs
+
+The CLI the owner needs (wired at 12-09 02:38 by the cli.py owner; `--help` on the live tree shows this surface):
+```
+ideasim dream     --memory M --now ISO [--dry-run] [--force] [--backend mock|claude|...]   # run a pass
+ideasim proposals --memory M [--status waiting|applied|rejected|stale|all]                 # list; default waiting
+ideasim approve ID --memory M --now ISO        # prints "ID: applied" (rc 0) or "ID: stale" (rc 1); refused: rc 2
+ideasim reject  ID --memory M --reason TEXT    # prints "ID: rejected" (rc 0); refused: rc 2
+```
+`approve` and `reject` build no gateway and call no model. `--now` on approve is used when MEMORY.md is re-rendered.
+
+The exact patch I proposed to `src/ideasim/cli.py`. It was made against the file as it stood at 01:20; the live file
+now carries the same commands among other changes:
+```diff
+--- a/src/ideasim/cli.py
++++ b/src/ideasim/cli.py
+@@ -1,4 +1,5 @@
+-"""Command line: `ideasim run idea.md`, `ideasim report <run dir>`, `ideasim ingest`, `ideasim dream`, `ideasim serve`.
++"""Command line: `ideasim run idea.md`, `ideasim report <run dir>`, `ideasim ingest`, `ideasim dream`,
++`ideasim proposals`, `ideasim approve <id>`, `ideasim reject <id>`, `ideasim serve`.
+ 
+ Every command runs inside the egress guard: loopback, the model endpoint and the `claude` binary only.
+ """
+@@ -68,11 +69,45 @@
+     from . import dream
+     from .memory import MemoryStore
+     gw = _gateway(args)
+-    res = dream.dream(MemoryStore(Path(args.memory)), gw, now=args.now, dry_run=args.dry_run)
++    res = dream.dream(MemoryStore(Path(args.memory)), gw, now=args.now, dry_run=args.dry_run, force=args.force)
+     print(res.summary)
+     return 0
+ 
+ 
++def cmd_proposals(args) -> int:
++    from . import dream
++    from .memory import MemoryStore
++    rows = dream.proposals(MemoryStore(Path(args.memory)), None if args.status == "all" else args.status)
++    for p in rows:
++        print(dream.describe(p))
++    print(f"{len(rows)} {args.status} proposals")
++    return 0
++
++
++def cmd_approve(args) -> int:
++    from . import dream
++    from .memory import MemoryStore
++    try:
++        out = dream.approve(MemoryStore(Path(args.memory)), args.id, now=args.now)
++    except dream.ProposalError as e:
++        print(f"refused: {e}", file=sys.stderr)
++        return 2
++    print(f"{args.id}: {out}")
++    return 0 if out == "applied" else 1
++
++
++def cmd_reject(args) -> int:
++    from . import dream
++    from .memory import MemoryStore
++    try:
++        dream.reject(MemoryStore(Path(args.memory)), args.id, reason=args.reason)
++    except dream.ProposalError as e:
++        print(f"refused: {e}", file=sys.stderr)
++        return 2
++    print(f"{args.id}: rejected")
++    return 0
++
++
+ def cmd_serve(args) -> int:  # pragma: no cover - long-running
+     from . import web
+     web.serve(Path(args.out), port=args.port)
+@@ -113,8 +148,26 @@
+     d.add_argument("--memory", default="memory")
+     d.add_argument("--now", required=True, help="ISO time used for expiry (keeps runs reproducible)")
+     d.add_argument("--dry-run", action="store_true")
++    d.add_argument("--force", action="store_true", help="run even when the quiet gate finds nothing new")
+     d.set_defaults(fn=cmd_dream)
+ 
++    pr = sub.add_parser("proposals", help="list dream-pass proposals for review")
++    pr.add_argument("--memory", default="memory")
++    pr.add_argument("--status", default="waiting", choices=["waiting", "applied", "rejected", "stale", "all"])
++    pr.set_defaults(fn=cmd_proposals)
++
++    ap = sub.add_parser("approve", help="apply one waiting dream proposal (yours to decide; no model is called)")
++    ap.add_argument("id")
++    ap.add_argument("--memory", default="memory")
++    ap.add_argument("--now", required=True, help="ISO time used for expiry when MEMORY.md is re-rendered")
++    ap.set_defaults(fn=cmd_approve)
++
++    rj = sub.add_parser("reject", help="close one waiting dream proposal; the same change is never filed again")
++    rj.add_argument("id")
++    rj.add_argument("--memory", default="memory")
++    rj.add_argument("--reason", required=True)
++    rj.set_defaults(fn=cmd_reject)
++
+     s = sub.add_parser("serve", help="local web UI on 127.0.0.1 with a token")
+     s.add_argument("--out", default="runs")
+     s.add_argument("--port", type=int, default=8765)
+```
+A suggested test for `tests/test_cli.py` or a new file is in
+`/tmp/claude-0/s/211866069032/scratchpad/dreamwork/cli/test_cli_dream_review.py`. It drives two flows on the mock
+backend against the seeded store:
+- **dream, proposals, approve:** dream, quiet dream, `--force` dream, list, `--status all`, approve, then a second
+  approve and a reject (both refused, rc 2).
+- **reject:** reject, list rejected, then refused approves of the rejected id and of an unknown id.
+
+I checked it in a temp copy outside the repo: the copy had the patch applied, and its `fixtures/` came from the repo.
+```
+$ PYTHONPATH=copy/src:copy pytest tests/test_cli_dream_review.py tests/test_cli.py
+6 passed in 0.72s                                   (re-run on the final dream.py, 12-09)
+without the patch: ideasim: error: unrecognized arguments: --force
+```
+Against the live tree after the cli.py owner wired it (12-09, after 02:38):
+```
+$ pytest tests/test_cli.py -k "dream or proposal or approve or reject or review"
+2 passed, 16 deselected in 2.00s
+$ PYTHONPATH=src:. pytest <scratch>/test_cli_dream_review.py      (my suggested test, outside the repo)
+2 passed in 0.42s
+```
+
+## Limits
+
+- **MEMORY.md after an approval.** `approve` re-renders MEMORY.md after its transaction commits, not inside it. A
+  crash in between leaves the store right and MEMORY.md one change behind until the next approval, or the next pass
+  that gets past the quiet gate, re-renders it.
+- **The machine's reach.** The state machine reaches the two subtlest gate bugs (`revalidate-reopens`,
+  `precondition-ignores-quotes`) by chance: 1 seed in 3 missed both at 100 examples, and none of 6 (seeds 0-5) missed
+  at 200. Deterministic tests catch both on every seed, so the machine is a second net, not the only one. Round 4
+  found the same for the merge target (`merge-precondition-ignores-into`: the machine missed it at seed 3) and for
+  the pattern clauses of the precondition. Each now has a deterministic test as well (D2, "Rounds 4 and 5").
+  Round 6 found the same for merges once more: until its drafter change, the machine almost never held a waiting
+  merge, and even now its new rule meets one only a few times a run (2, 4 and 12 times at seeds 4242, 9191 and 5).
+  Deterministic tests cover each gated kind's revalidation (D1).
+- **Random catches.** A catch that rests only on examples Hypothesis generates at random holds at some seeds and not
+  others (`merge-copies-two-rows`, D2 "Round 6"). `dream_r3/fragile.py` finds such catches in a mutation run's logs;
+  after round 6 the only one left unpinned is `wiki-uncapped`, which every generated example catches.
+- **What the machine's cause check does not check.** `merges_and_marks_have_a_cause` accepts any applied `dedupe` row
+  as the cause of a merge; it does not check that the two notes were duplicates, because the owner may edit a merged
+  note's body afterwards. P3 checks that, on stores where bodies cannot change. A model merge filed as a `dedupe` row
+  (`disguised-model-merge`) is caught by P3 and the AST test, not by the machine.
+- **A pattern can quote "[redacted]".** Mining reads scores, so a pattern mined while the owner had redacted a line
+  quotes that line as it then read, "[redacted]". The quote is verbatim, and the pattern still waits for approval, so
+  the gate holds. But the owner sees "[redacted]" as the pattern's support, and if approved while the line is
+  redacted, the note keeps that row. Mining could skip redacted lines when it picks quotes; that is a change to
+  `dream.py` I did not make in this round, which only changed tests.
+- **P3's `wrong` check uses the store.** It reads quotes through `MemoryStore.evidence_ok`, the existing check the
+  pass also uses, so a bug in that shared check would not show here. `test_memory.py` covers `check_evidence`,
+  which it wraps.
+- **TLC.** Not run (no jar). The transliteration is not a substitute for checking the .tla text itself.
+- **Pass length.** One pass makes at most two model calls (drafter and judge) and sends at most 12 notes to the model,
+  under a 150k-token cap. A capped pass leaves a backlog for the next pass
+  (`test_note_cap_stops_the_pass_and_the_next_pass_continues`).
+
+## Integration (12-15): the P3 pins for the final check's two named mutants
+
+The final check named two mutants that P3 catches only through examples Hypothesis generates at random:
+- `p3-demote-stale`: `tx_set_status` clears `promoted` when a note goes stale.
+- `p3-renderer-lists-inactive`: the store's renderer lists promoted notes of any status except `deleted`.
+
+The integration unit made only these changes, all in tests; `dream.py` and `memory.py` are unchanged (sha256
+prefixes `5ca92eb5b701ca8e` and `ef5de837c5e930f6`):
+
+- **Two `@example` pins on `test_property_nothing_gated_applies_without_approval`**, exactly as in
+  `/tmp/claude-0/s/211866069032/scratchpad/vdream/p3_pins.diff`:
+  - a promoted note expires (it goes stale and must stay promoted);
+  - a promoted note is quarantined `wrong` (it must leave MEMORY.md).
+
+  Hypothesis runs every `@example` on every invocation, before any generated example and whatever the seed, so each
+  catch below is deterministic. Hypothesis labels such a failure "Failing explicit example".
+- **The gate machine's invariant `memory_md_lists_only_promoted_notes` now also requires `status == "active"`.**
+  It used to accept a listed note that was promoted but `wrong` or `stale`. It agrees with P3's check of the same
+  file, and with the renderer's `WHERE promoted=1 AND status='active'`.
+
+Each mutant was run on its own copy of `src/`, `tests/`, `fixtures/` and `specs/`, against both dream test files
+(`integ/dream_mut.py`; logs and JSON under `/tmp/claude-0/s/211866069032/scratchpad/integ/dmut/`):
+
+| Mutant | Seed | Before the pins: caught? (by) | After: caught? (by) |
+|---|---|---|---|
+| p3-demote-stale | 8181 | **no** | yes (P3, explicit example) |
+| p3-demote-stale | 1, 2, 3, 4 | yes (P3, random examples) | yes (P3, explicit example) |
+| p3-renderer-lists-inactive | 8181, 1, 2, 3, 4 | yes (P3, random examples) | yes (P3 explicit example, and the machine) |
+
+Totals: before, 9 of 10 runs caught, 0 by an explicit example. After, 10 of 10, all 10 by an explicit example, and
+the machine also fails on the renderer mutant at all five seeds. The demote mutant passes the machine's
+invariants, so P3's pin is its deterministic catch.
+
+With no mutant, both dream files pass with the pins and the tightened invariant: `76 passed` with the two new
+examples. The full gate's result is under "Gate" in `notes/open-items.md`.

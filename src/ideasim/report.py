@@ -1,17 +1,22 @@
 """Report: report.json (structured, every claim points at data) and report.md rendered from it, deterministically."""
 from __future__ import annotations
 
-import json
 from collections import Counter
 
 import numpy as np
 
 from . import ssr, stats
+from .plan import json_data
+
+REPLY_LABELS = {"empty": "empty", "not_json": "not JSON", "cut_off": "cut off at max_tokens",
+                "refused": "refused"}  # model_replies kinds (gateway.incident, run.Context.note_reply_issue)
 
 WRITER_SYSTEM = (
-    "You write the summary of a market-simulation report. Use only the claims and numbers in <data>. Cite each "
-    "claim you use by its id in square brackets, like [C1]. No market-size or absolute-percentage forecasts. "
-    "Two to four sentences, plain words."
+    "You write the short summary at the top of a market-simulation report, for a founder deciding which offer to "
+    "test with real people. Use only the claims in <data>, and cite each claim you use by its id in square brackets, "
+    "like [C1]. Every number you write must appear in a claim. Do not state a market size, a money amount, or what "
+    "share or number of real people will buy: the results rank offers using simulated personas, they do not forecast "
+    "sales. A citation or number that does not trace to <data> blocks the report. Plain words."
 )
 
 CAVEATS = [
@@ -106,6 +111,7 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
         "n_personas": len(ctx.personas),
         "arms": arms, "pairwise": pairwise, "segments": segments, "objections": objections,
         "interview_targets": targets, "hypotheses": ctx.plan.get("hypotheses", []),
+        "plan_problems": ctx.plan.get("problems", []),
         "controls": {k: v for k, v in controls.items() if k != "verdicts"},
         "verdicts": controls.get("verdicts", []), "claims": claims, "caveats": caveats,
         "judge": {"status": "not run"},
@@ -114,7 +120,7 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
 
 def writer_prompt(rep: dict) -> str:
     data = {k: rep[k] for k in ("arms", "pairwise", "claims", "controls")}
-    return ("Write the summary.\n<data>\n" + json.dumps(data, sort_keys=True) + "\n</data>")
+    return "Write the summary.\n<data>\n" + json_data(data) + "\n</data>"
 
 
 def finalise(rep: dict) -> None:
@@ -128,6 +134,12 @@ def finalise(rep: dict) -> None:
     q = rep.get("scorer_qualification")
     if q is not None and not q.get("passed"):
         flags.append(f"scorer not qualified: Spearman {q.get('spearman')} on the blind set (bar 0.75, rising means)")
+    for prob in rep.get("plan_problems") or []:
+        flags.append(f"the planner reports a problem with this study: {prob}")
+    for role, counts in sorted((rep.get("model_replies") or {}).items()):
+        parts = [f"{n} {REPLY_LABELS.get(k, k)}" for k, n in sorted(counts.items()) if n]
+        if parts:
+            flags.append(f"unusable {role} replies: " + ", ".join(parts))
     j = rep.get("judge", {})
     if j.get("status") == "blocked":
         flags.append("judge blocked the report: " + "; ".join(j.get("reasons", [])))

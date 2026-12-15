@@ -48,6 +48,9 @@ Return JSON with exactly these keys:
 - "hypotheses": short strings, each one falsifiable.
 - "degraded": an object mapping each offer name that has no degraded variant to a worse version of that offer
   (higher price or a missing key feature), written like the offer itself.
+- "problems": short strings naming anything in the inputs above that stops this study from answering its question
+  fairly (for example, no grounding column can pick out the people the offers are for). The report shows them to
+  the owner. An empty list when there is none.
 """
 
 
@@ -75,12 +78,34 @@ class Grounding:
         return cls(rows, cols, meta.get("fidelity", "demographic-only"), meta.get("source", path.name))
 
 
+def as_data(text: str) -> str:
+    """Text for inside a prompt's <tag>...</tag> data block: "<" is escaped as &lt;, so nothing in the text (a seed
+    document, a web-sourced brief, a persona answer) can close the block or open a new one."""
+    return str(text).replace("<", "&lt;")
+
+
+def from_data(value, known):
+    """A name or value a model copied out of a data block, mapped back to the original it was shown for. as_data
+    shows "<" as &lt;, and a model that copies what it saw (a grounding value "<25k", an offer name "Pro <$10")
+    writes &lt; back. An exact match with a known original wins; anything else is returned as given."""
+    if value in known:
+        return value
+    return {as_data(k): k for k in known}.get(value, value)
+
+
+def json_data(obj, **kw) -> str:
+    """JSON for inside a data block: "<" is written as \\u003c, so the block cannot be closed and json.loads still
+    reads the same value."""
+    return json.dumps(obj, sort_keys=True, **kw).replace("<", "\\u003c")
+
+
 def planner_prompt(idea: Idea, grounding: Grounding, memory_text: str) -> str:
     offers = "\n\n".join(f"[{a.name}]\n{a.text}" for a in idea.arms)
     if idea.degraded:
         offers += "\n\nAlready-written degraded variants: " + ", ".join(sorted(idea.degraded))
     cols = "\n".join(f"{c}: {', '.join(v[:20])}" for c, v in grounding.columns.items())
-    return PLANNER_TEMPLATE.format(brief=idea.brief, offers=offers, columns=cols, memory=memory_text or "(none)")
+    return PLANNER_TEMPLATE.format(brief=as_data(idea.brief), offers=as_data(offers), columns=as_data(cols),
+                                   memory=as_data(memory_text or "(none)"))
 
 
 def extract_json(text: str):
@@ -114,17 +139,27 @@ def validate(plan: dict, idea: Idea, grounding: Grounding) -> dict:
         if not s.get("name") or s["name"] in names:
             raise PlanError("segment names must be unique and non-empty")
         names.add(s["name"])
+        filt = {}
         for col, vals in (s.get("filter") or {}).items():
+            col = from_data(col, grounding.columns)
             if col not in grounding.columns:
                 raise PlanError(f"segment {s['name']!r} filters on unknown column {col!r}")
+            vals = [from_data(v, grounding.columns[col]) for v in vals]
             bad = set(vals) - set(grounding.columns[col])
             if bad:
                 raise PlanError(f"segment {s['name']!r} uses unknown values {sorted(bad)} for {col!r}")
+            filt[col] = vals
+        if s.get("filter"):
+            s["filter"] = filt
         s["n_weight"] = int(min(3, max(1, int(s.get("n_weight", 1)))))
-    deg = dict(plan.get("degraded") or {})
+    arm_names = [a.name for a in idea.arms]
+    deg = {from_data(k, arm_names): v for k, v in dict(plan.get("degraded") or {}).items()}
     deg.update(idea.degraded)  # the brief's own degraded variants win
     plan["degraded"] = {a.name: deg[a.name] for a in idea.arms if a.name in deg}
     plan.setdefault("hypotheses", [])
+    probs = plan.get("problems") or []
+    probs = [probs] if isinstance(probs, str) else probs if isinstance(probs, list) else [json.dumps(probs)]
+    plan["problems"] = [" ".join(str(x).split())[:300] for x in probs if str(x).strip()][:10]
     return plan
 
 

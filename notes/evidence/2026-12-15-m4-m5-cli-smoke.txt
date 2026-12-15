@@ -1,0 +1,177 @@
+# CLI smoke of M4 and M5 on the mock backend: scripts/smoke_cli.sh, run 2026-12-15 at the tree committed with it.
+# The work folder is shown as $W. Only the Claude calls are mocked; the M5 dream pass made 0 model calls (see its tokens line).
+
+# M4: backtest on a copy of fixtures/backtest/synthetic-v1
+$ ideasim backtest split set
+set: frozen and unchanged; 40 synthetic items, fingerprint eeaa409d42b6afea, split seed 7
+  dev: 16 items (9 with the outcome, 7 without)
+  validation: 12 items (7 with the outcome, 5 without)
+  test: 12 items (7 with the outcome, 5 without)
+sealed test: not scored yet
+rc=0 (expected 0)
+
+$ ideasim backtest probe set --backend mock --out out
+probed 28 items, the dev and validation splits; the sealed test is probed only inside `backtest evaluate --split test`, where its labels are read once, with claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5
+no model named an outcome correctly
+details: out/backtest/set-probe/leakage.jsonl
+rc=0 (expected 0)
+
+$ ideasim backtest evaluate set --split dev --backend mock --out out
+M6 gate: CLOSED. M6 does not start. This scored the dev split, not the sealed test; only the sealed test can open M6. The backtest set is synthetic; synthetic outcomes cannot open M6. The hybrid did not beat the single call: AUROC difference -0.016 (95% CI -0.078 to +0.046), paired DeLong t test p = 0.722 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The hybrid did not beat the base rate: AUROC difference +0.167 (95% CI -0.133 to +0.466), paired DeLong t test p = 0.111 (the gate needs p < 0.06, which keeps its false-open rate under 0.1).
+metrics: out/backtest/set-dev/metrics.md
+rc=0 (expected 0)
+
+$ ideasim backtest evaluate set --split test --backend mock --out out
+M6 gate: CLOSED. M6 does not start. The backtest set is synthetic; synthetic outcomes cannot open M6. The hybrid did not beat the single call: AUROC difference +0.014 (95% CI -0.042 to +0.070), paired DeLong t test p = 0.259 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The hybrid did not beat the base rate: AUROC difference +0.229 (95% CI -0.147 to +0.605), paired DeLong t test p = 0.083 (the gate needs p < 0.06, which keeps its false-open rate under 0.1).
+metrics: out/backtest/set-test/metrics.md
+rc=0 (expected 0)
+
+$ ideasim backtest gate out/backtest/set-test --set set
+M6 gate: CLOSED. M6 does not start. The backtest set is synthetic; synthetic outcomes cannot open M6. The hybrid did not beat the single call: AUROC difference +0.014 (95% CI -0.042 to +0.070), paired DeLong t test p = 0.259 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The hybrid did not beat the base rate: AUROC difference +0.229 (95% CI -0.147 to +0.605), paired DeLong t test p = 0.083 (the gate needs p < 0.06, which keeps its false-open rate under 0.1).
+the sealed ledger recorded this file as scoring attempt 1
+rc=1 (expected 1)
+
+$ ideasim backtest evaluate set --split test --backend mock --out out
+refused: sealed test split already scored (attempt 1, opened 2026-12-15T02:52:57+00:00); re-scoring needs a written reason (force_reason)
+rc=5 (expected 5)
+
+$ ideasim backtest selfcheck --n-pos 7 --n-neg 5 --worlds 200 --fpr-worlds 200 --seed 1
+{
+  "auroc_coverage": {
+    "0.50": 0.945,
+    "0.76": 0.945
+  },
+  "coverage_band": [
+    0.900685,
+    0.999315
+  ],
+  "fpr_band": [
+    0.0,
+    0.1
+  ],
+  "fpr_worlds": 200,
+  "gate": {
+    "bound": 0.1,
+    "false_open": {
+      "continuous": {
+        "above_bound": false,
+        "baseline_levels": "continuous",
+        "ci": [
+          0.027383,
+          0.089578
+        ],
+        "hybrid_levels": "continuous",
+        "rate": 0.05
+      },
+      "three_levels": {
+        "above_bound": false,
+        "baseline_levels": 3,
+        "ci": [
+          0.030985,
+          0.095787
+        ],
+        "hybrid_levels": "continuous",
+        "rate": 0.055
+      },
+      "two_levels": {
+        "above_bound": false,
+        "baseline_levels": 2,
+        "ci": [
+          0.017056,
+          0.070471
+        ],
+        "hybrid_levels": "continuous",
+        "rate": 0.035
+      }
+    },
+    "p_level": 0.06
+  },
+  "gate_ok": true,
+  "n_boot": 1000,
+  "n_neg": 5,
+  "n_pos": 7,
+  "ok": true,
+  "paired_fpr": 0.05,
+  "paired_fpr_above": false,
+  "paired_fpr_ci": [
+    0.027383,
+    0.089578
+  ],
+  "power": {
+    "auroc_from": 0.691462,
+    "auroc_to": 0.773373,
+    "p_level": 0.06,
+    "rate": 0.08
+  },
+  "seed": 1,
+  "worlds": 200
+}
+self-check: ok
+power: each gate comparison passes 0.08 of the time at 7/5 items when the true AUROC moves 0.69 -> 0.77 (p < 0.06); the gate needs both
+rc=0 (expected 0)
+
+# M5: memory, two runs, a dream pass, review
+$ ideasim ingest --memory mem seed.md
+ingested 1 new chunks into mem
+rc=0 (expected 0)
+
+$ ideasim run /home/user/Ideasim/fixtures/ideas/pocket-bookkeeper.md --backend mock --memory mem --seed 1 --out runs
+status: ok
+report: runs/run-43e91edf857a/report.md
+rc=0 (expected 0)
+
+$ ideasim run /home/user/Ideasim/fixtures/ideas/pocket-bookkeeper.md --backend mock --memory mem --seed 2 --out runs
+status: ok
+report: runs/run-05968e7ce2f3/report.md
+rc=0 (expected 0)
+
+$ ideasim dream --memory mem --backend mock --now 2026-12-15T00:00:00Z --out runs
+dream dream-23dbd8083561 at 2026-12-15T00:00:00Z: ran (first pass)
+checked 0 notes; auto 0; waiting 3 (pattern 3); rejected 0; stale 0
+wiki 2 pages; MEMORY.md 5 lines, 73 bytes
+tokens 0 (drafter 0, judge 0); usd 0.000000
+caps hit: none
+errors: none
+waiting for review: pattern-objecting-consumers-9387205882 pattern-offer-self-serve-c06de1b4dc pattern-framing-neutral-5a4b04913f
+rc=0 (expected 0)
+
+$ ideasim proposals --memory mem
+pattern-objecting-consumers-9387205882 [waiting] pattern objecting:Consumers
+  after: Segment 'Consumers' scored below the run average in 2 of 2 runs. (a promoted note)
+  quote: run-05968e7ce2f3#127 "Definitely not buying. I have no need for this at all."
+  quote: run-43e91edf857a#127 "Definitely not buying. I have no need for this at all."
+  why:   mined across runs: Segment 'Consumers' scored below the run average in 2 of 2 runs.
+pattern-offer-self-serve-c06de1b4dc [waiting] pattern offer:self-serve
+  after: Offer 'self-serve' ranked first in 2 of 2 runs. (a promoted note)
+  quote: run-05968e7ce2f3#1 "Definitely buying. I want this now and would pay today."
+  quote: run-43e91edf857a#1 "Definitely buying. I want this now and would pay today."
+  why:   mined across runs: Offer 'self-serve' ranked first in 2 of 2 runs.
+pattern-framing-neutral-5a4b04913f [waiting] pattern framing:neutral
+  after: The 'neutral' framing scored highest in 2 of 2 runs. (a promoted note)
+  quote: run-05968e7ce2f3#1 "Definitely buying. I want this now and would pay today."
+  quote: run-43e91edf857a#1 "Definitely buying. I want this now and would pay today."
+  why:   mined across runs: The 'neutral' framing scored highest in 2 of 2 runs.
+3 waiting proposals
+rc=0 (expected 0)
+
+$ ideasim approve --memory mem --now 2026-12-15T00:05:00Z pattern-objecting-consumers-9387205882
+pattern-objecting-consumers-9387205882: applied
+rc=0 (expected 0)
+
+$ ideasim proposals --memory mem --status applied
+pattern-objecting-consumers-9387205882 [applied] pattern objecting:Consumers
+  after: Segment 'Consumers' scored below the run average in 2 of 2 runs. (a promoted note)
+  quote: run-05968e7ce2f3#127 "Definitely not buying. I have no need for this at all."
+  quote: run-43e91edf857a#127 "Definitely not buying. I have no need for this at all."
+  why:   approved by the owner
+1 applied proposals
+rc=0 (expected 0)
+
+# M4: read-only web UI on 127.0.0.1 over the runs above (token read from the file, never printed)
+Idea Sim UI: http://127.0.0.1:42267/
+Access token: in $W/runs/.ui_token (readable by you only; a new one each start). Paste it as the password when the browser asks (any user name), or send 'Authorization: Bearer <token>'.
+GET / with the token: 200, 1269 bytes, lists a run: True
+GET / without it: 401
+rc=0 (expected 0)
+
+# result: every step exited as expected

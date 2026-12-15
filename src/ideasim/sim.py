@@ -70,8 +70,8 @@ class MockSim:
 
     def __call__(self, req: Request) -> Reply:
         fn = {"planner": self._planner, "worker": self._worker, "writer": self._writer, "judge": self._judge,
-              "judge_b": self._judge, "baseline": self._baseline, "dream": self._dream,
-              "dream_judge": self._dream_judge}[req.role]
+              "judge_b": self._judge, "baseline": self._baseline, "leak_probe": self._leak_probe,
+              "dream": self._dream, "dream_judge": self._dream_judge}[req.role]
         text = fn(req)
         return Reply(text, input_tokens=len(req.prompt + req.system) // 4 + 1, output_tokens=len(text) // 4 + 1)
 
@@ -188,6 +188,11 @@ class MockSim:
         neg = sum(brief.count(w) for w in NEG)
         p = 0.5 + 0.4 * (pos - neg) / (pos + neg + 1)
         return json.dumps({"probability": round(p, 3)})
+
+    # --- backtest leakage probe ---
+    def _leak_probe(self, req: Request) -> str:
+        # A mock model with no memory of real ventures: it never claims to know an outcome, so the probe drops nothing.
+        return json.dumps({"knows": False, "outcome": "unknown", "evidence": ""})
 
     # --- dream ---
     def _dream(self, req: Request) -> str:
