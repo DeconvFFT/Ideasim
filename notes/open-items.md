@@ -203,7 +203,8 @@ None. `grep -rn xfail tests/*.py` finds no marker. The two that were left (`test
 
 ## Gate
 
-The latest gate is in "Closed in the problem-channel round" above (778 passed). This section records the
+Latest gate: `bash scripts/check.sh` after the depth cap (ca8579e), 2026-12-15: 780 passed, exit 0, no skip or
+xfail; the mock CLI smoke run ended "every step exited as expected". This section records the
 integration unit's own gate.
 
 `bash scripts/check.sh -o addopts= -q -p no:cacheprovider -rfEX` ran on the shared tree, 2026-12-15 02:33-02:37 UTC,
