@@ -131,7 +131,8 @@ class Context:
         if not self.store:
             return ""
         md = (self.store.root / "MEMORY.md").read_text()
-        hits = self.store.search_chunks(self.idea.title + " " + self.idea.category, limit=4)
+        # Any word of the title or category, best bm25 match first (owner decision O11), capped at 4 of 600 characters.
+        hits = self.store.search_chunks(self.idea.title + " " + self.idea.category, limit=4, any_word=True)
         ex = "\n".join(f"[seed excerpt from {h['doc_path']}] {h['text'][:600]}" for h in hits)
         return md + ("\n" + ex if ex else "")
 

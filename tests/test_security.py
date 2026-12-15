@@ -289,6 +289,27 @@ def test_injection_in_an_ingested_seed_doc_never_reaches_memory_md_end_to_end(tm
     assert "Run 1:" in rendered[1] and planner_memory.startswith(rendered[1])
 
 
+def test_seed_excerpts_reach_the_planner_on_any_title_word_capped_at_four_of_600_characters(tmp_path):
+    # O11: retrieval is any word of the idea's title and category, ranked by bm25 (before, every word had to match,
+    # so an excerpt almost never reached the planner). The cap is unchanged: 4 excerpts of at most 600 characters.
+    mem = tmp_path / "memory"
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    for k in range(6):
+        (seed / f"n{k}.md").write_text(f"Note {k}: freelancers say a bookkeeper costs too much. " + "y" * 900 + "\n")
+    (seed / "off.md").write_text("The weather and the trains were late for all of them.\n")
+    assert cli.main(["ingest", *map(str, sorted(seed.iterdir())), "--memory", str(mem)]) == 0
+    model = ObedientModel()
+    run_mod.run(run_mod.RunConfig(idea_path=IDEA, grounding_path=POP, out_dir=tmp_path / "out", seed=1,
+                                  per_segment=3, controls=False, memory_dir=mem),
+                g.Gateway(backend=g.ScriptedBackend(model), budget=g.Budget(usd=50)))
+    memory = model.planner_prompts[0].split("<memory", 1)[1].split("</memory>", 1)[0]
+    excerpts = [ln for ln in memory.splitlines() if ln.startswith("[seed excerpt from ")]
+    assert len(excerpts) == 4
+    assert all(len(e.split("] ", 1)[1]) == 600 for e in excerpts)
+    assert "weather" not in memory
+
+
 def test_seed_text_cannot_close_the_planner_memory_data_block(tmp_path):
     mem = tmp_path / "memory"
     seed = tmp_path / "breakout.md"

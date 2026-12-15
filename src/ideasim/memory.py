@@ -101,8 +101,16 @@ def _event_text(event: dict) -> str:
     return t if isinstance(t, str) else json.dumps(event, sort_keys=True)
 
 
-def _fts_query(q: str) -> str:
+_STOP_WORDS = frozenset("a an and are as at be by for from in is it of on or our that the this to with you your".split())
+
+
+def _fts_query(q: str, any_word: bool = False) -> str:
+    """An FTS5 query for the words of q, each quoted: all of them must match, or (any_word) any one that is not a
+    stop word. No words left: '""', which matches nothing."""
     words = re.findall(r"\w+", q)
+    if any_word:
+        return " OR ".join(f'"{w}"' for w in dict.fromkeys(w.lower() for w in words if w.lower() not in _STOP_WORDS)) \
+            or '""'
     return " ".join(f'"{w}"' for w in words) or '""'
 
 
@@ -261,10 +269,11 @@ class MemoryStore:
                     n += 1
         return n
 
-    def search_chunks(self, query: str, limit: int = 8) -> list[dict]:
+    def search_chunks(self, query: str, limit: int = 8, any_word: bool = False) -> list[dict]:
+        """Chunks that hold every word of query (any_word: any word but stop words), best bm25 match first."""
         rows = self.db.execute(
             "SELECT c.* FROM chunks_fts f JOIN chunks c ON c.id=f.rowid WHERE chunks_fts MATCH ? "
-            "ORDER BY bm25(chunks_fts), c.id LIMIT ?", (_fts_query(query), limit))
+            "ORDER BY bm25(chunks_fts), c.id LIMIT ?", (_fts_query(query, any_word), limit))
         return [dict(r) for r in rows]
 
     def data_overlap(self, texts) -> dict | None:
