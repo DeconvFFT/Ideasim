@@ -1381,6 +1381,7 @@ gate passes (`billing/gate_patched2.txt`).
 - **`stop_reason` in the CLI result is unverified.** `ClaudeCLIBackend` reads `out.get("stop_reason")`. If the
   installed CLI names the field differently, refusals and cut-offs on the Claude route are counted only when the
   text is empty (`empty`). One real call would confirm the field.
+  Confirmed 2026-12-15: CLI 2.1.347 reports `stop_reason` in real calls (`notes/slices/gateway-cli-cap.md`).
 - **`--system-prompt-file` is a hidden CLI option.** A future CLI could drop it without notice. The CLI would then
   fail loudly with an unknown-option error rather than run without the system prompt.
 - **`LocalBackend` now sends `max_tokens` 8192 for workers.** A vLLM server whose `max_model_len` is below the

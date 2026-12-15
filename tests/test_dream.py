@@ -1908,3 +1908,15 @@ def test_a_stored_line_with_a_lone_surrogate_cannot_stop_the_pass(tmp_path):
     pat = one(dream.proposals(s, "waiting"), kind="pattern")
     assert [e["quote"] for e in pat["evidence"]] == ["Students said no � in r1", "Students said no � in r2"]
     assert all(s.evidence_ok(Evidence(e["run_id"], e["offset"], e["quote"])) for e in pat["evidence"])
+
+
+def test_a_dream_reply_cut_off_at_its_output_cap_is_reported_as_cut_off_not_as_malformed(tmp_path):
+    # A capped reply comes back empty (gateway-cli-cap.md); the pass names the cap, as it did when the CLI raised.
+    s = MemoryStore(tmp_path / "memory")
+    _fresh_notes(s, 2)
+
+    def capped(req):
+        return Reply("", 10, req.max_tokens, "max_tokens")
+    res = dream.dream(s, Gateway(backend=capped, budget=Budget(usd=5)), now=NOW)
+    assert any(e.startswith("dream: ") and "cut off at its output cap" in e for e in res.errors), res.errors
+    assert not any("is not {" in e for e in res.errors), res.errors

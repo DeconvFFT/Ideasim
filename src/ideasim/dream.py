@@ -832,7 +832,7 @@ def _call(gw: Gateway, role: str, prompt: str, system: str, max_tokens: int, run
         return None
     before = gw.spent_tokens
     try:
-        return gw.call(role, prompt, system=system, max_tokens=max_tokens, run_id=run_id)
+        return gw.call(role, prompt, system=system, max_tokens=max_tokens, run_id=run_id, strict=True)
     except BudgetExceeded as e:
         res.errors.append(_one_line(f"{role}: gateway budget: {e}", 300))  # the summary prints errors on one line
     except GatewayError as e:

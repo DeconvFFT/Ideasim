@@ -243,6 +243,34 @@ def test_a_cli_reply_continued_past_the_output_cap_is_a_cut_off_and_its_tail_is_
     assert gw.by_role()["worker"]["output_tokens"] == 2 + 256 + 2
 
 
+def test_a_cli_cap_error_with_a_thousands_separator_is_still_a_cut_off(monkeypatch):
+    out = json.dumps({"is_error": True, "num_turns": 2, "usage": {"input_tokens": 1, "output_tokens": 32000},
+                      "result": "API Error: Claude's response exceeded the 32,000 output token maximum."})
+    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
+                                                                                            stderr=""))
+    reply = g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 32000))
+    assert (reply.text, reply.stop) == ("", "max_tokens")
+
+
+@pytest.mark.parametrize("routed", [False, True], ids=["Gateway", "RoutedGateway"])
+@pytest.mark.parametrize("stop,text,kind,says", [("max_tokens", "", "cut_off", "was cut off at its output cap (77 tokens)"),
+                                                 ("refusal", "No.", "refused", "was a refusal"),
+                                                 ("end_turn", "  ", "empty", "was empty")])
+def test_a_strict_call_raises_on_an_unusable_reply_after_billing_and_logging_it(tmp_path, routed, stop, text, kind,
+                                                                              says):
+    def backend(req):
+        return g.Reply(text, 5, 77, stop)
+    log = tmp_path / "cost.jsonl"
+    gw = (g.RoutedGateway(backend=backend, budget=g.Budget(usd=1), log_path=log) if routed
+          else g.Gateway(backend=backend, budget=g.Budget(usd=1), log_path=log))
+    assert gw.call("planner", "p", system="s", max_tokens=77) == text  # not strict: counted, handed back
+    with pytest.raises(g.GatewayError, match=re.escape(f"the planner reply {says}")):
+        gw.call("planner", "p", system="s", max_tokens=77, strict=True)
+    assert gw.incidents() == {"planner": {kind: 2}}
+    assert gw.by_role()["planner"]["calls"] == 2 and gw.by_role()["planner"]["output_tokens"] == 154
+    assert [json.loads(x).get("incident") for x in log.read_text().splitlines()] == [kind, kind]
+
+
 def test_a_cli_error_that_is_not_the_output_cap_still_raises(monkeypatch):
     out = json.dumps({"is_error": True, "num_turns": 1, "result": "API Error: overloaded"})
     monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,

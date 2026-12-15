@@ -179,8 +179,9 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
                            "persona answers for later cloud calls (the dream pass quotes them, and the planner reads "
                            "MEMORY.md); run without memory_dir")
     ctx = Context(cfg, gw)
+    # strict: nothing can run without a plan, so a cut-off, refused or empty reply stops the run and says which
     raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
-                  system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id)
+                  system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
     ctx.personas = plan_mod.sample_personas(ctx.plan, ctx.grounding, cfg.per_segment, cfg.seed)

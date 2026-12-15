@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -670,3 +671,31 @@ def test_run_local_stops_cleanly_on_a_down_or_non_loopback_server_and_refuses_me
     assert not (tmp_path / "memory").exists()
     assert models.calls == [] and not list(tmp_path.rglob("report.json"))
     assert_guarded(guard, runs=3)
+
+
+# A planner reply cut off at its output cap on the claude CLI route (notes/slices/gateway-cli-cap.md): the CLI either
+# gives up with an error naming the cap, or continues and returns only a tail. Either way the run cannot go on, and it
+# stops as a model outcome (exit 5) that names the cap, not as an unexpected error (exit 6).
+_CLI_GAVE_UP = json.dumps({"type": "result", "subtype": "success", "is_error": True, "stop_reason": "stop_sequence",
+                           "num_turns": 4, "usage": {"input_tokens": 3, "output_tokens": 256},
+                           "result": "API Error: Claude's response exceeded the 32000 output token maximum. To "
+                                     "configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment "
+                                     "variable."})
+_CLI_TAIL = json.dumps({"type": "result", "subtype": "success", "is_error": False, "stop_reason": "end_turn",
+                        "num_turns": 3, "usage": {"input_tokens": 3, "output_tokens": 2}, "result": '"n": 3}]}'})
+
+
+@pytest.mark.parametrize("reply", [_CLI_GAVE_UP, _CLI_TAIL], ids=["gave-up", "continued"])
+def test_a_planner_reply_cut_off_at_its_output_cap_stops_the_run_and_names_the_cap(tmp_path, monkeypatch, capsys,
+                                                                                   reply):
+    calls = []
+
+    def fake(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=reply, stderr="")
+    monkeypatch.setattr(g.subprocess, "run", fake)
+    rc = cli.main(["run", str(IDEA), "--backend", "claude-cli", "--out", str(tmp_path), "--budget-usd", "1"])
+    out = capsys.readouterr()
+    text = out.out + out.err
+    assert rc == 5 and len(calls) == 1, text
+    assert "planner" in text and "cut off at its output cap" in text and "Traceback" not in text

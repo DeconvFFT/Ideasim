@@ -101,16 +101,21 @@ def _event_text(event: dict) -> str:
     return t if isinstance(t, str) else json.dumps(event, sort_keys=True)
 
 
-_STOP_WORDS = frozenset("a an and are as at be by for from in is it of on or our that the this to with you your".split())
+_STOP_WORDS = frozenset(
+    "a an and are as at be by for from in is it of on or our that the this to with you your "
+    "we us they them their he she him his her its me my "
+    # what an apostrophe leaves behind ("Founder's", "don't", "we've"): the tokenizer splits there too
+    "ll re ve don doesn didn isn aren wasn weren won wouldn couldn shouldn hasn haven hadn can".split())
 
 
 def _fts_query(q: str, any_word: bool = False) -> str:
-    """An FTS5 query for the words of q, each quoted: all of them must match, or (any_word) any one that is not a
-    stop word. No words left: '""', which matches nothing."""
+    """An FTS5 query for the words of q, each quoted: all of them must match, or (any_word) any one that is a word of
+    the idea: not a stop word, not a single character and not a bare number. No words left: '""', which matches
+    nothing."""
     words = re.findall(r"\w+", q)
     if any_word:
-        return " OR ".join(f'"{w}"' for w in dict.fromkeys(w.lower() for w in words if w.lower() not in _STOP_WORDS)) \
-            or '""'
+        keep = (w.lower() for w in words if len(w) > 1 and not w.isdigit() and w.lower() not in _STOP_WORDS)
+        return " OR ".join(f'"{w}"' for w in dict.fromkeys(keep)) or '""'
     return " ".join(f'"{w}"' for w in words) or '""'
 
 

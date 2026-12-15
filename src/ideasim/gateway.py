@@ -351,6 +351,13 @@ def incident(reply: Reply) -> str | None:
     return None
 
 
+def unusable(role: str, kind: str, max_tokens: int) -> GatewayError:
+    """The error a strict call raises for a reply its caller cannot go on without (gateway.incident's kinds)."""
+    what = {"cut_off": f"was cut off at its output cap ({max_tokens} tokens)", "refused": "was a refusal",
+            "empty": "was empty"}[kind]
+    return GatewayError(f"the {role} reply {what}")
+
+
 @dataclass
 class Budget:
     usd: float = 5.0
@@ -404,7 +411,7 @@ class RecordedBackend:
                      row.get("cache_write_1h_tokens", 0))
 
 
-_CLI_CAP_ERROR = re.compile(r"exceeded the \d+ output token maximum")
+_CLI_CAP_ERROR = re.compile(r"exceeded the \d[\d,]* output token maximum")
 
 
 class ClaudeCLIBackend:
@@ -582,9 +589,12 @@ class Gateway:
         if self.budget.tokens is not None and self.spent_tokens + est_tok > self.budget.tokens:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
-    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
+    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
+             strict: bool = False) -> str:
         """One model call. max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone
-        surrogate in the prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call."""
+        surrogate in the prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
+        strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
+        logged), for a caller that cannot go on without it; otherwise it is only counted (incidents)."""
         model = self.model_for(role)
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
@@ -604,6 +614,8 @@ class Gateway:
                 if kind:
                     row["incident"] = kind
                 self._log(row)
+        if strict and kind:
+            raise unusable(role, kind, req.max_tokens)
         return no_lone_surrogates(reply.text)
 
     def by_role(self) -> dict[str, dict]:
@@ -1074,7 +1086,8 @@ class RoutedGateway(Gateway):
     def _price(self, model: str, usage: dict[str, int]) -> Fraction:
         return Fraction(0) if model in self._local_models else price(model, usage)
 
-    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "") -> str:
+    def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
+             strict: bool = False) -> str:
         # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
@@ -1118,6 +1131,8 @@ class RoutedGateway(Gateway):
                 if withheld:
                     row["withheld"] = withheld
                 self._log(row)
+        if strict and kind:
+            raise unusable(role, kind, req.max_tokens)
         return text
 
     def by_role(self) -> dict[str, dict]:

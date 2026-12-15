@@ -39,6 +39,32 @@ With one earlier one-word call, these probes cost $0.0135 (the CLI's own `total_
 - `tests/test_harness.py::test_a_cli_error_that_is_not_the_output_cap_still_raises`: a pin, so that the new path does
   not swallow other errors.
 
+## Callers that cannot go on without the reply (review fix, 2026-12-15)
+
+The independent review found that turning the CLI's cap error into an empty reply broke two callers that need the
+text:
+- the planner: `ideasim run` ended as an unexpected `PlanError` (exit 6, with a traceback) where it used to stop with
+  exit 5 and name the cap;
+- the dream pass: the cut-off showed up as "the drafter reply is not {"proposals": [...]}".
+
+`Gateway.call(..., strict=True)` (and `RoutedGateway.call`) now raises a `GatewayError` that names the cause ("the
+planner reply was cut off at its output cap (32000 tokens)", "was a refusal", "was empty") once the reply is billed and
+logged. The planner and both dream calls use it; workers, the writer and the judges keep counting incidents, because
+the run has a place for each of those outcomes. A continued reply (num_turns > 1) now also stops the planner with
+exit 5, where before this change its tail failed to parse (exit 6). The cap pattern also accepts a thousands
+separator ("32,000"), which the 64-token probe could not show.
+
+Tests (each red before): `tests/test_cli.py::test_a_planner_reply_cut_off_at_its_output_cap_stops_the_run_and_names_the_cap`
+(the CLI gave up, and the CLI continued), `tests/test_dream.py::test_a_dream_reply_cut_off_at_its_output_cap_is_reported_as_cut_off_not_as_malformed`,
+`tests/test_harness.py::test_a_strict_call_raises_on_an_unusable_reply_after_billing_and_logging_it` (both gateways,
+three kinds) and `::test_a_cli_cap_error_with_a_thousands_separator_is_still_a_cut_off`.
+
+Not yet checked against real calls (the first real run, O15, will show them):
+- whether a cap of 32,000 (planner and dream) is above what the CLI or model allows, which would make every such call
+  an API error (still raised, since it is not the cap message);
+- whether the CLI ever takes more than one turn for a reply that was not cut off (a retried refusal, say), which this
+  guard would count as a cut-off.
+
 ## What this changes for the owner
 
 A reply that reaches its role's backstop on the claude route is now a counted cut-off with no text, not a silent tail.
