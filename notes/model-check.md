@@ -1,0 +1,73 @@
+# Model check
+
+Use this before changing any pinned model or effort level in `src/ideasim/gateway.py` (`PINNED`, `MODEL_EFFORT`,
+`ROLE_EFFORT`). Run the fixed task below on the old and the new setting at the same effort. Switch only if the new
+one passes at least as often, and weigh that against the change in cost and time. This follows
+`.claude/skills/session-playbook/reference/routines.md`, "Model-check task".
+
+## The task
+
+A full run of `fixtures/ideas/pocket-bookkeeper.md` with controls on, over seeds 0, 1 and 2. That is Idea Sim's
+hardest path:
+
+- the planner's tree;
+- 24 personas per arm on the worker model;
+- the scorer;
+- all four controls (known-bad reference, framing flip, order and wording, degraded variant);
+- both judge lenses (Opus and Sonnet);
+- the writer.
+
+The fixture's answer is known by construction: self-serve at $12 a month, cancel any time, must beat done-for-you at
+$400 a month on a 12-month contract.
+
+A seed passes when:
+
+- the run exits 0;
+- its report's status is `ok`, so it has no flags (no failed control, no unqualified scorer, no unusable replies, no
+  judge block and no planner problem);
+- self-serve ranks first, clearly ahead of done-for-you;
+- the report shows that the expected model ran each role.
+
+## Verify command
+
+```
+.venv/bin/python scripts/model_check.py run runs/model-check/<label> \
+    --expect planner=<model> --expect worker=<model> --expect judge=<model> --expect judge_b=<model> --expect writer=<model>
+```
+
+It prints one JSON summary and exits 0 only if every seed passed. The summary holds:
+
+- `pass_rate`;
+- `usd`, the notional cost at API list prices (the subscription bills by plan);
+- `tokens`;
+- `seconds`, the wall time;
+- the backend and the models that actually ran.
+
+To re-check a finished folder, run `scripts/model_check.py verify runs/model-check/<label>` with the same `--expect`
+flags.
+
+`tests/test_model_check.py` runs the task for real on the mock backend; only the Claude call is mocked. It shows the
+check failing on each way a run can go wrong: a flag, the wrong winner, an unclear difference, an unexpected model, a
+nonzero exit, one bad seed of two, mixed models, and an empty folder. Each guard in the script was removed in turn to
+confirm that a test catches it.
+
+## Old against new
+
+1. On a scratch branch, change the pin in `PINNED`.
+2. Hold effort equal. `MODEL_EFFORT` is keyed by model, so put the old model's level for each changed role in
+   `ROLE_EFFORT`. For example, a new worker model compared with `claude-haiku-5-5` gets `ROLE_EFFORT["worker"] =
+   "medium"`.
+3. Run the task into `runs/model-check/new-<model>`, and the unchanged pins into `runs/model-check/old-<model>`.
+4. Compare the two summaries: pass rate first, then cost and time.
+5. Write the result here, under Results, before changing the pin on the main branch.
+
+Each real seed can spend up to the $5 notional cap that `--budget-usd` sets, and it uses Claude subscription usage.
+Ask the owner before a real run, as for any spending. Use the same seeds and budget on both sides.
+
+## Results
+
+| date | label | backend | models | pass rate | usd | tokens | seconds |
+|---|---|---|---|---|---|---|---|
+| 2026-12-15 | mock-baseline | mock | pinned set above | 2/2 (seeds 0, 1) | 0.127 | 429,211 | 42.1 |
+
+There is no real-model baseline yet. The first real run of the pinned set becomes it.

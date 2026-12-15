@@ -1,0 +1,130 @@
+"""Model check: one fixed task on Idea Sim's hardest path, run before any change of model or effort.
+
+The task is a full `ideasim run` of fixtures/ideas/pocket-bookkeeper.md with controls on. That path covers the
+planner's tree, every persona worker, the scorer, all four controls, both judge lenses and the writer. The fixture's
+answer is known by construction: the $12-a-month self-serve arm must beat the $400-a-month 12-month-contract arm.
+
+A seed passes when all of these hold:
+- the run exits 0 and writes exactly one report.json;
+- the report's status is "ok", so it has no flags: every control passed, the scorer is qualified, no role's replies
+  were unusable, the judge did not block and the planner reported no problem;
+- self-serve ranks first, clearly ahead of done-for-you;
+- each model given with --expect is the one the report says ran that role.
+
+`run` runs the seeds and then checks them; `verify` re-checks a finished folder. Both print one JSON summary with the
+pass rate, notional cost, tokens and wall time, and exit 0 only when every seed passed. notes/model-check.md says
+when and how to use it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IDEA = ROOT / "fixtures" / "ideas" / "pocket-bookkeeper.md"
+WINNER, LOSER = "self-serve", "done-for-you"
+RECORD = "model_check.json"
+# Import this checkout's ideasim, not whichever copy the environment has installed.
+CLI = f"import sys; sys.path.insert(0, {str(ROOT / 'src')!r}); from ideasim.cli import main; sys.exit(main(sys.argv[1:]))"
+
+
+def run_seed(out: Path, seed: int, backend: str, budget_usd: float) -> dict:
+    d = out / f"seed-{seed}"
+    if d.exists():
+        raise SystemExit(f"{d} already exists: give a new folder so old results are not mixed in")
+    d.mkdir(parents=True)
+    cmd = [sys.executable, "-c", CLI, "run", str(IDEA), "--seed", str(seed), "--backend", backend,
+           "--budget-usd", str(budget_usd), "--out", str(d)]
+    t0 = time.monotonic()
+    with open(d / "run.log", "wb") as log:
+        code = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
+    rec = {"seed": seed, "exit": code, "seconds": round(time.monotonic() - t0, 1)}
+    (d / RECORD).write_text(json.dumps(rec, indent=2) + "\n")
+    return rec
+
+
+def check_seed(d: Path, expect: dict[str, str]) -> dict:
+    problems: list[str] = []
+    rec = json.loads((d / RECORD).read_text()) if (d / RECORD).is_file() else None
+    if rec is None:
+        problems.append(f"no {RECORD}: this folder was not written by `model_check.py run`")
+    elif rec.get("exit") != 0:
+        problems.append(f"the run exited {rec.get('exit')} (see {d.name}/run.log)")
+    row = {"seed": d.name, "seconds": (rec or {}).get("seconds"), "usd": None, "tokens": None, "backend": None,
+           "models": {}}
+    reports = sorted(d.glob("run-*/report.json"))
+    if len(reports) != 1:
+        problems.append(f"expected one report.json, found {len(reports)}")
+    else:
+        r = json.loads(reports[0].read_text())
+        row.update(usd=r.get("cost", {}).get("usd"), tokens=r.get("cost", {}).get("tokens"),
+                   backend=r.get("backend"), models=r.get("models", {}))
+        if r.get("status") != "ok":
+            problems.append(f"status {r.get('status')!r}: " + "; ".join(r.get("flags", [])))
+        ranks = {a.get("arm"): a.get("rank") for a in r.get("arms", [])}
+        if ranks.get(WINNER) != 1:
+            problems.append(f"{WINNER} ranked {ranks.get(WINNER)}, not 1")
+        pair = next((p for p in r.get("pairwise", []) if {p.get("a"), p.get("b")} == {WINNER, LOSER}), None)
+        ahead = pair is not None and (pair.get("diff", 0) > 0) == (pair.get("a") == WINNER)
+        if not (pair and pair.get("clear") and ahead):
+            problems.append(f"{WINNER} is not clearly ahead of {LOSER}")
+        for role, model in expect.items():
+            if row["models"].get(role) != model:
+                problems.append(f"{role} ran {row['models'].get(role)!r}, expected {model!r}")
+    row["passed"], row["problems"] = not problems, problems
+    return row
+
+
+def verify(out: Path, expect: dict[str, str]) -> dict:
+    rows = [check_seed(d, expect) for d in sorted(out.glob("seed-*")) if d.is_dir()]
+    problems = [] if rows else [f"no seed-* folders under {out}"]
+    if len({json.dumps([r["backend"], r["models"]], sort_keys=True) for r in rows}) > 1:
+        problems.append("the seeds did not all run on the same backend and models")
+    passed = sum(r["passed"] for r in rows)
+    total = lambda k: round(sum(r[k] or 0 for r in rows), 6)  # noqa: E731
+    return {"task": f"ideasim run {IDEA.relative_to(ROOT)} (controls on)", "seeds": len(rows), "passed": passed,
+            "pass_rate": round(passed / len(rows), 3) if rows else 0.0, "usd": total("usd"),
+            "tokens": total("tokens"), "seconds": total("seconds"),
+            "backend": rows[0]["backend"] if rows else None, "models": rows[0]["models"] if rows else {},
+            "ok": passed == len(rows) and not problems, "problems": problems, "per_seed": rows}
+
+
+def _expect(pairs: list[str]) -> dict[str, str]:
+    out = {}
+    for p in pairs:
+        role, sep, model = p.partition("=")
+        if not (sep and role and model):
+            raise SystemExit(f"--expect takes role=model, got {p!r}")
+        out[role] = model
+    return out
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="run the fixed task on each seed into OUT, then verify it")
+    r.add_argument("out", type=Path)
+    r.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    r.add_argument("--backend", default="claude-cli")
+    r.add_argument("--budget-usd", type=float, default=5.0, help="notional cap per seed (default 5)")
+    v = sub.add_parser("verify", help="check a folder written by `run`")
+    v.add_argument("out", type=Path)
+    for sp in (r, v):
+        sp.add_argument("--expect", action="append", default=[], metavar="ROLE=MODEL",
+                        help="fail a seed unless the report says this model ran this role (repeatable)")
+    args = p.parse_args(argv)
+    expect = _expect(args.expect)
+    if args.cmd == "run":
+        for seed in args.seeds:
+            run_seed(args.out, seed, args.backend, args.budget_usd)
+    summary = verify(args.out, expect)
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
