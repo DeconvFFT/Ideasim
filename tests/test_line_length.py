@@ -7,7 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 120
 KNOWN = {
-    "scripts/check.sh": 1,
     "scripts/smoke_cli.sh": 2,
     "scripts/ssr_lab.py": 8,
     "src/ideasim/backtest.py": 3,
