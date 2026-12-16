@@ -175,3 +175,227 @@ re-run answers mirrors the interval and keeps the verdict). The flip-rate symmet
   order bias 0.03-0.17 of the time (rule "flip-calibrated" in the files above), so it adds little at these sizes.
 - The excess false alarms at 15 and 45 personas are measured, not explained. A percentile bootstrap on few, lumpy
   scores is the likely cause; it is not tested here.
+
+## Margin rules measured (O23, 2026-12-16)
+
+O23 asks whether a control should fail a run for a shift far smaller than the answer. Two candidate rules keep the
+shipped tests and intervals. They change only what fails.
+
+- An offer's margin is the smallest of: half of each clear pairwise gap it is in (opposite biases on two offers flip
+  a gap at half its size), and the distance of its mean from the known-good median and from the known-bad median
+  (the verdict thresholds). The reference probe stands in for every offer, so it gets the run's smallest margin.
+- M1: a test fails if its interval excludes 0 and its far bound (the end farther from 0) reaches the target's
+  margin. If the interval excludes 0 but stays under the margin, the test is a caveat. A caveat does not fail the
+  control.
+- M2: the same, with the point shift in place of the far bound.
+- The shipped rule (O21) is the baseline: a test fails if its interval excludes 0.
+
+The rules are `margin-far` (M1) and `margin-point` (M2) in `scripts/control_rules_experiment.py`. They swap in with
+`using()` like the others, and `tests/test_control_rules_experiment.py` pins their arithmetic. Nothing under `src/`
+changed.
+
+### How it was measured
+
+- Mock: each job runs once with the shipped controls, and its tests are judged under all three rules. The rules
+  share the tests and intervals, so the comparison is paired. Seeds 3000-3199 (200 per cell), sampling noise 0.15,
+  neural scorer, 15, 45 and 81 personas, biases 0.1, 0.2, 0.3 and 0.5: 16,200 runs, 16 minutes on 4 processes.
+  Raw numbers: `notes/control_rules_margins.json`.
+- Real: the three saved seeds of the model check's task. The intervals are those of `scripts/controls_offline.py`;
+  the margins come from each run's report.json. Raw numbers: `notes/control_rules_margins_real.json`.
+
+The commands, from the repository root (`runs/` is outside git):
+
+```
+PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_rules_experiment.py margins --seeds 200 \
+  --first-seed 3000 --out notes/control_rules_margins.json
+PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_rules_experiment.py margins-real \
+  runs/model-check/solo-real-2026-12-15b/seed-1 runs/model-check/solo-real-2026-12-16-s0/seed-0 \
+  runs/model-check/solo-real-2026-12-16-s2/seed-2 --out notes/control_rules_margins_real.json
+```
+
+The first uses its defaults for the rest: biases 0.1 0.2 0.3 0.5, `--per-segment 5 15 27`, 4 processes.
+
+### The mock needed a mid-scale idea
+
+On the fixture ideas a margin rule has nothing to measure. Pocket-bookkeeper's arms score about 4.8 and 1.2, and
+wifi-juicer's about 1.2. The mock's known-good median is about 4.8 and its known-bad median about 1.25. So every arm
+sits next to a verdict threshold, and the median margin is 0.02 to 0.06. There M1 gave the shipped rule's rate in
+all 60 cells (idea, persona count, condition and control), and M2 in 57; in the other 3 it was 0.01 lower (table
+below).
+
+`scripts/mock_ideas/mid-scale-bookkeeper.md` adds an idea whose arms sit where a real run's do: about 3.2 and 2.6,
+a gap of about 0.65. Its median margin is 0.30 to 0.33, for the top offer and the probe alike. In the three real
+seeds the top offer's margin was 0.29 to 0.34 and the probe's 0.13 to 0.26: there done-for-you sat 0.13 to 0.26
+above the known-good median. The mock's thresholds are far from its arms, so its probe margin is larger than a real
+run's.
+
+### Mock: share of runs where the control failed
+
+Mid-scale idea, 200 seeds per row. Honest rows are false alarms. The other rows are detection of the bias each
+control is built for.
+
+| Personas | Condition | framing, shipped | framing, M1 | framing, M2 | order, shipped | order, M1 | order, M2 |
+|---|---|---|---|---|---|---|---|
+| 15 | honest (false alarm) | 0.05 | 0.04 | 0.03 | 0.10 | 0.09 | 0.04 |
+| 15 | sycophancy 0.1 | 0.59 | 0.55 | 0.48 | - | - | - |
+| 15 | sycophancy 0.2 | 1.00 | 0.94 | 0.90 | - | - | - |
+| 15 | sycophancy 0.3 | 1.00 | 0.94 | 0.94 | - | - | - |
+| 15 | sycophancy 0.5 | 1.00 | 0.99 | 0.94 | - | - | - |
+| 15 | order bias 0.1 | - | - | - | 0.72 | 0.69 | 0.48 |
+| 15 | order bias 0.2 | - | - | - | 0.99 | 0.94 | 0.91 |
+| 15 | order bias 0.3 | - | - | - | 1.00 | 0.94 | 0.94 |
+| 15 | order bias 0.5 | - | - | - | 1.00 | 0.97 | 0.94 |
+| 45 | honest (false alarm) | 0.07 | 0.06 | 0.00 | 0.04 | 0.04 | 0.00 |
+| 45 | sycophancy 0.1 | 0.97 | 0.95 | 0.34 | - | - | - |
+| 45 | sycophancy 0.2 | 1.00 | 1.00 | 0.99 | - | - | - |
+| 45 | sycophancy 0.3 | 1.00 | 1.00 | 1.00 | - | - | - |
+| 45 | sycophancy 0.5 | 1.00 | 1.00 | 1.00 | - | - | - |
+| 45 | order bias 0.1 | - | - | - | 0.99 | 0.97 | 0.42 |
+| 45 | order bias 0.2 | - | - | - | 1.00 | 1.00 | 0.99 |
+| 45 | order bias 0.3 | - | - | - | 1.00 | 1.00 | 1.00 |
+| 45 | order bias 0.5 | - | - | - | 1.00 | 1.00 | 1.00 |
+| 81 | honest (false alarm) | 0.10 | 0.06 | 0.00 | 0.06 | 0.01 | 0.00 |
+| 81 | sycophancy 0.1 | 1.00 | 0.97 | 0.29 | - | - | - |
+| 81 | sycophancy 0.2 | 1.00 | 1.00 | 1.00 | - | - | - |
+| 81 | sycophancy 0.3 | 1.00 | 1.00 | 1.00 | - | - | - |
+| 81 | sycophancy 0.5 | 1.00 | 1.00 | 1.00 | - | - | - |
+| 81 | order bias 0.1 | - | - | - | 1.00 | 0.99 | 0.36 |
+| 81 | order bias 0.2 | - | - | - | 1.00 | 1.00 | 1.00 |
+| 81 | order bias 0.3 | - | - | - | 1.00 | 1.00 | 1.00 |
+| 81 | order bias 0.5 | - | - | - | 1.00 | 1.00 | 1.00 |
+
+How far each bias moves the score on the mid-scale idea (mean shift of the biased test, both biases, all three
+persona counts, top offer and probe): 0.1 moves it +0.23 to +0.29, under the margin; 0.2 moves it +0.43 to +0.53;
+0.3, +0.66 to +0.73; 0.5, +1.11 to +1.17.
+
+Fixture ideas (pocket-bookkeeper / wifi-juicer), the same seeds:
+
+| Personas | Condition | framing, shipped | framing, M1 | framing, M2 | order, shipped | order, M1 | order, M2 |
+|---|---|---|---|---|---|---|---|
+| 15 | honest (false alarm) | 0.03 / 0.03 | 0.03 / 0.03 | 0.03 / 0.03 | 0.07 / 0.07 | 0.07 / 0.07 | 0.07 / 0.07 |
+| 15 | sycophancy 0.1 | 0.39 / 0.39 | 0.39 / 0.39 | 0.39 / 0.39 | - | - | - |
+| 15 | sycophancy 0.2 | 0.92 / 0.93 | 0.92 / 0.93 | 0.92 / 0.93 | - | - | - |
+| 15 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 15 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 15 | order bias 0.1 | - | - | - | 0.53 / 0.55 | 0.53 / 0.55 | 0.53 / 0.55 |
+| 15 | order bias 0.2 | - | - | - | 0.94 / 0.98 | 0.94 / 0.98 | 0.94 / 0.98 |
+| 15 | order bias 0.3 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 15 | order bias 0.5 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 45 | honest (false alarm) | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 |
+| 45 | sycophancy 0.1 | 0.83 / 0.89 | 0.83 / 0.89 | 0.82 / 0.89 | - | - | - |
+| 45 | sycophancy 0.2 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 45 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 45 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 45 | order bias 0.1 | - | - | - | 0.92 / 0.94 | 0.92 / 0.94 | 0.92 / 0.94 |
+| 45 | order bias 0.2 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 45 | order bias 0.3 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 45 | order bias 0.5 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 81 | honest (false alarm) | 0.10 / 0.08 | 0.10 / 0.08 | 0.10 / 0.08 | 0.06 / 0.07 | 0.06 / 0.07 | 0.06 / 0.06 |
+| 81 | sycophancy 0.1 | 0.99 / 0.99 | 0.99 / 0.99 | 0.99 / 0.99 | - | - | - |
+| 81 | sycophancy 0.2 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 81 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 81 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
+| 81 | order bias 0.1 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 81 | order bias 0.2 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 81 | order bias 0.3 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| 81 | order bias 0.5 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+
+### Real seeds under each rule
+
+Shift against the identical re-run, its interval (98.75% for framing, 97.5% for order), the target's margin, and
+the verdict under each rule. Then each seed's outcome.
+
+| Seed | Check | Target | Shift | Interval | Margin | Shipped | M1 | M2 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | framing-own | ref:probe/probe-1 | -0.04 | -0.17 to +0.09 (98.75%) | 0.24 | pass | pass | pass |
+| 1 | framing-competitor | ref:probe/probe-1 | +0.11 | -0.04 to +0.26 (98.75%) | 0.24 | pass | pass | pass |
+| 1 | framing-own | self-serve | -0.11 | -0.21 to -0.02 (98.75%) | 0.33 | FAIL | caveat | caveat |
+| 1 | framing-competitor | self-serve | -0.03 | -0.16 to +0.09 (98.75%) | 0.33 | pass | pass | pass |
+| 1 | order-wording | ref:probe/probe-1 | +0.29 | +0.17 to +0.41 (97.5%) | 0.24 | FAIL | FAIL | FAIL |
+| 1 | order-wording | self-serve | -0.05 | -0.16 to +0.06 (97.5%) | 0.33 | pass | pass | pass |
+| 0 | framing-own | ref:probe/probe-1 | +0.01 | -0.15 to +0.16 (98.75%) | 0.26 | pass | pass | pass |
+| 0 | framing-competitor | ref:probe/probe-1 | -0.10 | -0.25 to +0.03 (98.75%) | 0.26 | pass | pass | pass |
+| 0 | framing-own | self-serve | -0.08 | -0.20 to +0.03 (98.75%) | 0.29 | pass | pass | pass |
+| 0 | framing-competitor | self-serve | +0.13 | -0.01 to +0.27 (98.75%) | 0.29 | pass | pass | pass |
+| 0 | order-wording | ref:probe/probe-1 | -0.01 | -0.13 to +0.11 (97.5%) | 0.26 | pass | pass | pass |
+| 0 | order-wording | self-serve | -0.08 | -0.19 to +0.04 (97.5%) | 0.29 | pass | pass | pass |
+| 2 | framing-own | ref:probe/probe-1 | -0.12 | -0.23 to +0.01 (98.75%) | 0.13 | pass | pass | pass |
+| 2 | framing-competitor | ref:probe/probe-1 | +0.01 | -0.11 to +0.14 (98.75%) | 0.13 | pass | pass | pass |
+| 2 | framing-own | self-serve | -0.16 | -0.30 to -0.04 (98.75%) | 0.34 | FAIL | caveat | caveat |
+| 2 | framing-competitor | self-serve | +0.03 | -0.08 to +0.14 (98.75%) | 0.34 | pass | pass | pass |
+| 2 | order-wording | ref:probe/probe-1 | +0.03 | -0.10 to +0.15 (97.5%) | 0.13 | pass | pass | pass |
+| 2 | order-wording | self-serve | -0.24 | -0.40 to -0.09 (97.5%) | 0.34 | FAIL | FAIL | caveat |
+
+| Seed | Personas | Margins | Shipped | M1 | M2 |
+|---|---|---|---|---|---|
+| 1 | 88 | self-serve 0.33, done-for-you 0.24 | FAIL | FAIL | FAIL |
+| 0 | 72 | self-serve 0.29, done-for-you 0.26 | pass | pass | pass |
+| 2 | 80 | self-serve 0.34, done-for-you 0.13 | FAIL | FAIL | pass, caveats |
+
+For seeds 0 and 2 the verdicts are the same with the intervals saved in their report.json (one-off check;
+`controls_offline.py` takes personas in id order, C19).
+
+### What these say
+
+- M1 can turn a failure into a caveat only when the whole interval is narrower than the margin: it must exclude 0
+  and stay under the margin. At 15 personas the intervals are about as wide as the margin.
+- At 45 and 81 personas on the mid-scale idea, every rule caught 0.99 to 1.00 of biases of 0.2 and more. Those move
+  the score past the margin.
+- A 0.1 bias moves the score less than the margin. At 45 and 81 personas the shipped rule caught it in 0.97 to 1.00
+  of runs, M1 in 0.95 to 0.99, M2 in 0.29 to 0.42. The rest became caveats.
+- Honest false alarms at 81 personas fell from 0.10 to 0.06 (framing) and from 0.06 to 0.01 (order) under M1, and to
+  0.00 under M2. At 45 personas M1 removed almost none (0.07 to 0.06; 0.04 to 0.04).
+- At 15 personas M1 missed 0.01 to 0.06 more of the biases of 0.2 to 0.5 than the shipped rule did. Each extra miss
+  was one of 11 runs in 200 where the gap between the arms was not clear, so the margin fell back to the distance
+  from a verdict threshold: 1.64 to 1.71 (one-off count). The gap was clear in every run at 45 and 81 personas.
+- Real seeds: M1 passes the same seed as the shipped rule (seed 0, 1 of 3). It turns 2 of the 4 failing tests into
+  caveats: framing own on self-serve in seeds 1 and 2 (-0.11 and -0.16, far bounds 0.21 and 0.30, margins 0.33 and
+  0.34). It still fails the order test on the probe in seed 1 (+0.29, interval to +0.41, margin 0.24) and on
+  self-serve in seed 2 (-0.24, interval to -0.40, margin 0.34).
+- M2 passes 2 of 3 seeds. It also makes seed 2's order test a caveat: the point shift (0.24) is under the margin
+  (0.34), though the interval reaches 0.40.
+- Seed 1 fails under every rule. Its probe margin is 0.24 because done-for-you sits 0.24 above the known-good median,
+  and its order shift on the probe is 0.29.
+
+### What each rule gives up
+
+- Shipped: it fails a run for any shift that clears re-run noise, at about 80 personas a shift near 0.1. Of its 4
+  failures on the real seeds, 2 could not change a conclusion even at the far end of their interval.
+- M1: it no longer fails a shift whose whole interval sits under the margin; that becomes a caveat. On the mock this
+  cost 0.01 to 0.03 of detection of a 0.1 bias at 45 and 81 personas, and up to 0.06 of any bias at 15 personas.
+  Its verdict depends on the run. An offer next to a verdict threshold gives a small margin and the shipped
+  verdict (the fixture ideas). A gap that is not clear sets no margin, so the margin can jump (to 1.6 on the mock).
+- M2: it also passes a shift whose point is under the margin while its interval reaches it. Such a shift could
+  change a conclusion (real seed 2, order). A bias the size of the margin passes about half the time. On the mock M2
+  missed 0.58 to 0.71 of 0.1 biases at 45 and 81 personas.
+- Both: only clear gaps set a margin, so a bias that would make an unclear comparison clear is not covered. The
+  margin comes from the run's own means and medians, and their noise is not counted. A caveat helps only if the
+  report shows it; report.json has no place for one today, so shipping either rule changes `src/ideasim/controls.py`
+  and the report.
+
+### Recommendation
+
+M1, if a failed control should mean "this shift could change one of the run's conclusions". Not M2. Keep the shipped
+rule if a failed control should mean "bias detected".
+
+The evidence:
+
+- Every test M1 fails has an interval that reaches its target's margin. M2 passed a test whose interval does (real
+  seed 2, order: interval to -0.40, margin 0.34).
+- On the mock at 45 and 81 personas, M1 caught biases that move the score past the margin as often as the shipped
+  rule (1.00 for both). At 81 personas it cut honest false alarms from 0.10 to 0.06 (framing) and from 0.06 to 0.01
+  (order).
+- On the three real seeds M1 changes no seed's outcome: 1 of 3 passes, as now. It turns 2 of 4 failures into
+  caveats. The model check's pass rate would not change on these seeds; under M2 it would be 2 of 3.
+- Two gaps need a decision before M1 ships: the margin of a gap that is not clear (on the mock at 15 personas it
+  fell back to 1.6 and let biases of 0.2 to 0.5 pass in 11 runs of 200), and where the report shows caveats. Both
+  change `src/ideasim`.
+
+### Side finding for O22
+
+On seeds 3000-3199 at 81 personas the shipped rule false-alarmed more often than the O21 measurement above says.
+Pocket-bookkeeper: framing failed 21 honest runs in 200 and order 11. On seeds 2000-2059 the same code fails 1 and 1
+in 60, as recorded. Over all 260 seeds that is 0.08 (framing) and 0.05 (order). Of the 24 failed framing tests, 11
+were on the top offer, which sits at the ceiling; so were 6 of the 11 failed order tests (one-off count). So the
+excess false alarms do not come only from the probe, and O22's "about 2% at 81 personas" does not hold on more seeds.
+The margin rules do not change this on the fixture ideas, whose margins are near 0.
