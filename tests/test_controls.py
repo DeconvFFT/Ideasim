@@ -151,6 +151,31 @@ def test_a_planted_framing_shift_fails_only_that_test():
     assert fr["offers"]["self-serve"]["own"]["shift"] == pytest.approx(-0.4, abs=0.1)
 
 
+def test_a_framing_shift_seen_only_under_the_competitor_framing_fails_the_offer_and_the_control():
+    fr, ow = _both(FakeContext(effects={("self-serve", *COMPETITOR): -0.4}))
+    assert _failed(fr, ow) == [("self-serve", "competitor")]
+    assert fr["offers"]["self-serve"]["own"]["passed"] is True
+    assert fr["offers"]["self-serve"]["passed"] is False and fr["passed"] is False and ow["passed"] is True
+
+
+def test_re_run_noise_is_the_mean_absolute_change_from_the_first_ask():
+    """A drift down is as much noise as a drift up: the size of the change counts, not its sign."""
+    ctx = FakeContext(drift=-0.5)
+    fr, ow = _both(ctx)
+    rerun = ctx.answers[("self-serve", *SAME)]  # the latest identical re-run, which is order's
+    expected = round(float(np.mean(np.abs(rerun - ctx.first["self-serve"]))), 4)
+    assert ow["offers"]["self-serve"]["rerun_noise"] == expected
+    assert all(o["rerun_noise"] > 0.4 for o in [*fr["offers"].values(), *ow["offers"].values()])
+
+
+@pytest.mark.parametrize("lo, hi, passed", [(0.00004, 0.3, False), (-0.3, -0.00004, False), (-0.00004, 0.3, True)])
+def test_the_verdict_uses_the_unrounded_bounds(monkeypatch, lo, hi, passed):
+    """A bound a hair from 0 decides the verdict as it is, although the report shows it rounded to 0."""
+    monkeypatch.setattr(controls.stats, "paired_diff", lambda *a, **k: controls.stats.Diff(0.1, lo, hi, 0.5))
+    t = controls.shift_test(np.zeros(3), np.zeros(3), np.ones(3), 0.05, 0)
+    assert t["passed"] is passed and round(t["lo"], 3) == round(lo, 3) and round(t["hi"], 3) == round(hi, 3)
+
+
 def test_a_planted_order_shift_fails_only_that_test():
     fr, ow = _both(FakeContext(effects={("ref:probe/probe-1", *PERTURBED): 0.4}))
     assert _failed(fr, ow) == [("ref:probe/probe-1", "order")]
