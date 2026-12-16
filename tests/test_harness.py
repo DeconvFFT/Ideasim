@@ -758,8 +758,8 @@ def test_a_planner_item_is_redacted_and_cannot_drive_the_owner_s_terminal(key):
     out = "caveats" if key == "caveats" else "blockers"
     plan, idea, gr = _mock_plan()
     secret = "sk-ant-api03-" + "Q" * 40
-    plan[key] = [f"no role\x1b[2J column‮; key {secret}", "\x1b\x07", [None, "x"]]
-    assert plan_mod.validate(plan, idea, gr)[out] == ["no role�[2J column�; key [REDACTED]", '[null, "x"]']
+    plan[key] = [f"no role\x1b[2J column\u202e; key {secret}", "\x1b\x07", [None, "x"]]
+    assert plan_mod.validate(plan, idea, gr)[out] == ["no role\ufffd[2J column\ufffd; key [REDACTED]", '[null, "x"]']
 
 
 def test_the_planner_prompt_separates_blockers_from_caveats_with_one_example_each():
