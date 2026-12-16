@@ -2,8 +2,9 @@
 
 In a git worktree whose .venv links to the main checkout's, the editable install imports ideasim from the main
 checkout's src, so a gate that left the import path alone tested other code than the checkout's. Each test copies the
-real check.sh and pyproject.toml into a tiny checkout under tmp_path, with a stub ideasim in its src, and runs it with
-the current interpreter, whose installed ideasim (if any) lives elsewhere."""
+real check.sh into a tiny checkout under tmp_path, with a stub pyproject.toml and a stub ideasim in its src, and runs it
+with the current interpreter, whose installed ideasim (if any) lives elsewhere. The stub pyproject keeps the repo's own
+pytest config (which could one day add src to the path itself) from hiding what check.sh does."""
 import os
 import shutil
 import subprocess
@@ -14,7 +15,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
+PYPROJECT = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\naddopts = "-p no:cacheprovider"\n'
+
 OWN_SRC_TESTS = '''import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,18 +31,27 @@ def test_ideasim_comes_from_this_checkouts_src():
     assert Path(ideasim.__file__).resolve().is_relative_to(HERE / "src"), ideasim.__file__
 
 
+def test_a_subprocess_started_in_another_folder_imports_it_too():
+    p = subprocess.run([sys.executable, "-c", "import ideasim; print(ideasim.__file__)"], cwd="/",
+                       capture_output=True, text=True)
+    assert p.returncode == 0 and Path(p.stdout.strip()).resolve().is_relative_to(HERE / "src"), p.stdout + p.stderr
+
+
 def test_a_pythonpath_the_caller_set_is_kept_after_it():
     path = [Path(p).resolve() for p in sys.path if p]
     keep = os.environ.get("CALLER_SRC")
     assert keep is None or path.index(HERE / "src") < path.index(Path(keep).resolve()), sys.path
 '''
 
+# Not on the command line the test passes to check.sh, so it runs only if check.sh drops its arguments.
+DECOY_TESTS = 'def test_not_asked_for():\n    assert False, "check.sh ran tests it was not asked to run"\n'
+
 
 def checkout(tmp_path: Path) -> Path:
     co = tmp_path / "checkout"
     (co / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "check.sh", co / "scripts" / "check.sh")
-    shutil.copy(ROOT / "pyproject.toml", co / "pyproject.toml")
+    (co / "pyproject.toml").write_text(PYPROJECT)
     (co / "src" / "ideasim").mkdir(parents=True)
     (co / "src" / "ideasim" / "__init__.py").write_text("")
     (co / "tests").mkdir()
@@ -54,7 +67,9 @@ def other_src(tmp_path: Path) -> Path:
 
 
 def env_with(pythonpath: Path | None, **extra: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    """This run's environment without what would change how the inner Python or pytest finds modules or tests."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("PYTHONPATH", "PYTHONSAFEPATH") and not k.startswith("PYTEST_")}
     if pythonpath is not None:
         env["PYTHONPATH"] = str(pythonpath)
     return {**env, "PY": sys.executable, **extra}
@@ -69,14 +84,15 @@ def gate(co: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProce
 def test_check_sh_tests_the_checkout_it_lives_in_not_an_ideasim_installed_elsewhere(tmp_path, callers_path):
     co = checkout(tmp_path)
     (co / "tests" / "test_own_src.py").write_text(OWN_SRC_TESTS)
+    (co / "tests" / "test_decoy.py").write_text(DECOY_TESTS)
     other = other_src(tmp_path) if callers_path == "another ideasim" else None
     env = env_with(other, **({"CALLER_SRC": str(other)} if other else {}))
-    found = subprocess.run([sys.executable, "-c", "import ideasim; print(ideasim.__file__)"], cwd=co, env=env,
-                           capture_output=True, text=True)
-    assert not found.stdout.strip() or not Path(found.stdout.strip()).resolve().is_relative_to(co.resolve()), \
-        "the setup must make a plain import miss this checkout's src, or the test proves nothing"
+    plain = subprocess.run([sys.executable, "-m", "pytest", "tests/test_own_src.py"], cwd=co, env=env,
+                           capture_output=True, text=True, timeout=120)
+    assert plain.returncode != 0, "pytest without check.sh must fail these tests, or this test proves nothing\n" \
+        + plain.stdout + plain.stderr
     p = gate(co, env, "tests/test_own_src.py")
-    assert p.returncode == 0 and "2 passed" in p.stdout, p.stdout + p.stderr
+    assert p.returncode == 0 and "3 passed" in p.stdout and "failed" not in p.stdout, p.stdout + p.stderr
 
 
 def test_check_sh_stops_before_the_tests_when_ideasim_would_still_come_from_elsewhere(tmp_path):
