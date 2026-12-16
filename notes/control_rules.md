@@ -159,6 +159,10 @@ re-run answers mirrors the interval and keeps the verdict). The flip-rate symmet
 - Recordings: framing's re-run is now the first repeat of the first ask (draw 1) and order's re-run the second
   (draw 2). Before, order's re-run was draw 1. A recording made before O21 has no draw 2, so a pure replay
   (`recorded:`) of it stops at order's re-runs; a `record:` run asks the model for them.
+- `tests/test_local_backend.py`: the local-mode overlap test first checks that its fake model gave every planted
+  answer. The fake picks answers by persona, and the 60 resample personas (12 x 5) had supplied most of the variety;
+  with 12 personas one answer was never given. Its two runs now ask 12 personas per segment (36 personas); the
+  assertions are unchanged. The two other tests of that kind still get every planted string at 12 personas.
 - `scripts/controls_offline.py` now says it applies the shipped rules. It uses framing's own re-run when a run saved
   one (runs since O21) and the shared re-run for older runs. It still takes personas in id order, so on a new run its
   intervals can differ from report.json in the last digits.

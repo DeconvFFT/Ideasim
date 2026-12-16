@@ -1,5 +1,6 @@
-"""scripts/controls_offline.py applies the proposed control rules (notes/control_rules.md) to a finished run's saved
-answers. These tests build an answers.jsonl with known shifts and check what the rules say about it."""
+"""scripts/controls_offline.py applies the shipped framing and order rules (owner decision O21, notes/control_rules.md)
+to a finished run's saved answers. These tests build an answers.jsonl with known shifts and check what the rules say
+about it."""
 import json
 import subprocess
 import sys
