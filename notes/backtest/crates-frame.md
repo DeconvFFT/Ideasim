@@ -266,3 +266,23 @@ The owner approved these answers on 2026-12-16, before Stage A.
 
 Not approved: sealed scoring. The build ends at the frozen set; the leak probe's real-model cost is estimated and
 asked for first.
+
+Revised 2026-12-16 by the owner: answer 1's budget is up to 5,000 crates.io requests and 100 GitHub searches, the
+frame unchanged. Counting each version on its own (correction (c)) cost about 24 requests a page, not 3 a check.
+
+## 12. Build record
+
+- **Selection** (2026-12-16, `private/backtest/crates-2026-12`, backed up to the owner's private repository
+  DeconvFFT/ideasim-private): 3,557 crates.io requests and 41 GitHub searches in all, stopped by the frame's own rule
+  ("core page cap", 120 pages, no extension: the extension starts below 60 successes).
+  - Stage A: 357 crates checked, 121 eligible, 70 successes: 52 libraries and 18 tools (about 0.6 a page, against
+    the pilot's 1.71).
+  - Stage B: 511 of 1,954 prefiltered crates checked in sha256 order, controls filled to 1.2 times the cases (63
+    libraries, 22 tools). Eligible: 72 libraries with 9 successes (12.5%), 81 tools with 8 (9.9%).
+  - So the final draw holds 70 per class (52 libraries, 18 tools), 140 items, below answer 4's floor of 75. The stop
+    rule is frozen, so no more pages are drawn; the floor is the owner's call.
+- **Labels:** y and S are final for all 252 labelled crates. Ten raw-download sensitivity labels wait for the
+  2026-09-17 archive file (due 2026-12-17 23:30 UTC); none changes y.
+- **Split seed:** 20261217, written here before labels are joined to briefs.
+- **SPDX texts** for packages without a licence file: npm spdx-license-list 6.12.0 (CC0-1.0), integrity checked,
+  in `private/backtest/spdx-texts/` with its source note.
