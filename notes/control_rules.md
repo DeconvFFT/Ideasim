@@ -488,8 +488,9 @@ The text at e076324 said these things. Each is replaced by a measurement here.
   p <= alpha. All intervals in the tables are 95%.
 - BCa's z0 counts the bootstrap means equal to the estimate as half below it (`_bca_from` in the script); the
   acceleration comes from the jackknife. The textbook z0 counts only the means strictly below. On the pool-free null
-  it gives BCa 3.2-6.3% per test and 8.8-16.2% per control (two independent 50-draw reruns), against 2.6-5.1% and
-  8.6-13.1% with ties counted half. Either way BCa is above nominal, so the conclusion not to adopt it holds.
+  it gives BCa 3.2-6.3% per test and 8.8-16.2% per control (two 50-draw reruns with other sign seeds, made by
+  scratch scripts not kept in git), against 2.6-5.1% and 8.6-13.1% with ties counted half. Either way BCa is above
+  nominal, so the conclusion not to adopt it holds.
 - Raw numbers: `notes/control_rules_o22.json`. The per-run shifts (30,600 runs) are kept outside git.
 
 ### A. False alarms per seed block
@@ -731,10 +732,13 @@ Widths: at most 0.19 points per test and 0.34 per control (three ideas together)
 
 The per-control intervals (three ideas together, at the nominal and the recalibrated alphas) treat the 150,000 run
 draws per cell as independent. They are not: the probe's sign draws are shared by the three ideas' runs of a seed, so
-these intervals understate the Monte Carlo error. Independent reruns of the shipped rule on framing gave 7.56% and
-7.48% at 81 personas (50 draws each) and 7.29% (200 draws), against 7.24% (7.11-7.37) here; and 6.98% (50 draws) and
-7.00% (200 draws) at 15 personas, against 7.15% (7.02-7.28). Four of the five fall outside. Per test the probe is
-counted once, and per idea no run shares a draw with another, so those intervals do not have this problem.
+these intervals understate the Monte Carlo error. Reruns of the shipped rule on framing with other sign seeds gave
+7.56%, 7.48% and 7.30% at 81 personas (50 draws each) and 7.29% (200 draws), against 7.24% (7.11-7.37) here; and
+6.98% and 6.88% (50 draws) and 7.00% (200 draws) at 15 personas, against 7.15% (7.02-7.28). Five of the seven fall
+outside. The reruns were made by scratch scripts not kept in git, so they show the size of the error, not numbers
+this repository regenerates. Per test the probe is counted once, and per idea no run shares a draw with another, so
+those intervals do not share draws; one rerun still put 2 of the 9 per-test cells outside, which is weak evidence
+either way.
 
 Pool-free size per test, %: honest tests' shift sizes with random signs, 4,000 tests x 50 draws per cell
 (the probe once). 95% Wilson interval over tests x draws.

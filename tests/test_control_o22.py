@@ -450,3 +450,23 @@ def test_pool_free_recalibrated_size_is_at_most_the_nominal_alpha():
             assert size["k"] <= alpha * size["n"]
     for ch, k in (("framing-own", 20), ("order-wording", 40)):  # distinct statistics: exactly alpha x 1,600
         assert [out["calibration"][f"{ch}|15"][rule]["size"]["k"] for rule in o.STAT_RULES] == [k] * 3
+
+
+def test_bca_applies_the_bias_correction_and_the_acceleration():
+    """Worked by hand. d = 0, 0, 1, 3, 6 has mean 2; its jackknife means are 2.5, 2.5, 2.25, 1.75, 1, so the
+    deviations u sum to 1.625 squared and 0.75 cubed, and a = 0.75 / (6 x 1.625^1.5) = 0.06034. Of 4,001 evenly
+    spaced bootstrap means from -0.5 to 3.5, 2,500 lie below 2 and one ties, so z0 = inv_cdf(2500.5 / 4001) = 0.3186.
+    At alpha 0.1 the levels are 0.18155 and 0.99455, which on this grid are 4q - 0.5."""
+    d, boots = np.array([0, 0, 1, 3, 6.0]), np.arange(4001) / 1000 - 0.5
+    lo, hi = o._bca_from(d, boots, 0.1)
+    assert (lo, hi) == pytest.approx((0.226217, 3.478198), abs=1e-5)
+    assert lo > 0.12 and hi > 3.4  # the percentile interval is -0.3 to 3.3; with a = 0 the lower bound is 0.127
+
+
+def test_pool_free_recalibrated_family_fails_a_run_draw_when_any_of_its_tests_fails():
+    out = o.pool_free(_pool_free_rows(), o.nominal_split(), draws=100, procs=1)
+    fam = out["family_calibrated"]["framing_flip|pocket-bookkeeper.md|15"]
+    for rule in o.STAT_RULES:  # the top offer's own framing is the control's only test that can fail
+        k = out["calibration"]["framing-own|15"][rule]["size"]["k"]
+        assert k > 0 and fam[rule] == {"k": k, "n": 8 * 100}
+    assert out["family_calibrated"]["framing_flip|15"] == fam

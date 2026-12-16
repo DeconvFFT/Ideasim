@@ -132,3 +132,19 @@
   of the 1,804, about 24 requests a page, where the frame assumed about 3 a check. Projected total about 4,000 to
   5,000 requests. The extension is unlikely: it starts only if fewer than 60 are found by page 120, and 52 were
   found by page 75. Waiting on the owner's budget.
+- 2026-12-16, after the owner's "yes, go with all three": the crates.io selection finished inside the raised budget
+  (3,557 requests, 41 searches; 70 per class, below the frame's floor of 75) and the blind read agreed on 18 of 20
+  (`notes/backtest/crates-frame.md`, "Build record"). The store is backed up to the owner's private repository by
+  `scripts/backup_backtest.sh`. Briefs and the leak probe wait for the 2026-09-17 download archive; a scheduled task
+  resumes them on 2026-12-18 00:05 UTC. PR #3 moves CLAUDE.md's Verify command to `bash scripts/check.sh`.
+- O23 measured on the mock and the three real seeds, nothing shipped (`notes/control_rules.md`, "Margin rules
+  measured"); its verifier passed it with 21 of 21 mutants caught. The choice between M1 and the shipped rule is the
+  owner's.
+- O22 measured again, nothing shipped. The first write-up's "2% at 81 personas" and "every excess from the probe"
+  came from one low block of 60 seeds; an independent verifier refuted them, so the measurement was redone on 1,000
+  seeds a cell: 5.1-9.7% per control in all 18 cells. On a pool-free null (each test's own shift sizes with random
+  signs) the shipped percentile bootstrap fails 6.1-7.2% per control and a t interval at the same alphas 2.2-4.8%.
+  Two more verifier rounds passed, with every number recomputed by separate code; the last test gaps (BCa's bias
+  correction and acceleration, the recalibrated family table) now each fail on their mutant
+  (`scripts/control_o22.py`, `tests/test_control_o22.py`, 40 tests). The interval rule is the owner's call. The
+  worktree gate gap the verifier found is C22. Corrected the O21 and O22 rows and the controls docstring.
