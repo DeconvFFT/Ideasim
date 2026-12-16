@@ -20,8 +20,9 @@ cannot show a framing or order effect (ceiling and floor), so sensitivity is als
 Rules 2 and 3 depart from SPEC 4.1 item 6 by owner decision O21 (notes/control_rules.md, "Shipped"). The SPEC
 rules compared noisy point estimates without a test (framing: the gap within a 5-resample interval; order: perturbed
 flips at most 1.5x the re-run's). On the mock the SPEC order rule failed 0.07-0.28 of honest runs; these tests failed
-0.02-0.12 and caught a 0.2 bias in 0.92-1.00 of runs. They are the rules scripts/control_rules_experiment.py
-measured, with its bootstrap draws and alpha splits; that script now keeps the SPEC rules for comparison.
+0.02-0.12 over 100 seeds (0.05-0.10 over 1,000 seeds, O22) and caught a 0.2 bias in 0.92-1.00 of runs. They are the
+rules scripts/control_rules_experiment.py measured, with its bootstrap draws and alpha splits; that script now keeps
+the SPEC rules for comparison.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ import numpy as np
 from . import idea as idea_mod
 from . import stats
 
-ALPHA = 0.05  # false-alarm rate of each of framing_flip and order_wording, split (Bonferroni) over its tests
+ALPHA = 0.05  # nominal false-alarm rate of each of framing_flip and order_wording, split (Bonferroni) over its tests
 N_BOOT = 2000  # bootstrap resamples of the personas
 FRAMING_SEED, ORDER_SEED = 211, 307  # added to the run's seed for each control's bootstrap, as measured
 FLOOR_ROOM = 2.0  # the top offer needs a mean at least one point above the scale floor (1) to show a drop
