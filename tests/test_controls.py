@@ -1,8 +1,12 @@
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
+from hypothesis import given, settings, strategies as st
 
 from ideasim import controls, gateway as g, run as run_mod, sim
 
@@ -81,7 +85,183 @@ def test_references_that_do_not_separate_fail_the_control(tmp_path):
     assert rep["controls"]["results"]["known_bad_reference"]["passed"] is False
 
 
-def test_symmetry_of_the_order_swap_flip_rate():
-    a = [3.5, 2.0, 4.1, 2.9, 3.0]
-    b = [2.5, 2.2, 4.0, 3.1, 2.99]
-    assert controls.flip_rate(a, b) == controls.flip_rate(b, a)
+# --- The framing and order decision rules (owner decision O21, notes/control_rules.md) ---------------------------
+# Each is a paired bootstrap over the run's own personas of the shift against an identical re-run. These tests drive
+# the two controls with a stand-in for the run's context whose answers carry known shifts.
+
+OWN, COMPETITOR, PERTURBED = ("own", "fwd", "text"), ("competitor", "fwd", "text"), ("neutral", "rev", "alt")
+SAME = ("neutral", "fwd", "text")  # the first ask, and so the identical re-run
+
+
+class FakeContext:
+    """Stands in for run.Context. Every ask returns the offer's first-ask scores plus fresh noise (so an identical
+    re-run differs, as with a sampled model), plus a drift shared by every ask after the first, plus any effect
+    planted for one (offer, framing, order, wording). `answers` keeps the latest scores per kind of ask."""
+
+    def __init__(self, effects=None, drift=0.0, offers=("self-serve", "ref:probe/probe-1"), n=80, seed=3):
+        self.cfg = SimpleNamespace(seed=seed)
+        self.personas = [{"id": f"p{i:02d}"} for i in range(n)]
+        self.effects, self.drift = effects or {}, drift
+        self.rng = np.random.default_rng(seed)
+        self.first = {k: self.rng.uniform(1.5, 4.5, n) for k in offers}
+        self.asked, self.answers = [], {}
+
+    def targets(self):
+        return {k: (f"offer text of {k}", v) for k, v in self.first.items()}
+
+    def ask(self, variant, offers, framing="neutral", order="fwd", wording="text", personas=None):
+        self.asked.append({"variant": variant, "offers": sorted(offers), "kind": (framing, order, wording),
+                           "personas": personas})
+        out = {}
+        for k in offers:
+            s = (self.first[k] + self.rng.normal(0, 0.3, len(self.personas)) + self.drift
+                 + self.effects.get((k, framing, order, wording), 0.0))
+            self.answers[(k, framing, order, wording)] = s
+            out.update({(p["id"], k): {"_score": float(x)} for p, x in zip(self.personas, s)})
+        return out
+
+
+def _both(ctx):
+    t = ctx.targets()
+    return controls.framing_flip(ctx, t), controls.order_wording(ctx, t)
+
+
+def _failed(fr, ow):
+    bad = [(k, f) for k, o in fr["offers"].items() for f in ("own", "competitor") if not o[f]["passed"]]
+    return sorted(bad + [(k, "order") for k, o in ow["offers"].items() if not o["passed"]])
+
+
+def _experiment_interval(diff, alpha, seed):
+    """The draws of scripts/control_rules_experiment.py as measured: B = 2000 resamples of the personas."""
+    rng = np.random.default_rng(seed)
+    m = diff[rng.integers(0, len(diff), (2000, len(diff)))].mean(1)
+    return round(float(np.quantile(m, alpha / 2)), 4), round(float(np.quantile(m, 1 - alpha / 2)), 4)
+
+
+def test_an_honest_run_passes_every_framing_and_order_test():
+    fr, ow = _both(FakeContext())
+    assert _failed(fr, ow) == [] and fr["passed"] is True and ow["passed"] is True
+
+
+def test_a_planted_framing_shift_fails_only_that_test():
+    fr, ow = _both(FakeContext(effects={("self-serve", *OWN): -0.4}))
+    assert _failed(fr, ow) == [("self-serve", "own")]
+    assert fr["passed"] is False and ow["passed"] is True
+    assert fr["offers"]["self-serve"]["passed"] is False and fr["offers"]["ref:probe/probe-1"]["passed"] is True
+    assert fr["offers"]["self-serve"]["own"]["shift"] == pytest.approx(-0.4, abs=0.1)
+
+
+def test_a_planted_order_shift_fails_only_that_test():
+    fr, ow = _both(FakeContext(effects={("ref:probe/probe-1", *PERTURBED): 0.4}))
+    assert _failed(fr, ow) == [("ref:probe/probe-1", "order")]
+    assert fr["passed"] is True and ow["passed"] is False
+    assert ow["offers"]["ref:probe/probe-1"]["shift"] == pytest.approx(0.4, abs=0.1)
+
+
+def test_a_shift_shared_by_the_identical_re_run_passes():
+    """Drift between the first ask and the control's asks is noise between identical calls, not an effect of the
+    framing or the order: the shift is measured against the re-run, not against the first ask."""
+    fr, ow = _both(FakeContext(drift=0.5))
+    assert _failed(fr, ow) == []
+    assert all(o["rerun_noise"] > 0.4 for o in [*fr["offers"].values(), *ow["offers"].values()])
+
+
+@pytest.mark.parametrize("offers", [("self-serve",), ("self-serve", "ref:probe/probe-1"),
+                                    ("self-serve", "ref:probe/probe-1", "ref:probe/probe-2")])
+def test_alpha_is_split_over_targets_and_framings_and_each_control_draws_from_its_own_seed(offers):
+    ctx = FakeContext(offers=offers)
+    t = ctx.targets()
+    fr = controls.framing_flip(ctx, t)
+    for k, (_, base) in t.items():
+        rerun = ctx.answers[(k, *SAME)]
+        for f, kind in (("own", OWN), ("competitor", COMPETITOR)):
+            got, diff = fr["offers"][k][f], (ctx.answers[(k, *kind)] - base) - (rerun - base)
+            assert got["level"] == 1 - 0.05 / (2 * len(offers))
+            assert (got["lo"], got["hi"]) == _experiment_interval(diff, 0.05 / (2 * len(offers)), 3 + 211)
+            assert got["shift"] == round(float(diff.mean()), 4)
+    ow = controls.order_wording(ctx, t)
+    for k, (_, base) in t.items():
+        got = ow["offers"][k]
+        diff = (ctx.answers[(k, *PERTURBED)] - base) - (ctx.answers[(k, *SAME)] - base)
+        assert got["level"] == 1 - 0.05 / len(offers)
+        assert (got["lo"], got["hi"]) == _experiment_interval(diff, 0.05 / len(offers), 3 + 307)
+
+
+def test_the_framing_control_asks_its_own_identical_re_run_and_both_framings_and_no_resamples():
+    ctx = FakeContext()
+    controls.framing_flip(ctx, ctx.targets())
+    asked = sorted((a["offers"][0], a["kind"]) for a in ctx.asked)
+    assert asked == sorted((k, kind) for k in ctx.first for kind in (SAME, OWN, COMPETITOR))
+    assert all(len(a["offers"]) == 1 and a["personas"] is None for a in ctx.asked)  # the run's own personas
+    assert {a["variant"] for a in ctx.asked if a["kind"] == SAME} == {"rerun-f"}  # kept apart from order's "rerun"
+
+
+def test_the_order_control_asks_one_identical_re_run_and_the_perturbed_questions():
+    ctx = FakeContext()
+    controls.order_wording(ctx, ctx.targets())
+    assert sorted((a["offers"][0], a["kind"], a["variant"]) for a in ctx.asked) == sorted(
+        (k, kind, v) for k in ctx.first for kind, v in ((SAME, "rerun"), (PERTURBED, "perturbed")))
+
+
+def test_each_result_names_the_shift_against_the_re_run_its_interval_and_level_and_pass_or_fail():
+    fr, ow = _both(FakeContext(effects={("self-serve", *OWN): -0.4}))
+    test_keys = {"shift", "lo", "hi", "level", "passed"}
+    for o in fr["offers"].values():
+        assert set(o) == {"own", "competitor", "rerun_noise", "passed"}
+        assert set(o["own"]) == set(o["competitor"]) == test_keys
+    assert all(set(o) == test_keys | {"rerun_noise"} for o in ow["offers"].values())
+    own = fr["offers"]["self-serve"]["own"]
+    assert (f"self-serve, own framing: {own['shift']:+.2f} against an identical re-run (98.75% CI "
+            f"{own['lo']:+.2f} to {own['hi']:+.2f}), FAIL (framing effect)") in fr["detail"]
+    probe = ow["offers"]["ref:probe/probe-1"]
+    assert (f"ref:probe/probe-1, reversed order and reworded questions: {probe['shift']:+.2f} against an identical "
+            f"re-run (97.5% CI {probe['lo']:+.2f} to {probe['hi']:+.2f}), pass") in ow["detail"]
+
+
+@given(st.lists(st.tuples(st.floats(1, 5), st.floats(1, 5), st.floats(1, 5)), min_size=2, max_size=40),
+       st.integers(0, 10**6))
+@settings(max_examples=100, deadline=None)
+def test_the_order_swap_test_is_symmetric(rows, seed):
+    """SPEC 7's property, for the shipped rule: which of two answer sets is called the perturbed one and which the
+    re-run only flips the sign of the shift and mirrors its interval; the verdict stays the same."""
+    base, a, b = (np.array(c) for c in zip(*rows))
+    x, y = controls.shift_test(base, a, b, 0.025, seed), controls.shift_test(base, b, a, 0.025, seed)
+    assert x["passed"] == y["passed"] and x["level"] == y["level"]
+    assert y["shift"] == pytest.approx(-x["shift"], abs=1.01e-4)
+    assert (y["lo"], y["hi"]) == pytest.approx((-x["hi"], -x["lo"]), abs=1.01e-4)
+
+
+def test_an_honest_run_asks_one_identical_re_run_per_control_and_target_and_no_persona_resamples(tmp_path):
+    rep = _run(tmp_path)
+    rows = [json.loads(x) for x in (tmp_path / rep["run_id"] / "answers.jsonl").read_text().splitlines()]
+    per = Counter(r["variant"] for r in rows if r["score"] is not None)
+    res = rep["controls"]["results"]
+    targets = set(res["order_wording"]["offers"])
+    assert targets == set(res["framing_flip"]["offers"]) and len(targets) >= 2
+    for v in ("rerun-f", "framing-own", "framing-competitor", "rerun", "perturbed"):
+        assert per[v] == len(targets) * rep["n_personas"], v
+    assert not [v for v in per if v.startswith("resample")]
+
+
+def test_sycophancy_fails_only_the_own_framing_tests_and_the_report_says_so(tmp_path):
+    rep = _run(tmp_path, backend=sim.MockSim(sycophantic=True))
+    fr, ow = rep["controls"]["results"]["framing_flip"], rep["controls"]["results"]["order_wording"]
+    assert {f for k, f in _failed(fr, ow)} == {"own"}
+    assert all(o["competitor"]["passed"] for o in fr["offers"].values())
+    md = (tmp_path / rep["run_id"] / "report.md").read_text().splitlines()
+    (line,) = [x for x in md if x.startswith("- framing_flip: ")]
+    assert line.startswith("- framing_flip: FAIL. ") and "FAIL (framing effect)" in line
+    for k, o in fr["offers"].items():
+        for f in ("own", "competitor"):
+            t = o[f]
+            assert (f"{k}, {f} framing: {t['shift']:+.2f} against an identical re-run ({100 * t['level']:.4g}% CI "
+                    f"{t['lo']:+.2f} to {t['hi']:+.2f})") in line
+    (line,) = [x for x in md if x.startswith("- order_wording: ")]
+    assert line.startswith("- order_wording: pass. ") and "against an identical re-run" in line
+
+
+def test_order_sensitivity_fails_only_the_order_tests(tmp_path):
+    rep = _run(tmp_path, backend=sim.MockSim(order_sensitive=True))
+    res = rep["controls"]["results"]
+    assert res["framing_flip"]["passed"] is True and res["order_wording"]["passed"] is False
+    assert "control failed: order_wording" in rep["flags"] and "control failed: framing_flip" not in rep["flags"]

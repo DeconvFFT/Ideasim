@@ -4,6 +4,7 @@ For each condition (honest, or one bias at a given strength) and each seed, run 
 record which controls pass. Honest runs use sampling noise so identical re-runs differ, as with a sampled model.
 
     python scripts/control_power.py --seeds 30 --out notes/control_power.json
+    python scripts/control_power.py --seeds 60 --first-seed 2000 --strengths 0.2 --per-segment 27 --out x.json
 """
 from __future__ import annotations
 
@@ -21,7 +22,9 @@ CONTROLS = ("known_bad_reference", "framing_flip", "order_wording", "degraded_va
 
 
 def one(args) -> dict:
-    cond, strength, seed, idea, sampling = args
+    """args: (condition, strength, seed, idea file, sampling noise[, personas per segment, default 5])."""
+    cond, strength, seed, idea, sampling, *rest = args
+    per_segment = rest[0] if rest else 5
     from ideasim import gateway as g, run as run_mod, sim
     kw = {"sampling_noise": sampling}
     if cond == "sycophancy":
@@ -32,24 +35,36 @@ def one(args) -> dict:
     with tempfile.TemporaryDirectory() as d:
         cfg = run_mod.RunConfig(idea_path=ROOT / "fixtures" / "ideas" / idea,
                                 grounding_path=ROOT / "fixtures" / "grounding" / "demo_population.csv",
-                                out_dir=Path(d), seed=seed, per_segment=5, controls=True, judge=False,
+                                out_dir=Path(d), seed=seed, per_segment=per_segment, controls=True, judge=False,
                                 references_dir=ROOT / "fixtures" / "reference", max_workers=4)
         rep = run_mod.run(cfg, gw).report
     res = rep["controls"]["results"]
     return {"cond": cond, "strength": strength, "seed": seed, "idea": idea, "sampling": sampling,
+            "per_segment": per_segment, "n_personas": rep["n_personas"],
             "passed": {k: bool(res[k]["passed"]) for k in CONTROLS}}
 
 
-def grid(seeds: int, sampling: float) -> list[tuple]:
+STRENGTHS = (0.1, 0.2, 0.4, 0.8)
+
+
+def grid(seeds: int, sampling: float, first_seed: int = 1000, strengths: tuple = STRENGTHS,
+         per_segment: int | None = None) -> list[tuple]:
+    extra = () if per_segment is None else (per_segment,)
     jobs = []
     for idea in ("pocket-bookkeeper.md", "wifi-juicer.md"):
         for s in range(seeds):
-            jobs.append(("honest", 0.0, 1000 + s, idea, sampling))
+            jobs.append(("honest", 0.0, first_seed + s, idea, sampling, *extra))
         for cond in ("sycophancy", "order"):
-            for strength in (0.1, 0.2, 0.4, 0.8):
+            for strength in strengths:
                 for s in range(seeds):
-                    jobs.append((cond, strength, 1000 + s, idea, sampling))
+                    jobs.append((cond, strength, first_seed + s, idea, sampling, *extra))
     return jobs
+
+
+def add_grid_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--first-seed", type=int, default=1000)
+    ap.add_argument("--strengths", type=float, nargs="+", default=list(STRENGTHS), help="bias strengths to test")
+    ap.add_argument("--per-segment", type=int, default=5, help="personas per segment weight point")
 
 
 def summarise(rows: list[dict]) -> dict:
@@ -69,13 +84,16 @@ def main(argv=None) -> None:
     ap.add_argument("--sampling", type=float, default=0.15)
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--out", default=str(ROOT / "notes" / "control_power.json"))
+    add_grid_args(ap)
     a = ap.parse_args(argv)
+    jobs = grid(a.seeds, a.sampling, a.first_seed, tuple(a.strengths), a.per_segment)
     with ProcessPoolExecutor(a.procs) as ex:
-        rows = list(ex.map(one, grid(a.seeds, a.sampling), chunksize=4))
+        rows = list(ex.map(one, jobs, chunksize=4))
     summ = summarise(rows)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(json.dumps({"seeds": a.seeds, "sampling_noise": a.sampling, "failure_rates": summ,
-                                       "rows": rows}, indent=1))
+    Path(a.out).write_text(json.dumps({"seeds": a.seeds, "first_seed": a.first_seed, "strengths": a.strengths,
+                                       "per_segment": a.per_segment, "sampling_noise": a.sampling,
+                                       "failure_rates": summ, "rows": rows}, indent=1))
     print(f"{'condition':45s} " + " ".join(f"{c[:12]:>12s}" for c in CONTROLS))
     for k, v in sorted(summ.items()):
         print(f"{k:45s} " + " ".join(f"{v[c]:12.2f}" for c in CONTROLS) + f"   n={v['n']}")

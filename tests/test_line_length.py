@@ -8,7 +8,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 120
 KNOWN = {
     "scripts/check.sh": 1,
-    "scripts/control_rules_experiment.py": 2,
     "scripts/smoke_cli.sh": 2,
     "scripts/ssr_lab.py": 8,
     "src/ideasim/backtest.py": 3,

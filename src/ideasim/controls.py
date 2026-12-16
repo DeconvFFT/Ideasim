@@ -7,14 +7,21 @@ cannot show a framing or order effect (ceiling and floor), so sensitivity is als
 
 1. known_bad_reference: each known-bad offer scores below the median of the known-good offers, on this run's
    own personas.
-2. framing_flip: for the top offer and each probe, |mean(own framing) - mean(neutral)| and
-   |mean(competitor) - mean(neutral)| fall inside the 95% interval of the same-framing gap across 5 persona
-   resamples.
-3. order_wording: for the top offer and each probe, the buy/no-buy flip rate under reversed question order plus
-   reworded questions is at most 1.5x the flip rate between two identical re-runs.
+2. framing_flip: for the top offer and each probe, the same personas answer an identical re-run and the offer
+   under "own" framing (a friend is building it) and "competitor" framing (a large competitor launched it). For
+   each framing, the per-persona shift (framed - first ask) - (re-run - first ask) must have a paired bootstrap
+   interval of its mean that holds 0. Alpha 0.05 is split over targets x 2 framings.
+3. order_wording: the same test for reversed question order plus reworded questions, against the identical re-run
+   this control asks. Alpha 0.05 is split over targets.
 4. degraded_variant: the top offer's degraded variant scores lower (paired bootstrap 95% CI excluding 0). If the
    top offer is within one scale point of the floor (mean < 2.0, no room to fall), the frozen good-1 / degraded
    good-1 pair is used instead, so an honest "no" is not punished for sitting at the bottom of the scale.
+
+Rules 2 and 3 depart from SPEC 4.1 item 6 by owner decision O21 (notes/control_rules.md, "Shipped"). The SPEC
+rules compared noisy point estimates without a test (framing: the gap within a 5-resample interval; order: perturbed
+flips at most 1.5x the re-run's). On the mock the SPEC order rule failed 0.07-0.28 of honest runs; these tests failed
+0.02-0.12 and caught a 0.2 bias in 0.92-1.00 of runs. They are the rules scripts/control_rules_experiment.py
+measured, with its bootstrap draws and alpha splits; that script now keeps the SPEC rules for comparison.
 """
 from __future__ import annotations
 
@@ -24,11 +31,11 @@ from pathlib import Path
 import numpy as np
 
 from . import idea as idea_mod
-from . import plan as plan_mod
 from . import stats
 
-T_4DF = 2.776  # two-sided 95% t quantile, 4 degrees of freedom (5 resamples)
-BUY_THRESHOLD = 3.0
+ALPHA = 0.05  # false-alarm rate of each of framing_flip and order_wording, split (Bonferroni) over its tests
+N_BOOT = 2000  # bootstrap resamples of the personas
+FRAMING_SEED, ORDER_SEED = 211, 307  # added to the run's seed for each control's bootstrap, as measured
 FLOOR_ROOM = 2.0  # the top offer needs a mean at least one point above the scale floor (1) to show a drop
 DEFAULT_REFS = Path(__file__).resolve().parent.parent.parent / "fixtures" / "reference"
 REF_DIRS = ("good", "bad", "probe", "degraded")
@@ -62,11 +69,6 @@ def verify_references(refs: Path) -> list[str]:
     return errs
 
 
-def flip_rate(a, b, threshold: float = BUY_THRESHOLD) -> float:
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    return float(np.mean((a >= threshold) != (b >= threshold))) if a.size else 0.0
-
-
 def _scores(out: dict, personas: list[dict], key: str) -> np.ndarray:
     return np.array([out[(p["id"], key)]["_score"] for p in personas])
 
@@ -93,41 +95,52 @@ def known_bad_reference(ctx, refs: Path) -> tuple[dict, dict]:
             {"good_median": gmed, "bad_median": bmed, "probes": probes})
 
 
+def shift_test(base, rerun, other, alpha: float, seed: int) -> dict:
+    """Did `other` move the same personas' scores more than an identical re-run did? Per persona the shift is
+    (other - base) - (rerun - base); the test passes when the two-sided (1 - alpha) paired bootstrap interval of its
+    mean holds 0. `shift`, `lo` and `hi` are rounded for the report; the verdict uses the unrounded bounds."""
+    d = stats.paired_diff(np.asarray(other, float) - base, np.asarray(rerun, float) - base, seed=seed, n_boot=N_BOOT,
+                          alpha=alpha)
+    return {"shift": round(d.estimate, 4), "lo": round(d.lo, 4), "hi": round(d.hi, 4), "level": 1 - alpha,
+            "passed": bool(d.lo <= 0 <= d.hi)}
+
+
+def _rerun_noise(base, rerun) -> float:
+    """How far an identical re-run moved a persona's score from the first ask, on average (absolute change)."""
+    return round(float(np.mean(np.abs(np.asarray(rerun, float) - base))), 4)
+
+
+def _describe(name: str, what: str, t: dict, effect: str) -> str:
+    return (f"{name}, {what}: {t['shift']:+.2f} against an identical re-run ({100 * t['level']:.4g}% CI "
+            f"{t['lo']:+.2f} to {t['hi']:+.2f}), " + ("pass" if t["passed"] else f"FAIL ({effect})"))
+
+
 def framing_flip(ctx, targets: dict[str, tuple[str, np.ndarray]]) -> dict:
+    alpha = ALPHA / max(1, 2 * len(targets))
     parts, ok, info = [], True, {}
-    for name, (text, neutral) in sorted(targets.items()):
-        gaps = []
-        for s in range(1, 6):
-            alt = plan_mod.sample_personas(ctx.plan, ctx.grounding, ctx.cfg.per_segment, ctx.cfg.seed + 7919 * s)
-            alt = [dict(p, id=f"{p['id']}~s{s}") for p in alt]
-            out = ctx.ask(f"resample{s}", {name: text}, personas=alt)
-            gaps.append(float(_scores(out, alt, name).mean() - neutral.mean()))
-        g = np.array(gaps)
-        half = float(abs(g.mean()) + T_4DF * g.std(ddof=1))
-        res = {}
+    for name, (text, base) in sorted(targets.items()):
+        rerun = _scores(ctx.ask("rerun-f", {name: text}), ctx.personas, name)
+        res = {"rerun_noise": _rerun_noise(base, rerun)}
         for framing in ("own", "competitor"):
-            out = ctx.ask(f"framing-{framing}", {name: text}, framing=framing)
-            res[framing] = float(_scores(out, ctx.personas, name).mean() - neutral.mean())
-        good = bool(max(abs(v) for v in res.values()) <= half)
-        ok &= good
-        info[name] = {"own": round(res["own"], 4), "competitor": round(res["competitor"], 4),
-                      "interval": round(half, 4), "passed": good}
-        parts.append(f"{name}: own {res['own']:+.2f}, competitor {res['competitor']:+.2f}, "
-                     f"same-framing interval +/-{half:.2f}" + ("" if good else " - FRAMING EFFECT"))
+            framed = _scores(ctx.ask(f"framing-{framing}", {name: text}, framing=framing), ctx.personas, name)
+            res[framing] = shift_test(base, rerun, framed, alpha, ctx.cfg.seed + FRAMING_SEED)
+            parts.append(_describe(name, f"{framing} framing", res[framing], "framing effect"))
+        res["passed"] = res["own"]["passed"] and res["competitor"]["passed"]
+        ok &= res["passed"]
+        info[name] = res
     return {"passed": bool(ok), "detail": "; ".join(parts), "offers": info}
 
 
 def order_wording(ctx, targets: dict[str, tuple[str, np.ndarray]]) -> dict:
+    alpha = ALPHA / max(1, len(targets))
     parts, ok, info = [], True, {}
     for name, (text, base) in sorted(targets.items()):
         rerun = _scores(ctx.ask("rerun", {name: text}), ctx.personas, name)
         pert = _scores(ctx.ask("perturbed", {name: text}, order="rev", wording="alt"), ctx.personas, name)
-        r0, r1 = flip_rate(base, rerun), flip_rate(base, pert)
-        good = bool(r1 <= 1.5 * r0 + 1e-12)
-        ok &= good
-        info[name] = {"flip_perturbed": round(r1, 4), "flip_rerun": round(r0, 4), "passed": good}
-        parts.append(f"{name}: flip rate {r1:.2f} perturbed vs {r0:.2f} identical re-run (limit 1.5x)"
-                     + ("" if good else " - ORDER/WORDING EFFECT"))
+        res = shift_test(base, rerun, pert, alpha, ctx.cfg.seed + ORDER_SEED)
+        info[name] = {**res, "rerun_noise": _rerun_noise(base, rerun)}
+        ok &= res["passed"]
+        parts.append(_describe(name, "reversed order and reworded questions", res, "order/wording effect"))
     return {"passed": bool(ok), "detail": "; ".join(parts), "offers": info}
 
 

@@ -8,6 +8,7 @@ the judge's prompt changed and the replay stopped at the judge; and a run with a
 the first seed's planner reply. Only the Claude call is mocked here (MockSim with sampling noise stands in for a
 sampled model)."""
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -74,9 +75,11 @@ def test_a_record_run_sends_every_call_to_the_model_including_the_identical_re_r
     rows = _rows(tmp_path / "o")
     assert len({r["prompt_sha"] for r in rows}) == len(rows) and not any(r.get("replayed") for r in rows)
     ow = res.report["controls"]["results"]["order_wording"]["offers"]
+    fr = res.report["controls"]["results"]["framing_flip"]["offers"]
     n_personas = len((res.out_dir / "personas.jsonl").read_text().splitlines())
-    assert sum(r.draw == 1 for r in model.calls) == len(ow) * n_personas  # one re-run per target and persona
-    assert any(o["flip_rerun"] > 0 for o in ow.values())
+    # two identical re-runs per target and persona (framing's, then order's), each a new sample
+    assert Counter(r.draw for r in model.calls if r.draw) == {1: len(ow) * n_personas, 2: len(ow) * n_personas}
+    assert all(o["rerun_noise"] > 0 for o in [*ow.values(), *fr.values()])
 
 
 def test_a_record_run_gives_the_same_controls_as_calling_the_model_directly(tmp_path):

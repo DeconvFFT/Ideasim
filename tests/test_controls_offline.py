@@ -15,14 +15,14 @@ import controls_offline as co  # noqa: E402
 N = 80
 
 
-def _write_run(tmp_path, shifts, seed=3, n=N, extra_rows=()):
+def _write_run(tmp_path, shifts, seed=3, n=N, extra_rows=(), extra_variants=()):
     """A run folder with one scored answer per persona for each (offer, variant); unscored rows mixed in."""
     rng = np.random.default_rng(seed)
     base = {"self-serve": rng.uniform(1.5, 4.5, n), "ref:probe/probe-1": rng.uniform(1.5, 4.5, n)}
     rows = []
     for offer, b in base.items():
         variant0 = "ref" if offer.startswith("ref:") else "base"
-        for variant in (variant0, "rerun", "perturbed", "framing-own", "framing-competitor"):
+        for variant in (variant0, "rerun", "perturbed", "framing-own", "framing-competitor", *extra_variants):
             noise = 0 if variant == variant0 else rng.normal(0, 0.3, n)
             scores = b + noise + shifts.get((offer, variant), 0.0)
             for i, s in enumerate(scores):
@@ -114,3 +114,18 @@ def test_each_test_draws_with_the_experiments_seed_offset(tmp_path):
         lo, hi = co.paired_interval(diff, alpha, 3 + offset)
         got = _result(out, check, "self-serve")
         assert (got["lo"], got["hi"]) == (round(lo, 4), round(hi, 4))
+
+
+def test_a_run_saved_since_o21_tests_framing_against_its_own_re_run(tmp_path):
+    """Since owner decision O21 the framing control asks its own identical re-run ("rerun-f"). When a saved run has
+    it, the framing tests use it, as the run did; order and wording keep the order control's re-run."""
+    run = _write_run(tmp_path, {("self-serve", "rerun"): 0.5}, extra_variants=("rerun-f",))
+    out = co.evaluate(co.load_scores(run), seed=3)
+    assert [(r["check"], r["target"]) for r in out if not r["passed"]] == [("order-wording", "self-serve")]
+    assert {r["rerun"] for r in out if r["check"].startswith("framing")} == {"rerun-f"}
+    assert {r["rerun"] for r in out if r["check"] == "order-wording"} == {"rerun"}
+
+
+def test_a_run_saved_before_o21_tests_framing_against_the_one_re_run_it_has(tmp_path):
+    out = co.evaluate(co.load_scores(_write_run(tmp_path, {})), seed=3)
+    assert {r["rerun"] for r in out} == {"rerun"}
