@@ -1,7 +1,8 @@
-"""scripts/controls_offline.py applies the shipped framing and order rules (owner decision O21, notes/control_rules.md)
-to a finished run's saved answers. These tests build an answers.jsonl with known shifts and check what the rules say
-about it."""
+"""scripts/controls_offline.py applies the shipped framing and order rules (owner decisions O21 and O22,
+notes/control_rules.md) to a finished run's saved answers. These tests build an answers.jsonl with known shifts and
+check what the rules say about it, and check it against report.json on a mock run."""
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import controls_offline as co  # noqa: E402
+
+from ideasim import controls, stats  # noqa: E402
 
 N = 80
 
@@ -74,13 +77,27 @@ def test_alpha_is_split_as_in_the_experiment(tmp_path):
     assert {r["level"] for r in out if r["check"] == "order-wording"} == {1 - 0.05 / 2}
 
 
-def test_the_interval_matches_the_experiment_bootstrap():
-    """Same draws as scripts/control_rules_experiment.py: default_rng(seed + offset), B=2000, index matrix (B, n)."""
-    diff = np.random.default_rng(0).normal(0.1, 0.5, 50)
-    rng = np.random.default_rng(7 + 211)
-    m = diff[rng.integers(0, len(diff), (2000, len(diff)))].mean(1)
-    want = (float(np.quantile(m, 0.00625)), float(np.quantile(m, 0.99375)))
-    assert co.paired_interval(diff, 0.0125, 7 + 211) == pytest.approx(want)
+def test_each_test_is_the_shipped_controls_own_shift_test_with_the_first_ask_as_base(tmp_path, monkeypatch):
+    """controls_offline does not restate the rule: it calls src/ideasim/controls.shift_test, so it cannot drift from
+    it. The first ask is the "base" answer for an arm and the "ref" answer for a reference offer."""
+    scores, seen = co.load_scores(_write_run(tmp_path, {})), []
+
+    def spy(base, rerun, other, alpha, seed):
+        seen.append((list(base), list(rerun), list(other), alpha))
+        return {"shift": 0.5, "lo": 0.25, "hi": 0.75, "level": 1 - alpha, "passed": False}
+
+    monkeypatch.setattr(controls, "shift_test", spy)
+    out = co.evaluate(scores, seed=3)
+    assert len(seen) == len(out) == 6 and {(r["shift"], r["lo"], r["hi"], r["passed"]) for r in out} == {
+        (0.5, 0.25, 0.75, False)}
+    ids = sorted(scores[("self-serve", "base")])
+    first = {"self-serve": "base", "ref:probe/probe-1": "ref"}
+    for r, (base, rerun, other, alpha) in zip(out, seen):
+        variant = "perturbed" if r["check"] == "order-wording" else r["check"]
+        assert base == [scores[(r["target"], first[r["target"]])][i] for i in ids]
+        assert rerun == [scores[(r["target"], r["rerun"])][i] for i in ids]
+        assert other == [scores[(r["target"], variant)][i] for i in ids]
+        assert alpha == (0.05 / 4 if r["check"].startswith("framing") else 0.05 / 2)
 
 
 def test_two_scored_answers_for_one_persona_are_refused(tmp_path):
@@ -105,16 +122,45 @@ def test_the_command_exits_0_when_every_test_passes(tmp_path):
     assert json.loads(p.stdout)["passed"] is True
 
 
-def test_each_test_draws_with_the_experiments_seed_offset(tmp_path):
+def test_each_test_is_the_t_interval_of_the_saved_shifts_at_its_alpha(tmp_path):
     scores = co.load_scores(_write_run(tmp_path, {}))
     out = co.evaluate(scores, seed=3)
-    for check, variant, offset, alpha in (("framing-own", "framing-own", 211, 0.0125),
-                                          ("order-wording", "perturbed", 307, 0.025)):
+    for check, variant, alpha in (("framing-own", "framing-own", 0.0125), ("order-wording", "perturbed", 0.025)):
         rerun, other = scores[("self-serve", "rerun")], scores[("self-serve", variant)]
         diff = np.array([other[p] - rerun[p] for p in sorted(rerun)])
-        lo, hi = co.paired_interval(diff, alpha, 3 + offset)
+        half = stats.t_ppf(1 - alpha / 2, len(diff) - 1) * float(diff.std(ddof=1)) / math.sqrt(len(diff))
         got = _result(out, check, "self-serve")
-        assert (got["lo"], got["hi"]) == (round(lo, 4), round(hi, 4))
+        assert (got["lo"], got["hi"]) == (pytest.approx(diff.mean() - half, abs=5.1e-5),
+                                          pytest.approx(diff.mean() + half, abs=5.1e-5))
+
+
+def _report_tests(rep):
+    """report.json's framing and order tests, keyed as controls_offline names them."""
+    res, keys = rep["controls"]["results"], ("shift", "lo", "hi", "level", "passed")
+    out = {(f"framing-{f}", name): {k: info[f][k] for k in keys}
+           for name, info in res["framing_flip"]["offers"].items() for f in ("own", "competitor")}
+    out.update({("order-wording", name): {k: t[k] for k in keys} for name, t in res["order_wording"]["offers"].items()})
+    return out
+
+
+@pytest.mark.parametrize("idea, cond", [("pocket-bookkeeper.md", {}), ("wifi-juicer.md", {"sycophantic": 0.3}),
+                                        ("pocket-bookkeeper.md", {"order_sensitive": 0.3})])
+def test_on_a_run_made_with_the_shipped_controls_every_test_matches_report_json(tmp_path, idea, cond):
+    """The run lists personas in the order it sampled them, controls_offline in id order. The t interval does not
+    depend on that order (the old "last digits" caveat, C19, came from the bootstrap's resamples), so every shift,
+    bound, level and verdict is the report's own."""
+    from ideasim import gateway as g, run as run_mod, sim
+    gw = g.Gateway(backend=sim.MockSim(sampling_noise=0.15, **cond), budget=g.Budget(usd=20.0))
+    cfg = run_mod.RunConfig(idea_path=ROOT / "fixtures" / "ideas" / idea, out_dir=tmp_path / "seed-2003", seed=2003,
+                            grounding_path=ROOT / "fixtures" / "grounding" / "demo_population.csv", per_segment=5,
+                            controls=True, judge=False, references_dir=ROOT / "fixtures" / "reference")
+    rep = run_mod.run(cfg, gw).report
+    personas = [json.loads(x)["id"] for x in (tmp_path / "seed-2003" / rep["run_id"] / "personas.jsonl").open()]
+    assert personas != sorted(personas)  # the two orders differ, so the check below means something
+    out = co.evaluate(co.load_scores(tmp_path / "seed-2003"), rep["seed"])
+    assert {(r["check"], r["target"]): {k: r[k] for k in ("shift", "lo", "hi", "level", "passed")}
+            for r in out} == _report_tests(rep)
+    assert {r["n"] for r in out} == {rep["n_personas"]}
 
 
 def test_a_run_saved_since_o21_tests_framing_against_its_own_re_run(tmp_path):

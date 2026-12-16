@@ -9,20 +9,26 @@ cannot show a framing or order effect (ceiling and floor), so sensitivity is als
    own personas.
 2. framing_flip: for the top offer and each probe, the same personas answer an identical re-run and the offer
    under "own" framing (a friend is building it) and "competitor" framing (a large competitor launched it). For
-   each framing, the per-persona shift (framed - first ask) - (re-run - first ask) must have a paired bootstrap
-   interval of its mean that holds 0. Alpha 0.05 is split over targets x 2 framings.
+   each framing, the per-persona shift (framed - first ask) - (re-run - first ask) must have a t interval of its
+   mean, mean +/- t(1 - alpha/2, n - 1) x sd / sqrt(n) with sd over the n personas (ddof 1), that holds 0. Alpha
+   0.05 is split (Bonferroni) over targets x 2 framings. With one persona, or every shift the same, there is no
+   spread to estimate: the interval is the mean shift itself, so the test passes only if that shift is 0.
 3. order_wording: the same test for reversed question order plus reworded questions, against the identical re-run
    this control asks. Alpha 0.05 is split over targets.
 4. degraded_variant: the top offer's degraded variant scores lower (paired bootstrap 95% CI excluding 0). If the
    top offer is within one scale point of the floor (mean < 2.0, no room to fall), the frozen good-1 / degraded
    good-1 pair is used instead, so an honest "no" is not punished for sitting at the bottom of the scale.
 
-Rules 2 and 3 depart from SPEC 4.1 item 6 by owner decision O21 (notes/control_rules.md, "Shipped"). The SPEC
-rules compared noisy point estimates without a test (framing: the gap within a 5-resample interval; order: perturbed
-flips at most 1.5x the re-run's). On the mock the SPEC order rule failed 0.07-0.28 of honest runs; these tests failed
-0.02-0.12 over 100 seeds (0.05-0.10 over 1,000 seeds, O22) and caught a 0.2 bias in 0.92-1.00 of runs. They are the
-rules scripts/control_rules_experiment.py measured, with its bootstrap draws and alpha splits; that script now keeps
-the SPEC rules for comparison.
+Rules 2 and 3 depart from SPEC 4.1 item 6 by owner decision O21, and use the t interval by owner decision O22
+(notes/control_rules.md, "Shipped" and "Shipped: the t interval"). The SPEC rules compared noisy point estimates
+without a test (framing: the gap within a 5-resample interval; order: perturbed flips at most 1.5x the re-run's); on
+the mock the SPEC order rule failed 0.07-0.28 of honest runs. O21 replaced them with paired percentile bootstrap
+intervals of the same shifts, which failed 5.1-9.7% of honest runs per control over 1,000 seeds a cell (nominal 5%):
+the percentile interval is too narrow on few, sparse shifts. On a null the mock's fixed persona pool cannot skew, the
+t interval at the same alphas failed 2.2-4.8% of runs per control, the bootstrap 6.1-7.2% (scripts/control_o22.py).
+Its cost is power with few personas: at 15 it caught a 0.1 bias in 27.5% (framing) and 44.1% (order) of runs, the
+bootstrap in 44.3% and 59.7%; from 45 personas it caught 82-100% of 0.1 biases and every 0.2 bias.
+scripts/control_rules_experiment.py keeps the SPEC rules for comparison.
 """
 from __future__ import annotations
 
@@ -35,8 +41,9 @@ from . import idea as idea_mod
 from . import stats
 
 ALPHA = 0.05  # nominal false-alarm rate of each of framing_flip and order_wording, split (Bonferroni) over its tests
-N_BOOT = 2000  # bootstrap resamples of the personas
-FRAMING_SEED, ORDER_SEED = 211, 307  # added to the run's seed for each control's bootstrap, as measured
+# Added to the run's seed and passed to shift_test, which no longer uses them (the t interval draws nothing). Kept so
+# that scripts/control_o22.py, which wraps shift_test and recomputes O21's bootstrap from that seed, keeps its draws.
+FRAMING_SEED, ORDER_SEED = 211, 307
 FLOOR_ROOM = 2.0  # the top offer needs a mean at least one point above the scale floor (1) to show a drop
 DEFAULT_REFS = Path(__file__).resolve().parent.parent.parent / "fixtures" / "reference"
 REF_DIRS = ("good", "bad", "probe", "degraded")
@@ -96,14 +103,16 @@ def known_bad_reference(ctx, refs: Path) -> tuple[dict, dict]:
             {"good_median": gmed, "bad_median": bmed, "probes": probes})
 
 
-def shift_test(base, rerun, other, alpha: float, seed: int) -> dict:
+def shift_test(base, rerun, other, alpha: float, seed: int | None = None) -> dict:
     """Did `other` move the same personas' scores more than an identical re-run did? Per persona the shift is
-    (other - base) - (rerun - base); the test passes when the two-sided (1 - alpha) paired bootstrap interval of its
-    mean holds 0. `shift`, `lo` and `hi` are rounded for the report; the verdict uses the unrounded bounds."""
-    d = stats.paired_diff(np.asarray(other, float) - base, np.asarray(rerun, float) - base, seed=seed, n_boot=N_BOOT,
-                          alpha=alpha)
-    return {"shift": round(d.estimate, 4), "lo": round(d.lo, 4), "hi": round(d.hi, 4), "level": 1 - alpha,
-            "passed": bool(d.lo <= 0 <= d.hi)}
+    (other - base) - (rerun - base); the test passes when the two-sided (1 - alpha) t interval of its mean holds 0
+    (stats.t_interval: one persona, or every shift the same, gives the point). `shift`, `lo` and `hi` are rounded for
+    the report; the verdict uses the unrounded bounds. `seed` does not affect the result: it is kept for callers of
+    the bootstrap this replaced (scripts/control_o22.py wraps this function with that signature)."""
+    base = np.asarray(base, float)
+    t = stats.t_interval((np.asarray(other, float) - base) - (np.asarray(rerun, float) - base), alpha)
+    return {"shift": round(t.estimate, 4), "lo": round(t.lo, 4), "hi": round(t.hi, 4), "level": 1 - alpha,
+            "passed": bool(t.lo <= 0 <= t.hi)}
 
 
 def _rerun_noise(base, rerun) -> float:

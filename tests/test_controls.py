@@ -1,4 +1,5 @@
 import json
+import math
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -8,7 +9,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from ideasim import controls, gateway as g, run as run_mod, sim
+from ideasim import controls, gateway as g, run as run_mod, sim, stats
 
 ROOT = Path(__file__).resolve().parent.parent
 POP = ROOT / "fixtures" / "grounding" / "demo_population.csv"
@@ -85,8 +86,8 @@ def test_references_that_do_not_separate_fail_the_control(tmp_path):
     assert rep["controls"]["results"]["known_bad_reference"]["passed"] is False
 
 
-# --- The framing and order decision rules (owner decision O21, notes/control_rules.md) ---------------------------
-# Each is a paired bootstrap over the run's own personas of the shift against an identical re-run. These tests drive
+# --- The framing and order decision rules (owner decisions O21 and O22, notes/control_rules.md) ------------------
+# Each is a t interval, over the run's own personas, of the mean shift against an identical re-run. These tests drive
 # the two controls with a stand-in for the run's context whose answers carry known shifts.
 
 OWN, COMPETITOR, PERTURBED = ("own", "fwd", "text"), ("competitor", "fwd", "text"), ("neutral", "rev", "alt")
@@ -131,11 +132,11 @@ def _failed(fr, ow):
     return sorted(bad + [(k, "order") for k, o in ow["offers"].items() if not o["passed"]])
 
 
-def _experiment_interval(diff, alpha, seed):
-    """The draws of scripts/control_rules_experiment.py as measured: B = 2000 resamples of the personas."""
-    rng = np.random.default_rng(seed)
-    m = diff[rng.integers(0, len(diff), (2000, len(diff)))].mean(1)
-    return round(float(np.quantile(m, alpha / 2)), 4), round(float(np.quantile(m, 1 - alpha / 2)), 4)
+def _t_interval(diff, alpha):
+    """mean +/- t(1 - alpha/2, n - 1) x sd / sqrt(n), sd with ddof 1, rounded as report.json rounds it."""
+    m, n = float(np.mean(diff)), len(diff)
+    half = stats.t_ppf(1 - alpha / 2, n - 1) * float(np.std(diff, ddof=1)) / math.sqrt(n)
+    return round(m - half, 4), round(m + half, 4)
 
 
 def test_an_honest_run_passes_every_framing_and_order_test():
@@ -171,7 +172,7 @@ def test_re_run_noise_is_the_mean_absolute_change_from_the_first_ask():
 @pytest.mark.parametrize("lo, hi, passed", [(0.00004, 0.3, False), (-0.3, -0.00004, False), (-0.00004, 0.3, True)])
 def test_the_verdict_uses_the_unrounded_bounds(monkeypatch, lo, hi, passed):
     """A bound a hair from 0 decides the verdict as it is, although the report shows it rounded to 0."""
-    monkeypatch.setattr(controls.stats, "paired_diff", lambda *a, **k: controls.stats.Diff(0.1, lo, hi, 0.5))
+    monkeypatch.setattr(controls.stats, "t_interval", lambda *a, **k: controls.stats.Interval(0.1, lo, hi))
     t = controls.shift_test(np.zeros(3), np.zeros(3), np.ones(3), 0.05, 0)
     assert t["passed"] is passed and round(t["lo"], 3) == round(lo, 3) and round(t["hi"], 3) == round(hi, 3)
 
@@ -193,7 +194,7 @@ def test_a_shift_shared_by_the_identical_re_run_passes():
 
 @pytest.mark.parametrize("offers", [("self-serve",), ("self-serve", "ref:probe/probe-1"),
                                     ("self-serve", "ref:probe/probe-1", "ref:probe/probe-2")])
-def test_alpha_is_split_over_targets_and_framings_and_each_control_draws_from_its_own_seed(offers):
+def test_alpha_is_split_over_targets_and_framings_and_each_test_is_the_t_interval_of_its_shifts(offers):
     ctx = FakeContext(offers=offers)
     t = ctx.targets()
     fr = controls.framing_flip(ctx, t)
@@ -202,14 +203,54 @@ def test_alpha_is_split_over_targets_and_framings_and_each_control_draws_from_it
         for f, kind in (("own", OWN), ("competitor", COMPETITOR)):
             got, diff = fr["offers"][k][f], (ctx.answers[(k, *kind)] - base) - (rerun - base)
             assert got["level"] == 1 - 0.05 / (2 * len(offers))
-            assert (got["lo"], got["hi"]) == _experiment_interval(diff, 0.05 / (2 * len(offers)), 3 + 211)
+            assert (got["lo"], got["hi"]) == _t_interval(diff, 0.05 / (2 * len(offers)))
             assert got["shift"] == round(float(diff.mean()), 4)
     ow = controls.order_wording(ctx, t)
     for k, (_, base) in t.items():
         got = ow["offers"][k]
         diff = (ctx.answers[(k, *PERTURBED)] - base) - (ctx.answers[(k, *SAME)] - base)
         assert got["level"] == 1 - 0.05 / len(offers)
-        assert (got["lo"], got["hi"]) == _experiment_interval(diff, 0.05 / len(offers), 3 + 307)
+        assert (got["lo"], got["hi"]) == _t_interval(diff, 0.05 / len(offers))
+
+
+def test_a_shift_the_percentile_bootstrap_called_an_effect_is_inside_the_t_interval():
+    """Five of 15 personas move by one of the mock's steps (1.17) and the rest not at all, the shape that made the
+    bootstrap false-alarm (notes/control_rules.md, O22). At a framing test's 98.75% the t interval is 0.39 +/-
+    t(0.99375, 14) x sd / sqrt(15) = 0.39 +/- 2.863994 x 0.570902 / sqrt(15) = -0.0322 to 0.8122, which holds 0. The
+    percentile bootstrap leaves 0 out: fewer than 0.625% of its resamples miss all five movers ((2/3)^15 = 0.23%)."""
+    d = np.r_[np.full(5, 1.17), np.zeros(10)]
+    assert stats.paired_diff(d, np.zeros(15), seed=3 + 211, alpha=0.0125).lo > 0  # what O21's rule said: FAIL
+    se = math.sqrt((5 * 0.78 ** 2 + 10 * 0.39 ** 2) / 14) / math.sqrt(15)
+    got = controls.shift_test(np.zeros(15), np.zeros(15), d, 0.0125, 3 + 211)
+    assert got == {"shift": 0.39, "lo": round(0.39 - 2.863994 * se, 4), "hi": round(0.39 + 2.863994 * se, 4),
+                   "level": 1 - 0.0125, "passed": True}
+    assert (got["lo"], got["hi"]) == (-0.0322, 0.8122)
+
+
+def test_the_result_does_not_depend_on_the_seed_or_on_the_order_of_the_personas():
+    """The t interval draws nothing: the seed shift_test still takes (scripts/control_o22.py wraps it with that
+    signature) changes nothing, and listing the personas in another order changes nothing, to the last bit."""
+    rng = np.random.default_rng(5)
+    base, rerun, other = rng.uniform(1, 5, (3, 40))
+    want = controls.shift_test(base, rerun, other, 0.0125, 211)
+    assert controls.shift_test(base, rerun, other, 0.0125, 307) == want
+    p = rng.permutation(40)
+    assert controls.shift_test(base[p], rerun[p], other[p], 0.0125, 211) == want
+
+
+@pytest.mark.parametrize("shifts, passed", [([0.3] * 15, False), ([-0.3] * 15, False), ([0.0] * 15, True),
+                                            ([0.3], False), ([0.0], True)])
+def test_with_no_spread_to_estimate_the_interval_is_the_mean_shift_and_only_no_shift_passes(shifts, passed):
+    """Every persona shifted alike, or a run of one persona: no spread to estimate, so the interval is the point. A
+    nonzero point fails, as the bootstrap's all-equal case did."""
+    d = np.asarray(shifts)
+    got = controls.shift_test(np.zeros(d.size), np.zeros(d.size), d, 0.0125, 0)
+    assert got["lo"] == got["hi"] == got["shift"] == d[0] and got["passed"] is passed
+
+
+def test_a_test_with_no_personas_is_refused():
+    with pytest.raises(ValueError):
+        controls.shift_test([], [], [], 0.0125, 0)
 
 
 def test_the_framing_control_asks_its_own_identical_re_run_and_both_framings_and_no_resamples():

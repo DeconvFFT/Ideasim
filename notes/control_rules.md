@@ -56,6 +56,9 @@ proposed control rules on the same answers"; the decision is O21 in `notes/open-
 
 ## Shipped (owner decision O21)
 
+Superseded in part the same day: the interval is now a t interval, not a bootstrap (owner decision O22, see the last
+section, "Shipped: the t interval"). The rest of this section is as shipped under O21.
+
 Since 2026-12-16 `src/ideasim/controls.py` decides framing_flip and order_wording with the paired rules above. They
 depart from the SPEC's rules for these controls (SPEC 4.1, item 6) by owner decision O21. The private SPEC is not
 changed.
@@ -1036,3 +1039,38 @@ times over on several processes.
   the key of its sampling-noise draw, and have `control_power.run_report` pass the run seed. A persona that comes
   back in another seed then gets fresh draws, so false-alarm counts over seeds measure size on the per-persona null
   with no pool means. Off by default, so existing tests and fixtures do not change.
+
+## Shipped: the t interval (owner decision O22, 2026-12-16)
+
+Since 2026-12-16 framing_flip and order_wording judge each test with a t interval in place of O21's percentile
+bootstrap. The evidence is in "False alarms on honest runs, measured again (O22, 2026-12-16)" above; this section
+says what changed.
+
+- Rule: per persona, shift = (framed or perturbed - first ask) - (identical re-run - first ask). The interval is
+  mean +/- t(1 - alpha/2, n - 1) x sd / sqrt(n), sd over the n personas with ddof 1, at the alphas the controls
+  already used: framing 0.05 / (2 x targets), order 0.05 / targets. A test fails when the interval leaves out 0.
+  With one persona, or every shift the same, the interval is the mean shift itself, so only a shift of 0 passes, as
+  in the bootstrap's all-equal case. degraded_variant keeps its paired bootstrap.
+- report.json keeps each test's `shift`, `lo`, `hi`, `level` and `passed`, rounded to 4 decimals as before; the
+  verdict uses the unrounded bounds.
+- Code: `stats.t_interval` and `stats.t_ppf`. The quantile is the incomplete-beta one in `src/ideasim/backtest.py`,
+  copied so the controls need not import the backtest (a test keeps the copies equal), not the Simpson-integrated
+  one in `scripts/control_o22.py`, which is right at the controls' levels but gives 5,700.6 for t(0.9995, 1) (true
+  636.619). `shift_test` still takes a seed and ignores it; the controls still pass seed + 211 and seed + 307 so
+  that `scripts/control_o22.py`, which wraps `shift_test`, can recompute the old bootstrap with its old draws.
+- The sums are exact (`math.fsum`), so the interval does not depend on persona order. `scripts/controls_offline.py`
+  now calls `controls.shift_test`; on 120 mock runs made with this code (two ideas, honest and 0.2 biases, 15 and 45
+  personas, seeds 3000-3009) it matched report.json in all 3,600 fields (C19 closed).
+- Same as measured: on 2,700 mock runs (seeds 2000-2099, the three ideas of the O22 measurement, honest and 0.2
+  biases, 15, 45 and 81 personas) the shipped verdict equalled the t rule judged by `scripts/control_o22.py` in all
+  16,200 tests, with the same bounds to 4 decimals. On the same shifts O21's bootstrap failed 345 tests that the t
+  interval passes, and passed none that it fails. Honest runs failed framing 7, 5 and 6 times in 300 (15, 45, 81
+  personas) and order 9, 17 and 6; a 0.2 bias was caught 246, 300 and 300 times in 300 (framing) and 288, 300 and
+  300 (order). These seeds are part of the O22 measurement, so the rates are not new evidence. (One-off check,
+  scratch script.)
+- Real seeds, replayed offline from their saved answers: the old fixture's seed 0 and the new task's seeds 0, 1 and
+  2 get the same verdict under the t interval as under the bootstrap in all 24 tests. Seeds 1 and 2 still fail: own
+  framing on self-serve in both, order on the probe in seed 1 and on self-serve in seed 2.
+- Not done: a new 1,000-seed measurement of the shipped code. `scripts/control_o22.py` is the record of the old
+  measurement and is unchanged; its rule "shipped" is still the bootstrap, so its `analyse` would stop on runs
+  collected with this code wherever the two rules disagree.
