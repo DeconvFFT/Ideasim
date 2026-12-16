@@ -52,4 +52,56 @@
 ## Still open
 
 - The recording file is written without `redact()`, unlike the cost log. It holds reply text only (no prompts) and
-  lives under the gitignored `runs/`. Listed in notes/open-items.md.
+  lives under the gitignored `runs/`. Listed in notes/open-items.md. Closed by O19 (next section).
+
+## The recording is redacted like the cost log (O19, 2026-12-15)
+
+- The owner approved O19. `RecordedBackend.record` now passes the reply text through `gateway.redact()`, the same
+  function the cost log uses, before the row is kept and written. Only the text is changed; the key, role, model,
+  effort, stop reason and token counts are stored as before.
+- A replay of a reply that held a secret-shaped string now shows `[REDACTED]` in its place. The replay is the same
+  whether it comes from the file or from the rows kept in memory during the same run.
+- A reply with nothing to redact is stored and replayed byte for byte. Every test in `tests/test_record_mode.py`
+  passes unchanged.
+- `redact()` catches five shapes only (`gateway.SECRET_RE`): `sk-ant-`, `ghp_`, `github_pat_`, `AKIA` keys and
+  Slack `xox[bap]-` tokens. Other secrets pass through, here as in the cost log.
+- The recording run itself still gets the model's own reply, as a plain live run does. So when a reply holds a
+  secret, the recorded run's `answers.jsonl` and report hold it, and a replay differs from that run in that place.
+- The four recordings under `runs/model-check/` (5,139 rows in all) hold no string that `redact()` changes, so
+  their replays are unchanged. Rows written before this change are replayed as they are; loading does not redact.
+
+Tests (in `tests/test_security.py`, so `tests/test_record_mode.py` stays as it was):
+- `test_a_recording_redacts_a_secret_that_a_model_echoes_and_its_replay_shows_the_redaction` (red before: all three
+  fake secrets were in `rec.jsonl`). It records one reply through record mode's fallback and one through `record()`,
+  scans the folder for each secret, a slice of it and its base64 forms, and replays both from memory and from the
+  file. It also pins that the recording run gets the model's unredacted reply.
+- `test_a_reply_with_nothing_to_redact_is_recorded_and_replayed_byte_for_byte`: a guard, green before and after.
+  The text holds near misses of every secret shape, JSON escapes, other scripts, an emoji joiner and a trailing
+  space; it is stored as its exact JSON encoding and replays equal to the recorded reply in every field.
+- Mutants: 3 of 3 caught (no redaction; redacted on disk but not in memory; the recording run handed the redacted
+  text).
+
+### Other places that write model reply text under runs/ (listed, not changed)
+
+None of these pass the text through `redact()` unless the line says so.
+- `src/ideasim/run.py:195` `plan.json`: the planner's plan (segments, questions, hypotheses). Its `problems` are
+  redacted, one line each (`src/ideasim/plan.py:161`).
+- `src/ideasim/run.py:197` `personas.jsonl`: segment names the planner wrote; the traits come from the grounding.
+- `src/ideasim/run.py:220` `answers.jsonl`: every worker answer, raw. A reply that is not JSON is kept whole as the
+  intent answer (`src/ideasim/run.py:165`).
+- `src/ideasim/run.py:221` `report.json`: the writer's summary (`src/ideasim/run.py:208`), objection quotes from
+  worker answers (`src/ideasim/report.py:81`), hypotheses and segment names (`src/ideasim/report.py:113` and
+  `:114`). The judges' notes are redacted one-liners (`src/ideasim/judge.py:174`).
+- `src/ideasim/run.py:222` `report.md`: the same text through `printable()`, which makes it safe for a terminal but
+  does not redact it.
+- `src/ideasim/backtest.py:1456`: `backtest evaluate` runs each item under `<out>/runs/<predictor>`, so all five
+  files above are written there too.
+- `src/ideasim/backtest.py:1799` and `src/ideasim/cli.py:256` `leakage.jsonl`: the probe models' evidence and
+  problems, already redacted one-liners (`src/ideasim/backtest.py:624` and `:626`).
+- `src/ideasim/backtest.py:1798` `predictions.jsonl`: no reply text; its error strings are redacted
+  (`src/ideasim/backtest.py:1465` and `:1489`).
+- `scripts/model_check.py:88` `run.log`: the `ideasim run` output. Its flags carry the planner's problems
+  (redacted), but a plan error can quote a segment name and column the planner wrote, unredacted
+  (`src/ideasim/plan.py:147`).
+- Outside `runs/` (the `--memory` folder, off by default for `run`): the transcript events
+  (`src/ideasim/memory.py:157`) hold every worker answer, raw.

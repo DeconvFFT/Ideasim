@@ -7,6 +7,7 @@ are real. The secrets below are fake but shaped like real ones, so `gateway.SECR
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import os
 import sqlite3
@@ -130,6 +131,35 @@ def test_cost_log_and_errors_redact_a_secret_that_a_model_echoes(tmp_path, monke
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert not any(s in str(e.value) for s in SECRETS)
     assert len(started) == 2
+
+
+def test_a_recording_redacts_a_secret_that_a_model_echoes_and_its_replay_shows_the_redaction(tmp_path):
+    """O19: the recording file is written through the same redact() as the cost log."""
+    said = f"my keys: {ANTHROPIC_KEY}, {GITHUB_KEY} and {AWS_KEY}."
+    redacted = "my keys: [REDACTED], [REDACTED] and [REDACTED]."
+    assert g.redact(said) == redacted
+    req = g.Request("worker", "claude-haiku-5-5", "p", "s", 10, effort="medium")
+    rec = g.RecordedBackend(tmp_path / "rec.jsonl", fallback=g.ScriptedBackend(lambda r: g.Reply(said, 5, 5)))
+    live = rec(req)  # record mode: the model is called and its reply recorded
+    assert live.text == said and not live.replayed  # the recording run itself gets the model's reply, as a live run
+    other = g.Request("worker", "claude-haiku-5-5", "q", "s", 10)
+    rec.record(other, g.Reply(said, 5, 5))  # and a reply recorded directly
+    assert _files_containing([tmp_path]) == []
+    for backend in (rec, g.RecordedBackend(tmp_path / "rec.jsonl")):  # replayed from memory and from the file
+        assert [backend(r).text for r in (req, other)] == [redacted, redacted]
+
+
+def test_a_reply_with_nothing_to_redact_is_recorded_and_replayed_byte_for_byte(tmp_path):
+    said = ('{"q_intent": "Yes \\u2014 \\"maybe\\"",\n\t"note": "sk-ant-short ghp_abc AKIAlower xoxb-1 café '
+            'שלום \U0001f9fe‍ \\\\ end"}  ')
+    assert g.redact(said) == said  # near misses of every secret shape, escapes, other scripts, trailing space
+    req = g.Request("judge", "claude-opus-5-5", "p", "s", 10, effort="medium")
+    reply = g.Reply(said, 35_120, 800, "end_turn", cache_read_tokens=30_000, cache_write_tokens=5_000,
+                    cache_write_1h_tokens=1_000)
+    g.RecordedBackend(tmp_path / "rec.jsonl").record(req, reply)
+    line = (tmp_path / "rec.jsonl").read_text()
+    assert json.dumps(said) in line and json.loads(line)["text"] == said
+    assert g.RecordedBackend(tmp_path / "rec.jsonl")(req) == dataclasses.replace(reply, replayed=True)
 
 
 # --- (2) the claude CLI backend keeps prompts and secrets out of argv and the child env ------------------------

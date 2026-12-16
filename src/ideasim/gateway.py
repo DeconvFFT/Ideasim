@@ -410,8 +410,11 @@ class RecordedBackend:
                     self._rows[row["key"]] = row
 
     def record(self, req: Request, reply: Reply) -> None:
+        """Keeps the reply for req. Its text goes through redact(), as the cost log does (owner decision O19), so a
+        secret the model wrote never reaches the file and a replay shows [REDACTED] in its place."""
         row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort,
                **{k: v for k, v in asdict(reply).items() if k != "replayed"}}
+        row["text"] = redact(row["text"])
         self._rows[row["key"]] = row
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
