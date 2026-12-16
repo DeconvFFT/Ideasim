@@ -142,6 +142,19 @@ class FakeCratesWorld:
             created_repo = "2026-01-05T00:00:00Z" if u < 0.1 else "2026-08-01T00:00:00Z"
             self.gh[f"{owner}/{name}".lower()] = gh_item(f"{owner}/{name}", created=created_repo, fork=u > 0.95)
 
+    def put(self, name, t, owner, downloads, y, bins=()):
+        """Add a crate that passes every rule, created at epoch seconds t."""
+        import hashlib
+        dt = self._dt
+        created = dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        self.crates[name] = {"name": name, "t": t, "created": created, "owner": owner,
+                             "repo": f"https://github.com/{owner}/{name}", "downloads": downloads,
+                             "uid": int(hashlib.sha256(owner.encode()).hexdigest()[:7], 16) + 1,
+                             "license": "MIT", "bins": list(bins), "loc": 800, "readme_ok": True}
+        self.truth[name] = y
+        self.gh[f"{owner}/{name}".lower()] = gh_item(f"{owner}/{name}", created="2026-08-01T00:00:00Z")
+        self.by_time = sorted(self.crates.values(), key=lambda c: c["t"], reverse=True)
+
     # -- record builders, shared with the naive reference in the tests
     def listed(self, c):
         return listed(c["name"], c["created"], downloads=c["downloads"], repo=c["repo"] or "")
