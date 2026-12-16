@@ -150,8 +150,8 @@ def test_a_recording_redacts_a_secret_that_a_model_echoes_and_its_replay_shows_t
 
 
 def test_a_reply_with_nothing_to_redact_is_recorded_and_replayed_byte_for_byte(tmp_path):
-    said = ('{"q_intent": "Yes \\u2014 \\"maybe\\"",\n\t"note": "sk-ant-short ghp_abc AKIAlower xoxb-1 café '
-            'שלום \U0001f9fe‍ \\\\ end"}  ')
+    said = ('{"q_intent": "Yes \\u2014 \\"maybe\\"",\n\t"note": "sk-ant-short ghp_abc AKIAlower xoxb-1 caf\u00e9 '
+            '\u05e9\u05dc\u05d5\u05dd \U0001f9fe\u200d \\\\ end"}  ')
     assert g.redact(said) == said  # near misses of every secret shape, escapes, other scripts, trailing space
     req = g.Request("judge", "claude-opus-5-5", "p", "s", 10, effort="medium")
     reply = g.Reply(said, 35_120, 800, "end_turn", cache_read_tokens=30_000, cache_write_tokens=5_000,
@@ -230,7 +230,7 @@ def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch)
 
 
 def test_claude_cli_child_runs_with_prompt_caching_off_and_still_prices_cache_tokens_it_reports(monkeypatch):
-    """O18: the CLI wrote every call's whole prompt to its 1-hour cache and no later call read it back
+    """O18: the CLI wrote nearly every call's whole prompt to its 1-hour cache and almost nothing read it back
     (notes/slices/gateway-cli-cap.md), so the child runs with DISABLE_PROMPT_CACHING=1. A reply that still reports
     cache tokens (a CLI that ignores the variable) is kept and priced by billing class, not dropped."""
     monkeypatch.setenv("DISABLE_PROMPT_CACHING", "0")  # the parent's own value must not reach the child
