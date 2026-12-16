@@ -12,6 +12,11 @@ Modules, each small and tested on its own (tests/test_crates_backtest_*.py):
 - `selection` Stage A, Stage B, the stop rules and the extension (sections 1 and 4); writes candidates.
 - `final`     the final draw within kind and the weights of section 4, as pure functions.
 - `smoke`     a guarded real-network check that touches only crates already in seen_crates.txt.
-
-Labels (frame section 5) are not computed here: `selection.run` takes a labeler callable, written in part 2.
+- `label`     the label of section 5: organic downloads S per version, exact, waiting rather than imputing.
+- `brief`     the launch-time brief of section 6, ported from the pilot's brief.py (its sha256 goes into provenance).
+- `licence`   the package's licence files read as untrusted data and matched against the declared licence.
+- `items`     harness items with sources, provenance, launch-time features and section 8 flags.
+- `blind`     the blind read of section 7.6: 20 eligible candidates with stage and downloads hidden.
+- `recompute` every label again from the archive alone, after 2027-03-14.
+- `build`     the one command: `python scripts/crates_backtest/build.py <stage> --out DIR`, plus --dry-run.
 """
