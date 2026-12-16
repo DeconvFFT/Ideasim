@@ -22,7 +22,15 @@ CONTROLS = ("known_bad_reference", "framing_flip", "order_wording", "degraded_va
 
 
 def one(args) -> dict:
-    """args: (condition, strength, seed, idea file, sampling noise[, personas per segment, default 5])."""
+    """args: (condition, strength, seed, idea file, sampling noise[, personas per segment, default 5]). The idea
+    file is a name in fixtures/ideas or an absolute path."""
+    row, rep = run_report(args)
+    res = rep["controls"]["results"]
+    return {**row, "passed": {k: bool(res[k]["passed"]) for k in CONTROLS}}
+
+
+def run_report(args) -> tuple[dict, dict]:
+    """Run one job (see `one`); return its fields with the run's persona count, and the run's report."""
     cond, strength, seed, idea, sampling, *rest = args
     per_segment = rest[0] if rest else 5
     from ideasim import gateway as g, run as run_mod, sim
@@ -38,20 +46,19 @@ def one(args) -> dict:
                                 out_dir=Path(d), seed=seed, per_segment=per_segment, controls=True, judge=False,
                                 references_dir=ROOT / "fixtures" / "reference", max_workers=4)
         rep = run_mod.run(cfg, gw).report
-    res = rep["controls"]["results"]
-    return {"cond": cond, "strength": strength, "seed": seed, "idea": idea, "sampling": sampling,
-            "per_segment": per_segment, "n_personas": rep["n_personas"],
-            "passed": {k: bool(res[k]["passed"]) for k in CONTROLS}}
+    return ({"cond": cond, "strength": strength, "seed": seed, "idea": idea, "sampling": sampling,
+             "per_segment": per_segment, "n_personas": rep["n_personas"]}, rep)
 
 
 STRENGTHS = (0.1, 0.2, 0.4, 0.8)
+IDEAS = ("pocket-bookkeeper.md", "wifi-juicer.md")
 
 
 def grid(seeds: int, sampling: float, first_seed: int = 1000, strengths: tuple = STRENGTHS,
-         per_segment: int | None = None) -> list[tuple]:
+         per_segment: int | None = None, ideas: tuple = IDEAS) -> list[tuple]:
     extra = () if per_segment is None else (per_segment,)
     jobs = []
-    for idea in ("pocket-bookkeeper.md", "wifi-juicer.md"):
+    for idea in ideas:
         for s in range(seeds):
             jobs.append(("honest", 0.0, first_seed + s, idea, sampling, *extra))
         for cond in ("sycophancy", "order"):
