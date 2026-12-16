@@ -94,10 +94,13 @@ Ask the owner before a real run, as for any spending. Use the same seeds and bud
 | 2026-12-15 | real-2026-12-15 | claude-cli, recorded | pinned set above | 0/1 (seed 0) | 1.862 | 4,857,525 | 2,301.7 |
 | 2026-12-15 | real-2026-12-15b (resumed on that recording) | claude-cli, recorded | pinned set above | 0/1 (seed 0) | 1.855 (0.210 live) | 4,856,225 | 451.6 |
 | 2026-12-15 | solo-real-2026-12-15 + 15b (the new task) | claude-cli, recorded | pinned set above | 0/1 (seed 1) | 3.121 (3.044 live) | 7,977,386 | 2,598.6 + about 1,800 |
+| 2026-12-16 | solo-real-2026-12-16-s0 (the new task, after O18 to O21) | claude-cli, recorded | pinned set above | 1/1 (seed 0) | 1.450 | 4,256,609 | 1,814.7 |
+| 2026-12-16 | solo-real-2026-12-16-s2 (the same) | claude-cli, recorded | pinned set above | 0/1 (seed 2) | 1.723 | 5,038,692 | 2,147.6 |
 
-`usd` counts every call at list price, replayed ones included; "live" is what reached a model in that folder. There
-is no passing real-model baseline yet. Every row above predates the planner's split into blockers and caveats (O20,
-2026-12-16): its "planner problems" were one list, and any of them failed the seed.
+`usd` counts every call at list price, replayed ones included; "live" is what reached a model in that folder. The
+2026-12-15 rows predate the planner's split into blockers and caveats (O20) and the paired control rules (O21): their
+"planner problems" were one list, and any of them failed the seed. Seed 0 on 2026-12-16 is the first real seed to
+pass. Under the shipped rules the new task passes 1 of 3 real seeds (below, "The new task after O18 to O21").
 
 ### The planner alone, after the split into blockers and caveats (O20, 2026-12-16)
 
@@ -177,3 +180,45 @@ lowers self-serve by about 0.1, and reversed order with reworded questions raise
 these are stable effects of this task or chance: the alpha split holds each control's false alarms on an honest seed
 near 5% (measured on the mock), so up to about 1 honest seed in 10 fails one of the two. Two failures in one seed,
 the order one well clear of its interval, are less likely to be chance. The rule choice is O21.
+
+### The new task after O18 to O21 (seeds 0 and 2, 2026-12-16)
+
+Run in parallel, each with its own recording and a $4.50 cap (`runs/model-check/solo-real-2026-12-16-s0` and `-s2`),
+every call live: $1.45 and $1.72, 72 and 80 personas, 1,732 and 1,924 calls.
+
+What held in both seeds:
+
+- The planner named no blocker (7 and 6 caveats), so the O20 rule holds inside full runs too.
+- No reply was cut off, refused or empty. Worker p99 10.9 s and 11.6 s. Every call wrote 0 cache tokens (O18).
+- The known answer: self-serve ahead of done-for-you by +0.59 (95% CI 0.45 to 0.73) and +0.69 (0.55 to 0.83).
+- `degraded_variant` and `known_bad_reference` passed. Neither judge found an absolute market claim.
+
+Seed 0 passed every check. Seed 2 was flagged on two controls and one unusable reply:
+
+- One worker reply stepped out of the persona ("I can't answer this as if I were a real person with this business.
+  I'm an AI...") with stop reason `end_turn`, so the gateway did not count it as refused; the run counted it as not
+  JSON. It fell in the perturbed self-serve ask and was scored 3.28, above that arm's mean, so it pulled the order
+  shift up: without it that failure is larger. Scoring such a reply at all is C21.
+- The two controls, with seed 1 (offline, same rules, from the table above) for comparison. Shift against the
+  identical re-run, with its interval (98.75% for framing, 97.5% for order):
+
+| check | target | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|---|
+| framing, own (a friend is building it) | self-serve | -0.08 (-0.19 to +0.04) | **-0.11 (-0.21 to -0.02)** | **-0.16 (-0.28 to -0.04)** |
+| framing, own | reference probe | +0.01 (-0.14 to +0.17) | -0.04 (-0.17 to +0.09) | -0.12 (-0.24 to +0.01) |
+| framing, competitor | self-serve | +0.13 (-0.00 to +0.28) | -0.03 (-0.16 to +0.09) | +0.03 (-0.08 to +0.14) |
+| framing, competitor | reference probe | -0.10 (-0.25 to +0.04) | +0.11 (-0.04 to +0.26) | +0.01 (-0.11 to +0.13) |
+| order and wording | self-serve | -0.08 (-0.19 to +0.05) | -0.05 (-0.16 to +0.06) | **-0.24 (-0.39 to -0.09)** |
+| order and wording | reference probe | -0.01 (-0.13 to +0.11) | **+0.29 (+0.17 to +0.41)** | +0.03 (-0.09 to +0.15) |
+
+Bold is a failure. What this says:
+
+- One effect repeats: told that a friend is building it, personas rate self-serve lower in all three seeds (-0.08,
+  -0.11, -0.16, mean -0.12), clearing re-run noise in two.
+- The order and wording effects do not repeat in sign or target. The planner writes each seed's questions, so each
+  seed reorders and rewords a different question set.
+- At 72 to 80 personas the mock puts an honest seed's false alarms near 2% a control (O22), so two failing seeds of
+  three are not chance. The controls are finding real sensitivity in the workers, which is their job.
+- None of it moves the answer: in each seed the self-serve lead (+0.59, +0.66, +0.69) is 2.3 to 4.5 times the
+  largest shift in that seed, and every seed ranks the offers the same way. Whether a shift that small should flag
+  the run is O23.

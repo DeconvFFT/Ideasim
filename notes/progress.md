@@ -116,3 +116,19 @@
   `notes/evidence/controls-offline-mutants.md`), pass the old fixture's seed and fail this one on two other tests:
   own framing lowers self-serve by 0.11, and reversed order with reworded questions raises the probe by 0.29. The
   rule choice is O21.
+- 2026-12-16, owner-approved round (O18 to O21, the crates.io backtest pipeline): four builds from one workflow,
+  each checked by an independent mutation pass (gateway 18/18, planner 22/22, controls 20/26 then 26/26 after new
+  tests, crates 24/30 then 29/30; the one left is a near-equivalent data filter). A write tool turned a `‮`
+  escape into the literal character, so `tests/test_source_text.py` now refuses bidirectional controls in source.
+  Gate on cc8d284: 1,115 passed, exit 0. O20 measured on real calls ($0.40): the pre-declared rule holds.
+- Seeds 0 and 2 of the new task on real calls (`runs/model-check/solo-real-2026-12-16-s0`, `-s2`, $1.45 and $1.72,
+  0 cache tokens in 3,656 calls): seed 0 passed every check, the first real seed to pass; seed 2 was flagged on own
+  framing (self-serve -0.16) and order and wording (self-serve -0.24), plus one role refusal that was not JSON.
+  With seed 1, the shipped rules pass 1 of 3 seeds; own framing lowers self-serve in all three; the ranking never
+  moves (`notes/model-check.md`). Open: O23 (should a shift this small fail a run) and C21 (the refusal was scored).
+- crates.io selection (`private/backtest/crates-2026-12`): stopped by a watchdog at 1,804 crates.io requests and 15
+  GitHub searches, over the ~1,500 approved. Replayed offline from the store: Stage A at draw 75 of 120 with 52
+  eligible successes (0.69 a page, against the pilot's 1.71). Per-version download calls (correction (c)) are 1,180
+  of the 1,804, about 24 requests a page, where the frame assumed about 3 a check. Projected total about 4,000 to
+  5,000 requests. The extension is unlikely: it starts only if fewer than 60 are found by page 120, and 52 were
+  found by page 75. Waiting on the owner's budget.
