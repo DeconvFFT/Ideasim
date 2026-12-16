@@ -164,6 +164,35 @@ def test_the_reference_probe_stands_in_for_every_offer_so_it_gets_the_runs_small
     assert exp.target_margin("a", margins) == 0.3
 
 
+def test_an_offer_name_that_is_not_in_the_run_is_refused_not_given_the_probes_margin():
+    """Only the reference probe stands in for every offer. A misspelled arm must not take the smallest margin."""
+    with pytest.raises(KeyError, match="self-serv"):
+        exp.target_margin("self-serv", {"self-serve": 0.3, "done-for-you": 0.1})
+
+
+def test_a_clear_gap_listed_with_the_lower_offer_first_still_sets_a_positive_margin():
+    got = exp.offer_margins({"a": 3.0, "b": 2.2}, [_pair("b", "a", -0.8)], good_median=FAR, bad_median=-FAR)
+    assert got == pytest.approx({"a": 0.4, "b": 0.4})
+
+
+@pytest.mark.parametrize("share, shown", [(0.105, "0.11"), (0.055, "0.06"), (0.005, "0.01"), (0.995, "1.00"),
+                                          (0.1, "0.10"), (1.0, "1.00"), (0.0, "0.00"), (0.994, "0.99")])
+def test_a_share_in_the_margin_tables_rounds_half_up_the_same_way_every_time(share, shown):
+    """Under :.2f, 0.105 printed as 0.10 next to 0.055 printed as 0.06."""
+    assert exp.share(share) == shown
+
+
+def test_the_margin_tables_can_be_rendered_again_from_the_saved_numbers(tmp_path, capsys):
+    cell = {"n": 200, "fail": {c: {r: 0.105 for r in exp.VERDICT_RULES} for c in exp.CHECKS},
+            "caveat": {c: {r: 0.0 for r in exp.MARGIN_RULES} for c in exp.CHECKS},
+            "margin": {"top": 0.3, "probe": 0.3}, "shift": {}}
+    saved = tmp_path / "margins.json"
+    saved.write_text(json.dumps({"summary": {"mid-scale-bookkeeper.md|81|honest|0.0": cell}}))
+    assert exp.main(["margins-table", str(saved), "--ideas", "mid-scale-bookkeeper.md"]) == 0
+    rows = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("| 81 | honest")]
+    assert rows[0] == "| 81 | honest (false alarm) | " + " | ".join(["0.11"] * 6) + " |"  # the failure table
+
+
 @pytest.mark.parametrize("lo, hi, far", [(-0.3, -0.1, -0.3), (0.1, 0.4, 0.4), (-0.2, 0.5, 0.5), (-0.5, 0.2, -0.5)])
 def test_the_far_bound_is_the_end_of_the_interval_farther_from_zero(lo, hi, far):
     assert exp.far_bound(lo, hi) == far

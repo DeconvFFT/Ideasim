@@ -34,6 +34,7 @@ import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
+from decimal import ROUND_HALF_UP, Decimal
 from functools import partial
 from pathlib import Path
 
@@ -131,14 +132,15 @@ def offer_margins(means: dict[str, float], pairwise: list[dict], good_median: fl
     median and from the known-bad median (the verdict thresholds)."""
     out = {}
     for k, mean in means.items():
-        half_gaps = [p["diff"] / 2 for p in pairwise if p["clear"] and k in (p["a"], p["b"])]
+        half_gaps = [abs(p["diff"]) / 2 for p in pairwise if p["clear"] and k in (p["a"], p["b"])]
         out[k] = min([abs(mean - good_median), abs(mean - bad_median), *half_gaps])
     return out
 
 
 def target_margin(target: str, margins: dict[str, float]) -> float:
-    """A tested offer's own margin. The reference probe stands in for every offer, so it gets the run's smallest."""
-    return margins[target] if target in margins else min(margins.values())
+    """A tested offer's own margin. The reference probe stands in for every offer, so it gets the run's smallest. Any
+    other target must be one of the run's offers: a misspelled name raises KeyError."""
+    return min(margins.values()) if target.startswith("ref:probe/") else margins[target]
 
 
 def far_bound(lo: float, hi: float) -> float:
@@ -352,6 +354,11 @@ def _label(cond: str, strength: str) -> str:
     return labels.get(cond, f"order bias {strength}")
 
 
+def share(x: float) -> str:
+    """A share of runs to two places, half up. Under :.2f binary floats round 0.105 down but 0.055 up."""
+    return str(Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
 def render_margins(summary: dict, ideas) -> list[str]:
     """Markdown: share of runs where each control failed, per rule; one number per idea in a cell."""
     cols = [(c, rule) for c in CHECKS for rule in VERDICT_RULES]
@@ -361,7 +368,7 @@ def render_margins(summary: dict, ideas) -> list[str]:
         cells = []
         for c, rule in cols:
             shown = cond == "honest" or (cond == "sycophancy") == (c == "framing_flip")
-            cells.append(" / ".join(f"{summary[f'{i}|{n}|{cond}|{strength}']['fail'][c][rule]:.2f}" for i in ideas)
+            cells.append(" / ".join(share(summary[f"{i}|{n}|{cond}|{strength}"]["fail"][c][rule]) for i in ideas)
                          if shown else "-")
         lines.append(f"| {n} | {_label(cond, strength)} | " + " | ".join(cells) + " |")
     return lines
@@ -436,6 +443,17 @@ def margins_main(argv: list[str]) -> None:
                      *render_context(summary, (mid,))]))
 
 
+def margins_table_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="control_rules_experiment.py margins-table",
+                                 description="Print the margin tables again from a saved margins file (O23).")
+    ap.add_argument("saved", type=Path, help="the --out file of the margins command")
+    ap.add_argument("--ideas", nargs="+", required=True, help="idea file names, as in the saved summary")
+    a = ap.parse_args(argv)
+    summary = json.loads(a.saved.read_text())["summary"]
+    print("\n".join([*render_margins(summary, a.ideas), "", *render_context(summary, a.ideas)]))
+    return 0
+
+
 def margins_real_main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="control_rules_experiment.py margins-real",
                                  description="The shipped rule, M1 and M2 on saved real runs (O23).")
@@ -453,6 +471,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["margins"]:
         return margins_main(argv[1:])
+    if argv[:1] == ["margins-table"]:
+        return margins_table_main(argv[1:])
     if argv[:1] == ["margins-real"]:
         return margins_real_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])

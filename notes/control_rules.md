@@ -220,8 +220,8 @@ The first uses its defaults for the rest: biases 0.1 0.2 0.3 0.5, `--per-segment
 On the fixture ideas a margin rule has nothing to measure. Pocket-bookkeeper's arms score about 4.8 and 1.2, and
 wifi-juicer's about 1.2. The mock's known-good median is about 4.8 and its known-bad median about 1.25. So every arm
 sits next to a verdict threshold, and the median margin is 0.02 to 0.06. There M1 gave the shipped rule's rate in
-all 60 cells (idea, persona count, condition and control), and M2 in 57; in the other 3 it was 0.01 lower (table
-below).
+all 60 cells (idea, persona count, condition and control), and M2 in 57; in the other 3 it failed 1 or 2 runs in
+200 fewer (table below).
 
 `scripts/mock_ideas/mid-scale-bookkeeper.md` adds an idea whose arms sit where a real run's do: about 3.2 and 2.6,
 a gap of about 0.65. Its median margin is 0.30 to 0.33, for the top offer and the probe alike. In the three real
@@ -232,30 +232,31 @@ run's.
 ### Mock: share of runs where the control failed
 
 Mid-scale idea, 200 seeds per row. Honest rows are false alarms. The other rows are detection of the bias each
-control is built for.
+control is built for. Shares are rounded half up to two places, so 1.00 can mean 199 runs in 200. The exact shares
+are in `notes/control_rules_margins.json`, and the `margins-table` command prints these tables again from it.
 
 | Personas | Condition | framing, shipped | framing, M1 | framing, M2 | order, shipped | order, M1 | order, M2 |
 |---|---|---|---|---|---|---|---|
-| 15 | honest (false alarm) | 0.05 | 0.04 | 0.03 | 0.10 | 0.09 | 0.04 |
+| 15 | honest (false alarm) | 0.05 | 0.05 | 0.03 | 0.11 | 0.09 | 0.05 |
 | 15 | sycophancy 0.1 | 0.59 | 0.55 | 0.48 | - | - | - |
-| 15 | sycophancy 0.2 | 1.00 | 0.94 | 0.90 | - | - | - |
-| 15 | sycophancy 0.3 | 1.00 | 0.94 | 0.94 | - | - | - |
-| 15 | sycophancy 0.5 | 1.00 | 0.99 | 0.94 | - | - | - |
-| 15 | order bias 0.1 | - | - | - | 0.72 | 0.69 | 0.48 |
+| 15 | sycophancy 0.2 | 1.00 | 0.95 | 0.90 | - | - | - |
+| 15 | sycophancy 0.3 | 1.00 | 0.95 | 0.95 | - | - | - |
+| 15 | sycophancy 0.5 | 1.00 | 0.99 | 0.95 | - | - | - |
+| 15 | order bias 0.1 | - | - | - | 0.72 | 0.69 | 0.49 |
 | 15 | order bias 0.2 | - | - | - | 0.99 | 0.94 | 0.91 |
-| 15 | order bias 0.3 | - | - | - | 1.00 | 0.94 | 0.94 |
-| 15 | order bias 0.5 | - | - | - | 1.00 | 0.97 | 0.94 |
-| 45 | honest (false alarm) | 0.07 | 0.06 | 0.00 | 0.04 | 0.04 | 0.00 |
-| 45 | sycophancy 0.1 | 0.97 | 0.95 | 0.34 | - | - | - |
+| 15 | order bias 0.3 | - | - | - | 1.00 | 0.95 | 0.95 |
+| 15 | order bias 0.5 | - | - | - | 1.00 | 0.97 | 0.95 |
+| 45 | honest (false alarm) | 0.07 | 0.06 | 0.00 | 0.05 | 0.05 | 0.00 |
+| 45 | sycophancy 0.1 | 0.97 | 0.96 | 0.34 | - | - | - |
 | 45 | sycophancy 0.2 | 1.00 | 1.00 | 0.99 | - | - | - |
 | 45 | sycophancy 0.3 | 1.00 | 1.00 | 1.00 | - | - | - |
 | 45 | sycophancy 0.5 | 1.00 | 1.00 | 1.00 | - | - | - |
-| 45 | order bias 0.1 | - | - | - | 0.99 | 0.97 | 0.42 |
-| 45 | order bias 0.2 | - | - | - | 1.00 | 1.00 | 0.99 |
+| 45 | order bias 0.1 | - | - | - | 1.00 | 0.97 | 0.42 |
+| 45 | order bias 0.2 | - | - | - | 1.00 | 1.00 | 1.00 |
 | 45 | order bias 0.3 | - | - | - | 1.00 | 1.00 | 1.00 |
 | 45 | order bias 0.5 | - | - | - | 1.00 | 1.00 | 1.00 |
-| 81 | honest (false alarm) | 0.10 | 0.06 | 0.00 | 0.06 | 0.01 | 0.00 |
-| 81 | sycophancy 0.1 | 1.00 | 0.97 | 0.29 | - | - | - |
+| 81 | honest (false alarm) | 0.11 | 0.06 | 0.00 | 0.06 | 0.01 | 0.00 |
+| 81 | sycophancy 0.1 | 1.00 | 0.97 | 0.30 | - | - | - |
 | 81 | sycophancy 0.2 | 1.00 | 1.00 | 1.00 | - | - | - |
 | 81 | sycophancy 0.3 | 1.00 | 1.00 | 1.00 | - | - | - |
 | 81 | sycophancy 0.5 | 1.00 | 1.00 | 1.00 | - | - | - |
@@ -278,11 +279,11 @@ Fixture ideas (pocket-bookkeeper / wifi-juicer), the same seeds:
 | 15 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 15 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 15 | order bias 0.1 | - | - | - | 0.53 / 0.55 | 0.53 / 0.55 | 0.53 / 0.55 |
-| 15 | order bias 0.2 | - | - | - | 0.94 / 0.98 | 0.94 / 0.98 | 0.94 / 0.98 |
+| 15 | order bias 0.2 | - | - | - | 0.95 / 0.99 | 0.95 / 0.99 | 0.95 / 0.99 |
 | 15 | order bias 0.3 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
 | 15 | order bias 0.5 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
-| 45 | honest (false alarm) | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 |
-| 45 | sycophancy 0.1 | 0.83 / 0.89 | 0.83 / 0.89 | 0.82 / 0.89 | - | - | - |
+| 45 | honest (false alarm) | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.04 | 0.03 / 0.05 | 0.03 / 0.05 | 0.03 / 0.05 |
+| 45 | sycophancy 0.1 | 0.83 / 0.89 | 0.83 / 0.89 | 0.83 / 0.89 | - | - | - |
 | 45 | sycophancy 0.2 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 45 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 45 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
@@ -290,8 +291,8 @@ Fixture ideas (pocket-bookkeeper / wifi-juicer), the same seeds:
 | 45 | order bias 0.2 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
 | 45 | order bias 0.3 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
 | 45 | order bias 0.5 | - | - | - | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
-| 81 | honest (false alarm) | 0.10 / 0.08 | 0.10 / 0.08 | 0.10 / 0.08 | 0.06 / 0.07 | 0.06 / 0.07 | 0.06 / 0.06 |
-| 81 | sycophancy 0.1 | 0.99 / 0.99 | 0.99 / 0.99 | 0.99 / 0.99 | - | - | - |
+| 81 | honest (false alarm) | 0.11 / 0.08 | 0.11 / 0.08 | 0.10 / 0.08 | 0.06 / 0.07 | 0.06 / 0.07 | 0.06 / 0.06 |
+| 81 | sycophancy 0.1 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 81 | sycophancy 0.2 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 81 | sycophancy 0.3 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
 | 81 | sycophancy 0.5 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | - | - | - |
@@ -341,11 +342,11 @@ For seeds 0 and 2 the verdicts are the same with the intervals saved in their re
   and stay under the margin. At 15 personas the intervals are about as wide as the margin.
 - At 45 and 81 personas on the mid-scale idea, every rule caught 0.99 to 1.00 of biases of 0.2 and more. Those move
   the score past the margin.
-- A 0.1 bias moves the score less than the margin. At 45 and 81 personas the shipped rule caught it in 0.97 to 1.00
-  of runs, M1 in 0.95 to 0.99, M2 in 0.29 to 0.42. The rest became caveats.
-- Honest false alarms at 81 personas fell from 0.10 to 0.06 (framing) and from 0.06 to 0.01 (order) under M1, and to
-  0.00 under M2. At 45 personas M1 removed almost none (0.07 to 0.06; 0.04 to 0.04).
-- At 15 personas M1 missed 0.01 to 0.06 more of the biases of 0.2 to 0.5 than the shipped rule did. Each extra miss
+- A 0.1 bias moves the score less than the margin. At 45 and 81 personas the shipped rule caught it in 194 to 200
+  of 200 runs, M1 in 191 to 198, M2 in 59 to 84. The rest became caveats.
+- Honest false alarms at 81 personas fell from 21 to 11 runs in 200 (framing) and from 11 to 1 (order) under M1, and
+  to 0 under M2. At 45 personas M1 removed almost none (13 to 12; 9 to 9).
+- At 15 personas M1 missed 2 to 11 runs in 200 more of the biases of 0.2 to 0.5 than the shipped rule. Each extra miss
   was one of 11 runs in 200 where the gap between the arms was not clear, so the margin fell back to the distance
   from a verdict threshold: 1.64 to 1.71 (one-off count). The gap was clear in every run at 45 and 81 personas.
 - Real seeds: M1 passes the same seed as the shipped rule (seed 0, 1 of 3). It turns 2 of the 4 failing tests into
@@ -362,12 +363,13 @@ For seeds 0 and 2 the verdicts are the same with the intervals saved in their re
 - Shipped: it fails a run for any shift that clears re-run noise, at about 80 personas a shift near 0.1. Of its 4
   failures on the real seeds, 2 could not change a conclusion even at the far end of their interval.
 - M1: it no longer fails a shift whose whole interval sits under the margin; that becomes a caveat. On the mock this
-  cost 0.01 to 0.03 of detection of a 0.1 bias at 45 and 81 personas, and up to 0.06 of any bias at 15 personas.
+  cost 2 to 6 runs in 200 of detection of a 0.1 bias at 45 and 81 personas, and up to 11 in 200 of any bias at 15
+  personas.
   Its verdict depends on the run. An offer next to a verdict threshold gives a small margin and the shipped
   verdict (the fixture ideas). A gap that is not clear sets no margin, so the margin can jump (to 1.6 on the mock).
 - M2: it also passes a shift whose point is under the margin while its interval reaches it. Such a shift could
   change a conclusion (real seed 2, order). A bias the size of the margin passes about half the time. On the mock M2
-  missed 0.58 to 0.71 of 0.1 biases at 45 and 81 personas.
+  missed 116 to 141 of 200 runs with a 0.1 bias at 45 and 81 personas.
 - Both: only clear gaps set a margin, so a bias that would make an unclear comparison clear is not covered. The
   margin comes from the run's own means and medians, and their noise is not counted. A caveat helps only if the
   report shows it; report.json has no place for one today, so shipping either rule changes `src/ideasim/controls.py`
