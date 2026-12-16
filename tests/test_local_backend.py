@@ -655,9 +655,10 @@ def test_gateway_preflight_checks_every_local_route(server):
 
 # ---------------------------------------------------------------------------------------------- full runs (the bar)
 
-def _cfg(tmp_path, name="out"):
-    return run_mod.RunConfig(idea_path=IDEA, grounding_path=POP, out_dir=tmp_path / name, seed=7, per_segment=4,
-                             controls=True, judge=True, scorer="hashing", backend_name="mock+local")
+def _cfg(tmp_path, name="out", per_segment=4):
+    return run_mod.RunConfig(idea_path=IDEA, grounding_path=POP, out_dir=tmp_path / name, seed=7,
+                             per_segment=per_segment, controls=True, judge=True, scorer="hashing",
+                             backend_name="mock+local")
 
 
 def _persona_strings(*servers) -> set[str]:
@@ -766,6 +767,9 @@ LAYOUT = ['"question": "q_objection", "text": "', '**self-serve**\n- "', '**done
 SHORT_OBJ = ["Bah humbug", "Nopety", "Zut alors"]
 BLANK = ["\u3000\t\u2002", "\t\t \u2003"]
 OVERLAP = {"q_intent": [2, 3, "Maybe."], "q_objection": SHORT_OBJ + BLANK, "q_current": LAYOUT + ["Pen and paper."]}
+# The brain picks each answer by persona, so the run needs enough personas to give every planted answer. The framing
+# control's 5 persona resamples used to supply them; owner decision O21 removed those, so these runs ask 12 per segment.
+OVERLAP_PER_SEGMENT = 12
 
 
 def _overlap_brain(req):
@@ -780,7 +784,7 @@ def _overlap_run(tmp_path, private):
     srv = FakeOpenAI(brain=_overlap_brain)
     try:
         cloud = Cloud()
-        res = run_mod.run(_cfg(tmp_path), _routed(srv, cloud, private=private))
+        res = run_mod.run(_cfg(tmp_path, per_segment=OVERLAP_PER_SEGMENT), _routed(srv, cloud, private=private))
         values = _answer_values(srv)
     finally:
         srv.stop()
