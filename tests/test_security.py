@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -179,7 +180,7 @@ def test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets(mo
     assert not any(s in env_blob for s in SECRETS) and "hunter2" not in env_blob
     assert set(seen["env"]) <= {"PATH", "HOME", "USER", "LANG", "TERM", "TMPDIR", "DISABLE_TELEMETRY",
                                 "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                "CLAUDE_CODE_MAX_OUTPUT_TOKENS"}
+                                "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "DISABLE_PROMPT_CACHING"}
 
 
 def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch):
@@ -196,6 +197,30 @@ def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch)
     for cap in (10, 32000):
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", cap))
     assert [e.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") for e in seen] == ["10", "32000"]
+
+
+def test_claude_cli_child_runs_with_prompt_caching_off_and_still_prices_cache_tokens_it_reports(monkeypatch):
+    """O18: the CLI wrote every call's whole prompt to its 1-hour cache and no later call read it back
+    (notes/slices/gateway-cli-cap.md), so the child runs with DISABLE_PROMPT_CACHING=1. A reply that still reports
+    cache tokens (a CLI that ignores the variable) is kept and priced by billing class, not dropped."""
+    monkeypatch.setenv("DISABLE_PROMPT_CACHING", "0")  # the parent's own value must not reach the child
+    seen = []
+    usage = {"input_tokens": 3, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 7,
+             "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 7}, "output_tokens": 2}
+
+    def fake_run(argv, input, capture_output, text, timeout, env):
+        seen.append(env)
+        out = {"is_error": False, "result": "ok", "usage": usage}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    reply = g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
+    assert [e.get("DISABLE_PROMPT_CACHING") for e in seen] == ["1"]
+    assert (reply.input_tokens, reply.cache_read_tokens, reply.cache_write_tokens, reply.cache_write_1h_tokens,
+            reply.output_tokens) == (15, 5, 7, 7, 2)
+    # Haiku 5.5 per million: input $0.10, cache read $0.01, 1-hour cache write $0.20, output $0.50.
+    assert g.price("claude-haiku-5-5", g.billing_classes(reply)) == \
+        (3 * Fraction("0.10") + 5 * Fraction("0.01") + 7 * Fraction("0.20") + 2 * Fraction("0.50")) / 10**6
 
 
 def test_claude_cli_argv_never_holds_system_prompt_text_or_a_secret_in_it(tmp_path):

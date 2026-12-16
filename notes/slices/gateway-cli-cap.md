@@ -70,3 +70,38 @@ Not yet checked against real calls (the first real run, O15, will show them):
 A reply that reaches its role's backstop on the claude route is now a counted cut-off with no text, not a silent tail.
 The role backstops in `gateway.MAX_TOKENS` leave room for thinking. How often each role hits its backstop is one of the
 O15 measurements (share of `cut_off` per role).
+
+## Prompt caching off in the CLI child (O18, 2026-12-15)
+
+- The owner approved O18. `ClaudeCLIBackend` now sets `DISABLE_PROMPT_CACHING=1` in the child's environment, next
+  to `CLAUDE_CODE_MAX_OUTPUT_TOKENS`. A value in the parent's environment does not reach the child.
+- Why: the CLI writes nearly every input token of every call to its 1-hour prompt cache, and almost nothing reads it
+  back. The CLI marks only the end of the whole prompt for caching, so two different calls never share a cached
+  prefix; only a byte-identical call can read it.
+- Real calls (given in the task, 2026-12-15, Haiku 5.5, the gateway's own argv and stripped environment):
+  - default: 3,943 input tokens written to the 1-hour cache, $0.00086;
+  - with `DISABLE_PROMPT_CACHING=1`: 0 written, 0 read, 3,945 plain input tokens, $0.00045.
+  - An identical call within the hour reads the cache at about a tenth of the input price. In a run only the
+    identical re-run of the order-and-wording control sends the same text twice (its draw number is never sent).
+- The first real run, recounted from `runs/model-check/real-2026-12-15/seed-0/cost.jsonl` (2,308 rows): 2,433,390
+  input tokens, 2,428,774 of them written to the 1-hour cache, 0 read. Priced with `gateway.PRICES`, its notional
+  total is $1.86 as logged and $1.57 with every cache write priced as plain input (about 16% less).
+- The one run whose re-runs reached the model, `runs/model-check/solo-real-2026-12-15b/seed-1/cost.jsonl` (1,499
+  calls that reached a model): 88 of its 176 re-runs read their whole prompt from the cache (106,548 tokens), and no
+  other call read anything. Its live calls cost $1.72 as logged and $1.50 with every cache read and write priced as
+  plain input. So turning caching off still costs less, even after losing those reads.
+- Cost accounting is unchanged. If a CLI version ignores the variable and still reports cache tokens, they are kept
+  and priced by billing class as before.
+
+Tests:
+- `tests/test_security.py::test_claude_cli_child_runs_with_prompt_caching_off_and_still_prices_cache_tokens_it_reports`
+  (red before: the child had no `DISABLE_PROMPT_CACHING`). It also checks that a reply reporting cache reads and
+  1-hour writes is kept by class and priced exactly.
+- Replaced: the allow-list in
+  `tests/test_security.py::test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets` now also names
+  `DISABLE_PROMPT_CACHING`. That is the one key this change adds; every other check in the test is unchanged.
+- `tests/test_harness.py::test_the_claude_cli_s_cache_reads_and_writes_are_kept_apart_and_priced_at_their_own_rates`
+  passes unchanged.
+
+Not checked: no new real call was made for this change. The first real run after it should show 0 cache writes in
+its cost log.
