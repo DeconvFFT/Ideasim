@@ -447,7 +447,7 @@ class ClaudeCLIBackend:
     whitespace) is refused before the CLI starts: without --system-prompt-file the CLI would answer with Claude Code's
     own default system prompt, not the role's. Effort goes as --effort. The CLI has no per-request max_tokens flag,
     so req.max_tokens goes in the child's environment as CLAUDE_CODE_MAX_OUTPUT_TOKENS (owner decision O13).
-    DISABLE_PROMPT_CACHING=1 too: the CLI cached each whole prompt for an hour and no call read it (owner decision O18).
+    DISABLE_PROMPT_CACHING=1 too: the CLI cached each whole prompt for an hour, almost never read (owner decision O18).
 
     Usage: the CLI reports the API's fields, whose input_tokens is the uncached part only. The Reply's input_tokens
     is every input token, with the cache reads, cache writes and the writes' 1-hour part (cache_creation, when
@@ -480,7 +480,7 @@ class ClaudeCLIBackend:
         env["DISABLE_ERROR_REPORTING"] = "1"
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(req.max_tokens)  # the CLI's only per-request output cap
-        env["DISABLE_PROMPT_CACHING"] = "1"  # owner decision O18: no call reads back what the CLI caches
+        env["DISABLE_PROMPT_CACHING"] = "1"  # owner decision O18: almost nothing the CLI caches is read back
         with tempfile.TemporaryDirectory(prefix="ideasim-") as d:  # mkdtemp: mode 0700, removed on exit
             path = Path(d) / "system.txt"
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
