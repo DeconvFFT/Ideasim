@@ -62,6 +62,24 @@ def test_a_flagged_report_fails_and_names_the_flag(copy):
     assert "control failed: framing_flip" in s["per_seed"][0]["problems"][0]
 
 
+def test_a_planner_caveat_does_not_fail_a_seed_and_the_seed_lists_it(copy):
+    # O20: a careful planner nearly always names some limit on reading a result; only a blocker fails a seed.
+    caveat = "income_band does not say whether it is household or business income"
+    _edit(copy, lambda r: r.update(plan_caveats=[caveat]))
+    s = mc.verify(copy, {})
+    assert s["ok"] and s["per_seed"][0]["passed"]
+    assert (s["per_seed"][0]["planner_blockers"], s["per_seed"][0]["planner_caveats"]) == ([], [caveat])
+
+
+@pytest.mark.parametrize("key", ["plan_blockers", "plan_problems"])  # a report from before O20 fails closed
+def test_a_planner_blocker_fails_a_seed_even_if_the_report_says_ok(copy, key):
+    blocker = "no grounding column picks out the buyer the brief names"
+    _edit(copy, lambda r: r.update({key: [blocker]}))
+    row = mc.verify(copy, {})["per_seed"][0]
+    assert not row["passed"] and row["planner_blockers"] == [blocker]
+    assert f"the planner named a blocker: {blocker}" in row["problems"]
+
+
 def test_the_wrong_arm_winning_fails(copy):
     def swap(r):
         for a in r["arms"]:
@@ -165,7 +183,7 @@ def test_a_call_answered_from_a_recording_is_counted_but_never_timed(copy):
     assert (s["judge"]["replayed"], s["judge"]["p99_seconds"], s["judge"]["max_seconds"]) == (1, None, None)
 
 
-# --- the fixed task's inputs: a real planner must find nothing unfair in them (open item O17) ---
+# --- the fixed task's inputs: a careful planner must find no blocker in them (open items O17 and O20) ---
 
 from ideasim import idea as idea_mod  # noqa: E402
 from ideasim import plan as plan_mod  # noqa: E402
@@ -225,6 +243,11 @@ def test_the_generator_writes_the_committed_table_byte_for_byte(tmp_path):
     meta = mc.GROUNDING.with_suffix(".meta.json")
     assert out.with_suffix(".meta.json").read_bytes() == meta.read_bytes()
     assert json.loads(meta.read_text())["fidelity"] == "synthetic-fixture"
+
+
+def test_a_mock_run_of_the_task_has_no_planner_blocker_or_caveat(good_run):
+    r = json.loads(_report(good_run).read_text())
+    assert (r["plan_blockers"], r["plan_caveats"]) == ([], [])
 
 
 def test_a_run_of_the_task_reads_the_model_check_s_own_table(good_run):

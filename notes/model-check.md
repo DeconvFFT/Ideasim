@@ -19,7 +19,7 @@ hardest path:
 - the writer.
 
 The task's answer is known by construction: self-serve at $12 a month, cancel any month, must beat done-for-you at
-$400 a month on a 12-month contract. Its inputs are written so that a careful planner has nothing unfair to report:
+$400 a month on a 12-month contract. Its inputs are written so that a careful planner has no blocker to report:
 one buyer (self-employed people in the United States who work alone), one market, the question scoped to the offers
 as written (or neither), both offers and the degraded variant in one layout of plain facts with no judgement words,
 and a table whose columns pick out the buyer and what shapes their bookkeeping. `tests/test_model_check.py` holds the
@@ -31,7 +31,12 @@ A seed passes when:
 
 - the run exits 0;
 - its report's status is `ok`, so it has no flags (no failed control, no unqualified scorer, no unusable replies, no
-  judge block and no planner problem);
+  judge block and no planner blocker);
+- its report lists no planner blocker. A planner caveat does not fail a seed (owner decision O20, 2026-12-16).
+  A blocker means the inputs cannot answer the study's question fairly, for example no column picks out the buyer.
+  A caveat is a limit on how to read the result that still lets the study answer, for example an income column
+  that does not say whose income it is. A report from before that split has one list, `plan_problems`; each of its
+  items counts as a blocker;
 - self-serve ranks first, clearly ahead of done-for-you;
 - the report shows that the expected model ran each role.
 
@@ -50,6 +55,7 @@ It prints one JSON summary and exits 0 only if every seed passed. The summary ho
 - `seconds`, the wall time;
 - the backend and the models that actually ran;
 - per seed, `budget_usd` (the cap) and `cap_share` (the share of it spent);
+- per seed, `planner_blockers` and `planner_caveats`, as the report lists them;
 - `per_role`, from each seed's `cost.jsonl` with all seeds pooled: `calls`; `cut_off`, `refused` and `empty` replies
   and their `unusable_share`; the `efforts` that ran; `p99_seconds` and `max_seconds` per call; and `usd`. The p99 is
   by nearest rank, so with fewer than 100 calls it is the slowest call. A log written before per-call times were
@@ -62,9 +68,10 @@ To re-check a finished folder, run `scripts/model_check.py verify runs/model-che
 flags.
 
 `tests/test_model_check.py` runs the task for real on the mock backend; only the Claude call is mocked. It shows the
-check failing on each way a run can go wrong: a flag, the wrong winner, an unclear difference, an unexpected model, a
-nonzero exit, one bad seed of two, mixed models, and an empty folder. Each guard in the script was removed in turn to
-confirm that a test catches it.
+check failing on each way a run can go wrong: a flag, a planner blocker (also in a report whose status says `ok`,
+and in an old report's `plan_problems`), the wrong winner, an unclear difference, an unexpected model, a nonzero
+exit, one bad seed of two, mixed models, and an empty folder. It also shows a seed with only a planner caveat
+passing. Each guard in the script was removed in turn to confirm that a test catches it.
 
 ## Old against new
 
@@ -89,7 +96,8 @@ Ask the owner before a real run, as for any spending. Use the same seeds and bud
 | 2026-12-15 | solo-real-2026-12-15 + 15b (the new task) | claude-cli, recorded | pinned set above | 0/1 (seed 1) | 3.121 (3.044 live) | 7,977,386 | 2,598.6 + about 1,800 |
 
 `usd` counts every call at list price, replayed ones included; "live" is what reached a model in that folder. There
-is no passing real-model baseline yet.
+is no passing real-model baseline yet. Every row above predates the planner's split into blockers and caveats (O20,
+2026-12-16): its "planner problems" were one list, and any of them failed the seed.
 
 ### The first run, on the old fixture (seed 0)
 

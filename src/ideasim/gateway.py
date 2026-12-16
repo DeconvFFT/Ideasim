@@ -74,7 +74,7 @@ ROLE_EFFORT: dict[str, str] = {}
 # room for thinking plus the longest reply the role's parser takes. Only backends that take a per-request cap send it
 # (LocalBackend does; the claude CLI has no such flag and keeps its own). A reply cut at the cap is counted.
 MAX_TOKENS: dict[str, int] = {
-    "planner": 32_000,      # the study design: segments, 3-6 questions, hypotheses, degraded offers, problems
+    "planner": 32_000,      # the study design: segments, 3-6 questions, hypotheses, degraded offers, blockers, caveats
     "worker": 8_192,        # one persona's answers to 3-6 questions; also bounds a local model's runaway reply
     "writer": 16_000,
     "judge": 16_000,

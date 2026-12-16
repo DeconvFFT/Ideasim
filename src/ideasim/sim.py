@@ -113,6 +113,8 @@ class MockSim:
             ],
             "hypotheses": ["The cheaper self-serve offer beats the high-touch offer on intent."],
             "degraded": degraded,
+            "blockers": [],  # a scripted planner sees nothing unfair in the inputs, nor any limit to report
+            "caveats": [],
         }
         return json.dumps(plan)
 

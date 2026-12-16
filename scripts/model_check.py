@@ -4,20 +4,23 @@ The task is a full `ideasim run` of fixtures/ideas/solo-bookkeeping.md on its ow
 (fixtures/grounding/solo_bookkeeping_population.csv) with controls on. That path covers the planner's tree, every
 persona worker, the scorer, all four controls, both judge lenses and the writer. The task's answer is known by
 construction: the $12-a-month self-serve arm must beat the $400-a-month 12-month-contract arm. Its inputs are written
-so that a careful planner has nothing unfair to report (one buyer, one market, offers in one layout of plain facts, a
+so that a careful planner has no blocker to report (one buyer, one market, offers in one layout of plain facts, a
 table whose columns pick out the buyer); tests/test_model_check.py holds them to that.
 
 A seed passes when all of these hold:
 - the run exits 0 and writes exactly one report.json;
 - the report's status is "ok", so it has no flags: every control passed, the scorer is qualified, no role's replies
-  were unusable, the judge did not block and the planner reported no problem;
+  were unusable, the judge did not block and the planner named no blocker;
+- the report lists no planner blocker (a planner caveat, a limit on reading the result, does not fail a seed; each
+  "plan_problems" item of a report from before that split counts as a blocker);
 - self-serve ranks first, clearly ahead of done-for-you;
 - each model given with --expect is the one the report says ran that role.
 
 `run` runs the seeds and then checks them; `verify` re-checks a finished folder. Both print one JSON summary with the
-pass rate, notional cost, tokens and wall time, per seed the share of its cap spent, and per role (from each seed's
-cost.jsonl, all seeds pooled) the calls, the unusable replies, the efforts that ran and the p99 seconds per call. Both
-exit 0 only when every seed passed. notes/model-check.md says when and how to use it.
+pass rate, notional cost, tokens and wall time, per seed the share of its cap spent and the planner's blockers and
+caveats, and per role (from each seed's cost.jsonl, all seeds pooled) the calls, the unusable replies, the efforts
+that ran and the p99 seconds per call. Both exit 0 only when every seed passed. notes/model-check.md says when and how
+to use it.
 """
 from __future__ import annotations
 
@@ -100,7 +103,8 @@ def check_seed(d: Path, expect: dict[str, str]) -> dict:
     elif rec.get("exit") != 0:
         problems.append(f"the run exited {rec.get('exit')} (see {d.name}/run.log)")
     row = {"seed": d.name, "seconds": (rec or {}).get("seconds"), "budget_usd": (rec or {}).get("budget_usd"),
-           "usd": None, "cap_share": None, "tokens": None, "backend": None, "models": {}}
+           "usd": None, "cap_share": None, "tokens": None, "backend": None, "models": {},
+           "planner_blockers": [], "planner_caveats": []}
     reports = sorted(d.glob("run-*/report.json"))
     if len(reports) != 1:
         problems.append(f"expected one report.json, found {len(reports)}")
@@ -112,6 +116,11 @@ def check_seed(d: Path, expect: dict[str, str]) -> dict:
             row["cap_share"] = round(row["usd"] / row["budget_usd"], 4)
         if r.get("status") != "ok":
             problems.append(f"status {r.get('status')!r}: " + "; ".join(r.get("flags", [])))
+        # O20: a planner caveat is a limit on reading the result and passes; a blocker fails, as does each of a
+        # report's "plan_problems" from before the split, which did not say which kind it was.
+        row["planner_blockers"] = [*(r.get("plan_blockers") or []), *(r.get("plan_problems") or [])]
+        row["planner_caveats"] = list(r.get("plan_caveats") or [])
+        problems += [f"the planner named a blocker: {b}" for b in row["planner_blockers"]]
         ranks = {a.get("arm"): a.get("rank") for a in r.get("arms", [])}
         if ranks.get(WINNER) != 1:
             problems.append(f"{WINNER} ranked {ranks.get(WINNER)}, not 1")

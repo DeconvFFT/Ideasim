@@ -112,7 +112,8 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
         "n_personas": len(ctx.personas),
         "arms": arms, "pairwise": pairwise, "segments": segments, "objections": objections,
         "interview_targets": targets, "hypotheses": ctx.plan.get("hypotheses", []),
-        "plan_problems": ctx.plan.get("problems", []),
+        # O20: blockers flag the run (finalise); caveats are limits on reading it, shown with the others (render_md)
+        "plan_blockers": ctx.plan.get("blockers", []), "plan_caveats": ctx.plan.get("caveats", []),
         "controls": {k: v for k, v in controls.items() if k != "verdicts"},
         "verdicts": controls.get("verdicts", []), "claims": claims, "caveats": caveats,
         "judge": {"status": "not run"},
@@ -135,8 +136,8 @@ def finalise(rep: dict) -> None:
     q = rep.get("scorer_qualification")
     if q is not None and not q.get("passed"):
         flags.append(f"scorer not qualified: Spearman {q.get('spearman')} on the blind set (bar 0.75, rising means)")
-    for prob in rep.get("plan_problems") or []:
-        flags.append(f"the planner reports a problem with this study: {prob}")
+    for b in rep.get("plan_blockers") or []:
+        flags.append(f"the planner reports a problem with this study: {b}")
     for role, counts in sorted((rep.get("model_replies") or {}).items()):
         parts = [f"{n} {REPLY_LABELS.get(k, k)}" for k, n in sorted(counts.items()) if n]
         if parts:
@@ -190,6 +191,7 @@ def render_md(rep: dict) -> str:
     for r in j.get("reasons", []):
         L.append(f"- {r}")
     L += ["", "## Caveats", ""] + [f"- {x}" for x in rep["caveats"]]
+    L += [f"- The planner notes: {x}" for x in rep.get("plan_caveats") or []]
     cost = rep.get("cost", {})
     L += ["", "## Cost", "", f"Notional ${cost.get('usd', 0):.4f}, {cost.get('tokens', 0)} tokens "
           f"({cost.get('note', '')}).", "",

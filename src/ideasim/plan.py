@@ -49,9 +49,14 @@ Return JSON with exactly these keys:
 - "hypotheses": short strings, each one falsifiable.
 - "degraded": an object mapping each offer name that has no degraded variant to a worse version of that offer
   (higher price or a missing key feature), written like the offer itself.
-- "problems": short strings naming anything in the inputs above that stops this study from answering its question
-  fairly (for example, no grounding column can pick out the people the offers are for). The report shows them to
-  the owner. An empty list when there is none.
+- "blockers": short strings naming anything in the inputs above that stops this study from answering its question
+  fairly, for example: no grounding column can pick out the buyer the brief names. A blocker flags the run, so the
+  owner fixes the inputs before trusting the result. An empty list when there is none.
+- "caveats": short strings naming limits on how to read the result that still let the study answer its question,
+  for example: the table's age bands are ten years wide, so results by age are rough. The report shows them beside
+  the result's other limits and does not flag the run. An empty list when there is none.
+A point is a blocker when a study run on these inputs as they are could not answer its question fairly, and a
+caveat when it could but the reader should know the limit.
 """
 
 
@@ -158,7 +163,12 @@ def validate(plan: dict, idea: Idea, grounding: Grounding) -> dict:
     deg.update(idea.degraded)  # the brief's own degraded variants win
     plan["degraded"] = {a.name: deg[a.name] for a in idea.arms if a.name in deg}
     plan.setdefault("hypotheses", [])
-    plan["problems"] = one_line_items(plan.get("problems"), 300, 10)  # report flags: one redacted line each
+    # Blockers become report flags and caveats lines of report.md: one redacted line each (owner decision O20). A
+    # reply in the old shape, with "problems", does not say which of them still let the study answer, so each one
+    # counts as a blocker.
+    blockers = one_line_items(plan.get("blockers"), 300, 10) + one_line_items(plan.pop("problems", None), 300, 10)
+    plan["blockers"] = blockers[:10]
+    plan["caveats"] = one_line_items(plan.get("caveats"), 300, 10)
     return plan
 
 
