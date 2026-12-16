@@ -404,341 +404,550 @@ The margin rules do not change this on the fixture ideas, whose margins are near
 
 ## False alarms on honest runs, measured again (O22, 2026-12-16)
 
-O22 says the shipped paired tests (O21) false-alarm 7-10% of honest runs at 15 personas, 7-12% at 45 and 2% at 81,
-that every excess false alarm comes from the reference probe, and that a percentile bootstrap interval is a little
-narrow on few personas. This section measures the shipped rule again on 600 seeds per cell and tests why it fails
-honest runs more often than 5%. Nothing under `src/` changed.
+O22 said the shipped paired tests (O21) false-alarm on 7-10% of honest runs at 15 personas, 7-12% at 45 and 2% at
+81, that every excess false alarm comes from the reference probe, and that the percentile bootstrap interval is a
+little narrow on few personas. This section measures the shipped rule again on 1,000 honest seeds per cell. It then
+measures each candidate interval rule on a null that the mock's fixed persona pool cannot skew (the pool-free null),
+and compares their power at equal size. Nothing under `src/` changed. Every number is from the mock (MockSim with the
+neural scorer). No real model was called and nothing was spent.
 
-### What the measurements say
-
-- On 600 honest seeds per cell, framing_flip failed 5.0-9.8% of runs and order_wording 4.0-9.8%. Each should fail
-  at most 5%. The worst cells are framing at 81 personas (9.3-9.7% for all three ideas) and the mid-scale idea at
-  15 personas (9.8% for both controls). Order at 81 personas is at nominal (4.0-5.0%).
-- "2% at 81 personas" came from seeds 2000-2059, a low draw. The other 540 seeds fail framing at 10%; 1 in 60 or
-  fewer at that rate has a chance of about 1%. The three 200-seed blocks agree at 81 personas.
-- "Every excess false alarm from the probe" holds only at 15 personas on the two fixture ideas (144 of 145 failing
-  tests). At 45 and 81 personas the top offer has 31-49% of the failing tests, and on the mid-scale idea 41-55% at
-  every size.
-- The null holds for each persona in the mock, but not over seeds. The mock reuses a fixed pool of personas with
-  fixed draws, so a test's mean shift over seeds is the pool's mean: -0.036 to +0.050, not 0.
-- Main cause (measured): the shipped percentile bootstrap interval is too narrow for these samples. On the mock's own
-  shift sizes with random signs (the exact null) it fails about as often as it does on the honest runs: 449
-  expected against 442 observed failing tests, where nominal is 360. It is narrow on plain normal data too (2.7x
-  nominal per framing test at 15 personas). And the mock's shifts are sparse and discrete: when 5 to 7 personas
-  move and all move the same way, the interval leaves out 0 in 105 of 109 cases, where an exact test gives p of
-  1.6% to 6.3%.
-- Second cause (measured, size inferred): the pool means. An exact sign-flip test on the same shifts fails 6.2% of
-  mid-scale runs at 81 personas, and the probe's framing tests 2.2% at 81 personas against 1.25%.
-- Dependence between tests is not a cause. Bonferroni holds under any dependence, and failing tests rarely share
-  a run: 58 failed runs for 68 failing tests in the cell where they overlap most.
-- A t interval on the same runs false-alarms 1.8-6.2% (framing) and 2.0-4.2% (order). It catches a 0.2 bias as
-  often as the shipped rule at 45 and 81 personas (1.00 for both) and less often at 15 (framing 0.82-0.96 against
-  0.92-0.995). BCa is worse than the shipped interval. The exact sign-flip test is too weak at 15 personas. A
-  minimum persona count would fix order (4.0-5.0% at 81 personas) but not framing (9.3-9.7% at 81, no lower than
-  at 15).
-
-### How it was measured
-
-- `scripts/control_o22.py` runs each mock job once through `control_power.run_report`, with the shipped controls. A
-  wrapper around `controls.shift_test` keeps each test's per-persona shifts, so other rules are judged offline on
-  the same runs. Sampling noise 0.15, neural scorer, 2,000 bootstrap draws, as shipped.
-- Honest: the two fixture ideas and `scripts/mock_ideas/mid-scale-bookkeeper.md`, at 15, 45 and 81 personas, seeds
-  2000-2199, 3000-3199 and 4000-4199: 5,400 runs. The old block 2000-2059 is inside the first. Biased, same seeds:
-  sycophancy 0.1 and 0.2, order bias 0.1 and 0.2: 21,600 runs. About 40 minutes on 3 or 4 processes, then 5
-  minutes of analysis.
-- It is the shipped rule: the recomputed verdict equals the run's report in all 162,000 tests. Seeds 3000-3199 give
-  exactly the counts saved in `notes/control_rules_margins.json` (18 of 18 cells). Seeds 2000-2059 give the counts
-  of the O21 table above.
-- The probe's tests are the same in all three ideas: same personas, same shift signs, same verdict in all 1,800
-  seed and size pairs (scores differ by less than 0.001 between processes). So per idea, the probe's failures are
-  one measurement counted three times.
-- Wilson intervals treat runs as independent. Two runs share about 1 in 40 personas (below), so the true intervals
-  are somewhat wider (inferred, not measured).
-- Raw numbers: `notes/control_rules_o22.json`. The per-run shifts (27,000 runs) were kept outside git.
-
-### Rates per seed block
-
-Nominal: framing has 4 tests at 1.25%, order 2 tests at 2.5%. Each control should fail at most 5% of honest runs
-(Bonferroni), or 4.91% (framing) and 4.94% (order) if its tests were independent. Cells: failed k/n, 95% Wilson
-interval in %.
-
-framing_flip:
-
-| Idea | Personas | 2000-2199 | 3000-3199 | 4000-4199 | 2000-2059 | Pooled |
-|---|---|---|---|---|---|---|
-| pocket | 15 | 12/200 (3.5-10.2) | 5/200 (1.1-5.7) | 16/200 (5.0-12.6) | 5/60 (3.6-18.1) | 33/600 (3.9-7.6) |
-| pocket | 45 | 11/200 (3.1-9.6) | 6/200 (1.4-6.4) | 13/200 (3.8-10.8) | 4/60 (2.6-15.9) | 30/600 (3.5-7.0) |
-| pocket | 81 | 19/200 (6.2-14.4) | 21/200 (7.0-15.5) | 18/200 (5.8-13.8) | 1/60 (0.3-8.9) | 58/600 (7.5-12.3) |
-| wifi | 15 | 12/200 (3.5-10.2) | 5/200 (1.1-5.7) | 17/200 (5.4-13.2) | 5/60 (3.6-18.1) | 34/600 (4.1-7.8) |
-| wifi | 45 | 15/200 (4.6-12.0) | 7/200 (1.7-7.0) | 17/200 (5.4-13.2) | 4/60 (2.6-15.9) | 39/600 (4.8-8.8) |
-| wifi | 81 | 18/200 (5.8-13.8) | 16/200 (5.0-12.6) | 22/200 (7.4-16.1) | 1/60 (0.3-8.9) | 56/600 (7.3-11.9) |
-| mid-scale | 15 | 20/200 (6.6-14.9) | 10/200 (2.7-9.0) | 29/200 (10.3-20.1) | 8/60 (6.9-24.2) | 59/600 (7.7-12.5) |
-| mid-scale | 45 | 18/200 (5.8-13.8) | 13/200 (3.8-10.8) | 13/200 (3.8-10.8) | 6/60 (4.7-20.2) | 44/600 (5.5-9.7) |
-| mid-scale | 81 | 19/200 (6.2-14.4) | 21/200 (7.0-15.5) | 18/200 (5.8-13.8) | 2/60 (0.9-11.4) | 58/600 (7.5-12.3) |
-
-order_wording:
-
-| Idea | Personas | 2000-2199 | 3000-3199 | 4000-4199 | 2000-2059 | Pooled |
-|---|---|---|---|---|---|---|
-| pocket | 15 | 12/200 (3.5-10.2) | 13/200 (3.8-10.8) | 13/200 (3.8-10.8) | 6/60 (4.7-20.2) | 38/600 (4.7-8.6) |
-| pocket | 45 | 16/200 (5.0-12.6) | 6/200 (1.4-6.4) | 7/200 (1.7-7.0) | 5/60 (3.6-18.1) | 29/600 (3.4-6.9) |
-| pocket | 81 | 8/200 (2.0-7.7) | 11/200 (3.1-9.6) | 11/200 (3.1-9.6) | 1/60 (0.3-8.9) | 30/600 (3.5-7.0) |
-| wifi | 15 | 12/200 (3.5-10.2) | 13/200 (3.8-10.8) | 13/200 (3.8-10.8) | 6/60 (4.7-20.2) | 38/600 (4.7-8.6) |
-| wifi | 45 | 18/200 (5.8-13.8) | 9/200 (2.4-8.3) | 10/200 (2.7-9.0) | 7/60 (5.8-22.2) | 37/600 (4.5-8.4) |
-| wifi | 81 | 6/200 (1.4-6.4) | 13/200 (3.8-10.8) | 6/200 (1.4-6.4) | 1/60 (0.3-8.9) | 25/600 (2.8-6.1) |
-| mid-scale | 15 | 21/200 (7.0-15.5) | 21/200 (7.0-15.5) | 17/200 (5.4-13.2) | 10/60 (9.3-28.0) | 59/600 (7.7-12.5) |
-| mid-scale | 45 | 18/200 (5.8-13.8) | 9/200 (2.4-8.3) | 16/200 (5.0-12.6) | 6/60 (4.7-20.2) | 43/600 (5.4-9.5) |
-| mid-scale | 81 | 10/200 (2.7-9.0) | 11/200 (3.1-9.6) | 3/200 (0.5-4.3) | 3/60 (1.7-13.7) | 24/600 (2.7-5.9) |
-
-### Do the blocks differ?
-
-Per idea, persona count and control: an exact test (Freeman-Halton) and a chi-square test (2 df) over the three
-blocks, then 2000-2059 against the other 540 seeds (exact test).
-
-| Idea | Personas | Control | Fails per block | p exact | p chi-square | 2000-2059 vs rest | p |
-|---|---|---|---|---|---|---|---|
-| pocket | 15 | framing | 12, 5, 16 | 0.045 | 0.051 | 5/60 vs 28/540 | 0.363 |
-| pocket | 15 | order | 12, 13, 13 | 1.000 | 0.972 | 6/60 vs 32/540 | 0.256 |
-| pocket | 45 | framing | 11, 6, 13 | 0.245 | 0.255 | 4/60 vs 26/540 | 0.528 |
-| pocket | 45 | order | 16, 6, 7 | 0.055 | 0.037 | 5/60 vs 24/540 | 0.197 |
-| pocket | 81 | framing | 19, 21, 18 | 0.911 | 0.875 | 1/60 vs 57/540 | 0.021 |
-| pocket | 81 | order | 8, 11, 11 | 0.754 | 0.729 | 1/60 vs 29/540 | 0.347 |
-| wifi | 15 | framing | 12, 5, 17 | 0.029 | 0.033 | 5/60 vs 29/540 | 0.371 |
-| wifi | 15 | order | 12, 13, 13 | 1.000 | 0.972 | 6/60 vs 32/540 | 0.256 |
-| wifi | 45 | framing | 15, 7, 17 | 0.096 | 0.100 | 4/60 vs 35/540 | 1.000 |
-| wifi | 45 | order | 18, 9, 10 | 0.167 | 0.122 | 7/60 vs 30/540 | 0.083 |
-| wifi | 81 | framing | 18, 16, 22 | 0.616 | 0.576 | 1/60 vs 55/540 | 0.032 |
-| wifi | 81 | order | 6, 13, 6 | 0.189 | 0.129 | 1/60 vs 24/540 | 0.498 |
-| mid-scale | 15 | framing | 20, 10, 29 | 0.006 | 0.006 | 8/60 vs 51/540 | 0.358 |
-| mid-scale | 15 | order | 21, 21, 17 | 0.758 | 0.740 | 10/60 vs 49/540 | 0.069 |
-| mid-scale | 45 | framing | 18, 13, 13 | 0.581 | 0.542 | 6/60 vs 38/540 | 0.430 |
-| mid-scale | 45 | order | 18, 9, 16 | 0.177 | 0.187 | 6/60 vs 37/540 | 0.424 |
-| mid-scale | 81 | framing | 19, 21, 18 | 0.911 | 0.875 | 2/60 vs 56/540 | 0.104 |
-| mid-scale | 81 | order | 10, 11, 3 | 0.070 | 0.084 | 3/60 vs 21/540 | 0.724 |
-
-- At 45 and 81 personas no block differs (p 0.06 to 0.91).
-- At 15 personas framing, block 3000-3199 is low for all three ideas (5, 5 and 10 failures; p 0.045, 0.029 and
-  0.006). Those failures are all or mostly the probe's, which is the same test in the three ideas, so this is one
-  finding, not three. Over the 18 cells, p = 0.006 is not significant after a Bonferroni correction (0.11).
-- Summed over each idea's 6 cells, the block chi-squares give p = 0.18 (pocket), 0.052 (wifi) and 0.057
-  (mid-scale): at most a hint of more spread between blocks than chance.
-- 2000-2059 was luck. At 81 personas it failed framing in 1 of 60 runs (pocket and wifi) where the other 540 seeds
-  fail 10%. A count that low has a chance of 1.0% (pocket) and 1.2% (wifi); the exact test gives p = 0.021 and
-  0.032, and 0.10 for mid-scale (2 of 60). The three share the probe, so it is one low draw. Its own 200-seed block
-  fails 19 (pocket): 18 of them in seeds 2060-2199. Order at 81 personas in 2000-2059 is within chance (p 0.35 to
-  0.72).
-
-### Which tests fail
-
-The controls test only the top offer and the probe, so other offers never fail a test. Failing tests in honest runs,
-three ideas together (the probe counted once per idea):
-
-| Personas | Failing tests | On the probe | On the top offer | framing-own | framing-competitor | order-wording |
-|---|---|---|---|---|---|---|
-| 15 | 267 | 216 (81%) | 51 (19%) | 73 | 58 | 136 |
-| 45 | 228 | 123 (54%) | 105 (46%) | 60 | 58 | 110 |
-| 81 | 273 | 150 (55%) | 123 (45%) | 98 | 96 | 79 |
-
-On the fixture ideas at 15 personas, 144 of 145 failing tests are on the probe; their top offers sit at the ceiling
-or floor and barely move. At 45 and 81 personas the top offer has 31-49% of the failing tests there. On the
-mid-scale idea the top offer has 41-55% at every size.
-
-Per test, honest runs, 600 seeds: failed k/n (95% Wilson, %). Nominal: 1.25% per framing test,
-2.5% per order test.
-
-| Target | Personas | framing-own | framing-competitor | order-wording |
-|---|---|---|---|---|
-| probe | 15 | 20/600 (2.2-5.1) | 14/600 (1.4-3.9) | 38/600 (4.7-8.6) |
-| probe | 45 | 13/600 (1.3-3.7) | 11/600 (1.0-3.2) | 17/600 (1.8-4.5) |
-| probe | 81 | 21/600 (2.3-5.3) | 18/600 (1.9-4.7) | 11/600 (1.0-3.2) |
-| top, pocket | 15 | 0/600 (0.0-0.6) | 0/600 (0.0-0.6) | 0/600 (0.0-0.6) |
-| top, pocket | 45 | 2/600 (0.1-1.2) | 4/600 (0.3-1.7) | 12/600 (1.1-3.5) |
-| top, pocket | 81 | 16/600 (1.7-4.3) | 13/600 (1.3-3.7) | 19/600 (2.0-4.9) |
-| top, wifi | 15 | 1/600 (0.0-0.9) | 0/600 (0.0-0.6) | 0/600 (0.0-0.6) |
-| top, wifi | 45 | 7/600 (0.6-2.4) | 9/600 (0.8-2.8) | 20/600 (2.2-5.1) |
-| top, wifi | 81 | 10/600 (0.9-3.0) | 13/600 (1.3-3.7) | 14/600 (1.4-3.9) |
-| top, mid-scale | 15 | 12/600 (1.1-3.5) | 16/600 (1.7-4.3) | 22/600 (2.4-5.5) |
-| top, mid-scale | 45 | 12/600 (1.1-3.5) | 12/600 (1.1-3.5) | 27/600 (3.1-6.5) |
-| top, mid-scale | 81 | 9/600 (0.8-2.8) | 16/600 (1.7-4.3) | 13/600 (1.3-3.7) |
-
-- The probe fails 1.8-3.5% per framing test (nominal 1.25%) and 6.3% per order test at 15 personas (nominal 2.5%).
-- The fixture ideas' top offers never fail at 15 personas, and fail 1.7-3.2% per test at 81 personas.
-- Per test, over the four targets together, the shipped rule fails 1.25-2.50% (framing) and 2.4-3.2% (order).
-
-### Is the null true in the mock?
-
-For each persona, yes. MockSim gives the first ask, the identical re-run and the framed or perturbed ask independent
-draws of the same sampling noise. So each persona's shift is as likely to be +x as -x. Over seeds, no:
-
-| Target | Personas | framing-own | framing-competitor | order-wording |
-|---|---|---|---|---|
-| probe | 15 | +0.016 (+0.003 to +0.028) | +0.029 (+0.018 to +0.041) | +0.050 (+0.039 to +0.061) |
-| probe | 45 | -0.007 (-0.013 to -0.001) | -0.007 (-0.013 to -0.002) | -0.004 (-0.010 to +0.002) |
-| probe | 81 | -0.012 (-0.016 to -0.007) | -0.016 (-0.021 to -0.012) | +0.000 (-0.004 to +0.005) |
-| top, pocket | 15 | -0.013 (-0.017 to -0.009) | -0.011 (-0.016 to -0.007) | +0.008 (+0.004 to +0.011) |
-| top, pocket | 45 | +0.002 (-0.000 to +0.005) | -0.006 (-0.008 to -0.003) | +0.010 (+0.007 to +0.012) |
-| top, pocket | 81 | -0.006 (-0.008 to -0.004) | -0.007 (-0.009 to -0.005) | +0.005 (+0.003 to +0.007) |
-| top, wifi | 15 | -0.022 (-0.028 to -0.017) | -0.014 (-0.019 to -0.008) | -0.013 (-0.018 to -0.008) |
-| top, wifi | 45 | +0.003 (-0.000 to +0.006) | -0.002 (-0.005 to +0.002) | -0.014 (-0.018 to -0.010) |
-| top, wifi | 81 | +0.008 (+0.006 to +0.011) | -0.004 (-0.007 to -0.002) | -0.001 (-0.004 to +0.001) |
-| top, mid-scale | 15 | +0.011 (-0.001 to +0.023) | -0.036 (-0.049 to -0.024) | +0.008 (-0.004 to +0.020) |
-| top, mid-scale | 45 | -0.013 (-0.019 to -0.007) | -0.024 (-0.030 to -0.017) | +0.014 (+0.007 to +0.020) |
-| top, mid-scale | 81 | -0.012 (-0.017 to -0.007) | -0.022 (-0.027 to -0.017) | +0.001 (-0.004 to +0.006) |
-
-- In 27 of 36 cells the interval over runs leaves out 0. The means run from -0.036 to +0.050.
-- The cause is the mock's persona pool. MockSim's draws are a fixed function of the persona (its id and its trait
-  row) and the prompt. Seeds pick, for each persona slot, one of 40 trait rows. So all 600 seeds draw from 600
-  personas at 15 personas per run, 1,800 at 45 and 3,240 at 81 (`persona_pool` in the JSON). Each of them has
-  exactly one shift per test, in every run it appears in. The mean over runs equals the mean over that pool.
-- Such a pool's mean is off 0 by chance, about 1 / sqrt(40) of a run's sd. Measured: up to 0.37 of a run's sd.
-- This is a property of reusing the mock's personas across seeds. A single run, mock or real, still has the per
-  persona null.
-
-### Why the rate is above nominal
-
-Each cause was tested on the same runs. Measured:
-
-- Dependence between tests. Bonferroni caps each control at 5% under any dependence, if each test holds its level.
-  Failing tests seldom share a run: per control, failed runs are 0-10 fewer than failing tests. So dependence
-  cannot raise the rate; each test's own rate must be too high, and it is (table above).
-- The interval itself, on data where the null is true by construction. Normal shifts, 20,000 samples per cell:
-
-| Personas | Framing test (1.25%): shipped / t / sign-flip | Order test (2.5%): shipped / t / sign-flip |
-|---|---|---|
-| 15 | 3.41% / 1.19% / 1.23% | 5.22% / 2.40% / 2.39% |
-| 45 | 1.96% / 1.37% / 1.38% | 3.59% / 2.71% / 2.72% |
-| 81 | 1.81% / 1.35% / 1.37% | 3.08% / 2.55% / 2.57% |
-
-  The percentile interval has no small-sample correction, and at 15 personas it fails 2.1 to 2.7 times nominal.
-  So "a little narrow" understates it at 15 personas.
-- The interval on the mock's own shifts under the exact null. Each honest test's shifts keep their sizes and take
-  random signs (40 draws per test); the shipped interval is applied with the run's bootstrap seed. Per target:
-
-| Target | Personas | framing-own | framing-competitor | order-wording |
-|---|---|---|---|---|
-| probe | 15 | 3.3% vs 2.5% | 2.3% vs 3.2% | 6.3% vs 5.2% |
-| probe | 45 | 2.2% vs 2.3% | 1.8% vs 2.1% | 2.8% vs 3.7% |
-| probe | 81 | 3.5% vs 1.7% | 3.0% vs 1.7% | 1.8% vs 3.1% |
-| top, pocket | 15 | 0.0% vs 0.0% | 0.0% vs 0.0% | 0.0% vs 0.1% |
-| top, pocket | 45 | 0.3% vs 0.8% | 0.7% vs 0.8% | 2.0% vs 1.2% |
-| top, pocket | 81 | 2.7% vs 2.1% | 2.2% vs 2.2% | 3.2% vs 3.1% |
-| top, wifi | 15 | 0.2% vs 0.1% | 0.0% vs 0.1% | 0.0% vs 0.3% |
-| top, wifi | 45 | 1.2% vs 1.9% | 1.5% vs 1.8% | 3.3% vs 3.4% |
-| top, wifi | 81 | 1.7% vs 2.2% | 2.2% vs 2.3% | 2.3% vs 3.4% |
-| top, mid-scale | 15 | 2.0% vs 1.9% | 2.7% vs 2.4% | 3.7% vs 4.9% |
-| top, mid-scale | 45 | 2.0% vs 2.1% | 2.0% vs 2.1% | 4.5% vs 3.7% |
-| top, mid-scale | 81 | 1.5% vs 1.6% | 2.7% vs 1.6% | 2.2% vs 3.0% |
-
-  Over all 21,600 distinct honest tests: 449 failures expected under the exact null, 442 observed; nominal is 360.
-  So on these data the interval alone accounts for the failures; the mock's pool means add or remove a few per
-  target.
-- Sparse, discrete shifts. MockSim answers with one of 10 fixed sentences (5 intent levels, 2 wordings), so a
-  persona's score changes only when a draw moves it across a level. 78.5% of per-persona shifts are 0; the rest
-  are one level step, 0.72 to 1.20. Tests by count k of nonzero shifts (the probe counted once): failed by the
-  shipped interval and by the exact sign-flip test, and the tests whose nonzero shifts all have one sign.
-
-| Check | k | Tests | Shipped failed | Sign-flip failed | One sign | One sign, shipped failed |
-|---|---|---|---|---|---|---|
-| framing | 0-1 | 1899 | 0/1899 (0.0-0.2) | 0/1899 (0.0-0.2) | 1110 | 0 |
-| framing | 2-4 | 3507 | 5/3507 (0.1-0.3) | 0/3507 (0.0-0.1) | 1001 | 5 |
-| framing | 5-7 | 3035 | 110/3035 (3.0-4.3) | 1/3035 (0.0-0.2) | 109 | 105 |
-| framing | 8-12 | 2238 | 48/2238 (1.6-2.8) | 18/2238 (0.5-1.3) | 7 | 7 |
-| framing | 13-20 | 2078 | 50/2078 (1.8-3.2) | 28/2078 (0.9-1.9) | 0 | 0 |
-| framing | 21-40 | 1643 | 36/1643 (1.6-3.0) | 24/1643 (1.0-2.2) | 0 | 0 |
-| order | 0-1 | 1001 | 0/1001 (0.0-0.4) | 0/1001 (0.0-0.4) | 591 | 0 |
-| order | 2-4 | 1762 | 42/1762 (1.8-3.2) | 0/1762 (0.0-0.2) | 485 | 42 |
-| order | 5-7 | 1524 | 67/1524 (3.5-5.5) | 7/1524 (0.2-0.9) | 54 | 54 |
-| order | 8-12 | 1123 | 39/1123 (2.5-4.7) | 19/1123 (1.1-2.6) | 2 | 2 |
-| order | 13-20 | 944 | 29/944 (2.1-4.4) | 19/944 (1.3-3.1) | 0 | 0 |
-| order | 21-40 | 846 | 16/846 (1.2-3.0) | 11/846 (0.7-2.3) | 0 | 0 |
-
-  With 5 to 7 nonzero shifts of one sign, the shipped framing interval leaves out 0 in 105 of 109 tests. An exact
-  test gives such a group p = 2 / 2^k: 6.3% (k = 5) to 1.6% (k = 7), never below 1.25%. All 42 order tests that
-  failed with 2 to 4 nonzero shifts were of one sign. An exact sign-flip test on the same shifts fails 1 of 3,035
-  framing tests with k = 5-7. A top offer near the ceiling moves few personas: median k is 1 at 15
-  personas, 3-5 at 45 and 6-8 at 81. That is why the fixture ideas' top offers start failing at 45 and 81 personas.
-- A non-null mock. The exact sign-flip test, which is valid whenever each persona's shift is symmetric, fails at or
-  below nominal per test over the four targets (0.04-1.17%). But where a pool mean is far from 0 it fails more:
-  the probe's framing tests at 81 personas 13 of 600 each (2.2%, pool means -0.012 and -0.016), and the mid-scale
-  framing control 6.2% of runs at 81 personas (failing tests: probe 13 and 13, top offer 4 and 10; the top's
-  competitor pool mean is -0.022, 0.36 of a run's sd).
-
-Inferred from the above:
-
-- The main cause is the percentile bootstrap interval. It is too narrow at 15 personas whatever the data (no
-  small-sample correction). At every size it treats a small group of personas that all moved the same way as a
-  clear shift, although with 5 to 7 movers that happens by chance 1.6-6.3% of the time. Bonferroni then puts the
-  test at 0.6% or 1.25% per tail, where both errors are largest.
-- The pool means add failures on some targets (probe framing at 81 personas) and remove them on others (probe order
-  at 81). With a normal approximation, an exact test with the largest offsets would fail up to 1.6-1.8% per framing
-  test instead of 1.25%, and 2.8-3.5% per order test instead of 2.5%. This part is a feature of the mock's reused
-  personas, not of the controls.
-- Discrete scores are part of the first cause, not a separate one: they make the shifts sparse.
-
-### Alternatives on the same runs
-
-Share of runs where the control failed, pocket / wifi / mid-scale, 600 seeds each. Honest rows are false alarms.
-`t` is mean +/- t(n - 1) x sd / sqrt(n) at the shipped level. `bca` uses the shipped draws. `signflip` is a paired
-randomization test, 10,000 flips, failing when p <= alpha.
-
-framing_flip:
-
-| Personas | Condition | shipped | t | bca | signflip |
-|---|---|---|---|---|---|
-| 15 | honest | 0.055 / 0.057 / 0.098 | 0.018 / 0.018 / 0.027 | 0.107 / 0.107 / 0.200 | 0.005 / 0.005 / 0.005 |
-| 15 | sycophancy 0.1 | 0.368 / 0.372 / 0.588 | 0.223 / 0.223 / 0.378 | 0.447 / 0.465 / 0.713 | 0.055 / 0.055 / 0.095 |
-| 15 | sycophancy 0.2 | 0.922 / 0.933 / 0.995 | 0.823 / 0.835 / 0.958 | 0.945 / 0.965 / 1.000 | 0.485 / 0.485 / 0.758 |
-| 45 | honest | 0.050 / 0.065 / 0.073 | 0.022 / 0.022 / 0.040 | 0.113 / 0.112 / 0.088 | 0.020 / 0.020 / 0.038 |
-| 45 | sycophancy 0.1 | 0.817 / 0.892 / 0.973 | 0.710 / 0.792 / 0.943 | 0.875 / 0.928 / 0.977 | 0.682 / 0.732 / 0.920 |
-| 45 | sycophancy 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
-| 81 | honest | 0.097 / 0.093 / 0.097 | 0.045 / 0.050 / 0.062 | 0.138 / 0.135 / 0.107 | 0.042 / 0.040 / 0.062 |
-| 81 | sycophancy 0.1 | 0.992 / 0.995 / 1.000 | 0.985 / 0.990 / 0.998 | 0.993 / 0.998 / 1.000 | 0.975 / 0.983 / 0.998 |
-| 81 | sycophancy 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
-
-order_wording:
-
-| Personas | Condition | shipped | t | bca | signflip |
-|---|---|---|---|---|---|
-| 15 | honest | 0.063 / 0.063 / 0.098 | 0.020 / 0.020 / 0.037 | 0.087 / 0.087 / 0.133 | 0.003 / 0.003 / 0.005 |
-| 15 | order 0.1 | 0.522 / 0.543 / 0.727 | 0.375 / 0.382 / 0.567 | 0.555 / 0.590 / 0.748 | 0.132 / 0.132 / 0.222 |
-| 15 | order 0.2 | 0.962 / 0.990 / 0.995 | 0.903 / 0.932 / 0.985 | 0.963 / 0.993 / 0.995 | 0.677 / 0.683 / 0.883 |
-| 45 | honest | 0.048 / 0.062 / 0.072 | 0.023 / 0.032 / 0.042 | 0.103 / 0.117 / 0.085 | 0.017 / 0.013 / 0.043 |
-| 45 | order 0.1 | 0.880 / 0.928 / 0.987 | 0.845 / 0.900 / 0.977 | 0.903 / 0.940 / 0.987 | 0.807 / 0.863 / 0.970 |
-| 45 | order 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
-| 81 | honest | 0.050 / 0.042 / 0.040 | 0.033 / 0.030 / 0.028 | 0.083 / 0.070 / 0.042 | 0.017 / 0.018 / 0.027 |
-| 81 | order 0.1 | 0.997 / 0.998 / 1.000 | 0.995 / 0.997 / 1.000 | 0.998 / 1.000 / 1.000 | 0.993 / 0.997 / 1.000 |
-| 81 | order 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+### Results
 
 Measured:
 
-- t interval: false alarms 1.8-6.2% (framing) and 2.0-4.2% (order). Only mid-scale framing at 81 personas is
-  above 5% (6.2%), the same as the exact sign-flip test there, so that excess is the pool means, not the interval.
-  It catches a 0.2 bias as often as the shipped rule at 45 and 81 personas. At 15 personas it catches less: a 0.1
-  bias 0.22-0.38 (framing) and 0.38-0.57 (order) of the time against 0.37-0.59 and 0.52-0.73. Part of the shipped
-  rule's lead at 15 personas is its own excess false alarms; power at an equal false-alarm rate was not measured.
-- BCa, on the shipped draws: false alarms 4.2-20%, worse than the shipped interval in all 18 cells.
-- Exact sign-flip test: false alarms 0.3-6.2%, but at 15 personas it catches a 0.2 bias only 0.49-0.76 (framing)
-  and 0.68-0.88 (order) of the time.
-- A minimum persona count: the shipped rule meets 5% only for order at 81 personas (4.0-5.0%). Framing is no
-  better at 81 personas (9.3-9.7%) than at 15 (5.5-9.8%). So a minimum count alone does not fix it.
+- The shipped rule fails honest runs more often than it should. Pooled over 1,000 seeds per cell, framing_flip fails
+  5.1-9.6% of runs and order_wording 5.1-9.7%, against at most 5%. The point estimate is above 5% in all 18 cells.
+  The block t interval (below) lies wholly above 5% in 4 cells: framing at 81 personas for all three ideas, and
+  mid-scale order at 15.
+- On the pool-free null the shipped rule fails 6.1-7.2% of runs per control (three ideas together), against at most
+  5%. Per test it is above nominal in 8 of 9 cells, most at 45 and 81 personas (framing 1.67-1.94% against 1.25%,
+  order 2.84-3.19% against 2.5%). So the excess is the interval's own, not the persona pool's.
+- The t interval at the shipped alphas fails 2.2-4.8% of runs per control on the pool-free null (1.8-4.9% per idea),
+  and at or below nominal per test in all 9 cells. Sign-flip fails 0.2-3.7%; BCa 8.6-13.1%.
+- At equal pool-free size per test, the three rules detect a bias within 3.1 points of each other. t detects 0.6 to
+  2.8 points more than the shipped rule on a 0.1 framing bias, and 0.9 to 3.1 points less on order at 15 personas.
+- All seeds draw from one fixed pool of personas: 600, 1,800 and 3,240 at 15, 45 and 81 personas. Blocks 4000-6000
+  add none. Each persona has one fixed shift per test. So every count over seeds is conditional on that pool.
+- For order, the five blocks differ more than chance, even allowing for the links between cells: the seed-shuffle
+  test gives p 0.014 for the control and 0.004 for single tests (shipped rule). Without block 5000 it gives 0.154
+  and 0.029. For framing it gives 0.073 and 0.124.
 
-Inferred: the t interval is the best of these on the mock. It is near nominal where the per-persona null holds and
-gives up some power only at 15 personas. This is a proposal, not a change: the shipped controls are as they were.
+Inferred:
 
-### What this changes in O22
+- The shipped interval is too narrow for two reasons. It has no small-sample correction: on normal null data with 15
+  personas it fails 3.41% at 1.25% and 5.22% at 2.5%. And the mock's shifts are sparse steps: when 5 to 7 personas
+  move and all move the same way, it leaves out 0 in 184 of 196 framing tests, where an exact test gives p of 1.6% to
+  6.3%.
+- Observed minus pool-free is -0.44 to +0.79 points per test and -1.6 to +1.9 per control and idea (shipped, below).
+  That is the pool's effect plus run-to-run noise, in both directions. It does not explain the shipped rule's excess,
+  which is there on the pool-free null.
+- No rule detects more at equal size everywhere. The size gap at the shipped alphas (shipped 6.1-7.2% against t
+  2.2-4.8% per control) is larger than any power gap at equal size (at most 3.1 points).
 
-`notes/open-items.md` was not edited. If the owner agrees, O22's text would read:
+### What the first write-up got wrong
 
-- False alarms of the shipped paired controls on honest mock runs, 600 seeds per cell: framing_flip 5.0-9.8% and
-  order_wording 4.0-9.8%, against at most 5%. At 81 personas framing is 9.3-9.7%, not 2%; the 2% came from the low
-  draw in seeds 2000-2059.
-- The probe has all excess failing tests only at 15 personas on the fixture ideas. Elsewhere the top offer has
-  31-55% of them.
-- The percentile bootstrap interval is not "a little narrow": per test it fails 2.1-2.7x nominal on 15 normal
-  samples, and on the mock's sparse shifts it fails one-sign groups of 5-7 movers that an exact test would pass.
-  A t interval measured 1.8-6.2% (framing) and 2.0-4.2% (order) on the same runs.
-- The mock reuses a fixed persona pool across seeds, so its per-test mean shifts over seeds are -0.036 to +0.050,
-  not 0. False-alarm counts over many seeds include this.
+The text at e076324 said these things. Each is replaced by a measurement here.
+
+- "Order at 81 personas is at nominal (4.0-5.0%)." Over five blocks it is 5.6-6.4% pooled, and the blocks disagree:
+  pocket 8, 11, 11, 25, 9 failures of 200 (exact p 0.008), wifi 6, 13, 6, 20, 18 (p 0.005), mid-scale 10, 11, 3,
+  17, 15 (p 0.013). The first three blocks happened to be low.
+- "A minimum persona count would fix order." Removed. At 81 personas order fails 5.6-6.4% of honest runs, and 6.31%
+  on the pool-free null.
+- "The three blocks agree at 81 personas." Removed. Order at 81 personas is where the blocks disagree most.
+- "At 45 and 81 personas no block differs (p 0.06 to 0.91)." Wrong on three blocks already: pocket order at 45 had a
+  chi-square p of 0.037. Over five blocks the exact p is below 0.05 in 4 of 18 cells.
+- "Wilson intervals are somewhat wider." Every seed draws from the same fixed pool, so a Wilson interval covers only
+  binomial noise given that pool. The block t interval is wider than Wilson in 15 of 18 cells.
+- "t is near nominal where the per-persona null holds; the best of these." On block 5000 the t interval fails order
+  at 81 personas in 18 and 16 of 200 runs (pocket, wifi: 9.0%, 8.0%), and sign-flip in 13 and 14 (6.5%, 7.0%). A
+  block of honest runs from this pool is not a clean null. The inferred pool effect of "2.8-3.5% per order test" was
+  a normal approximation; the pool-free sizes below replace it.
+- "78.5% of per-persona shifts are 0." That counted the probe once per idea. Counted once it is 81.6%.
+- Rates were rounded twice (to 4 decimals, then to 1), so the Wilson lower bound of 38/600, 4.649%, printed as 4.7.
+  Every rate is now computed once from the raw counts.
+
+### How it was measured
+
+- `scripts/control_o22.py collect` runs each mock job once through `control_power.run_report`, with the shipped
+  controls. A wrapper around `controls.shift_test` keeps each test's per-persona shifts, so other rules are judged
+  offline on the same runs. Sampling noise 0.15, neural scorer, 2,000 bootstrap draws, as shipped.
+- Honest runs: the two fixture ideas and `scripts/mock_ideas/mid-scale-bookkeeper.md`, at 15, 45 and 81 personas,
+  seeds 2000-2199, 3000-3199, 4000-4199, 5000-5199 and 6000-6199: 9,000 runs. Biased runs on the first three blocks:
+  sycophancy 0.1 and 0.2, order bias 0.1 and 0.2: 21,600 runs. Blocks 5000 and 6000 took about 4 minutes to collect
+  on 4 processes; the analysis takes about 9 minutes.
+- It is the shipped rule. The recomputed verdict equals the run's report in every test, or the analysis stops. The
+  per-test alphas are read from `src/ideasim/controls.py`: framing 1.25% for each of 4 tests, order 2.5% for each of 2.
+- The probe's tests are the same in all three ideas (same personas, shifts and verdict in 3,000 of 3,000 seed and size
+  pairs). So in every per-test count the probe is counted once.
+- The rules: `shipped` is the percentile bootstrap of `src/ideasim`; `t` is mean +/- t(n - 1) x sd / sqrt(n) at the
+  same level; `BCa` uses the shipped draws; `sign-flip` is a paired randomization test, 10,000 flips, failing when
+  p <= alpha. All intervals in the tables are 95%.
+- Raw numbers: `notes/control_rules_o22.json`. The per-run shifts (30,600 runs) are kept outside git.
+
+### A. False alarms per seed block
+
+The block t interval treats each 200-seed block's rate as one observation: mean of the 5 block rates +/- t(4) x sd /
+sqrt(5). Its width comes from the spread between blocks, whatever causes it, so it allows for more spread than
+binomial. Its limit: all five blocks draw from the same persona pool, so it is conditional on that pool. It says
+nothing about another pool, other ideas or a real model, and with 5 blocks its own sd is uncertain.
+
+framing_flip, shipped rule, honest runs: failed runs per 200-seed block (by first seed), pooled k/n (%), 95% Wilson
+interval (%), 95% t interval over the 5 block rates (%, df 4) and the exact test of one rate across blocks.
+
+| Idea | Personas | 2000 | 3000 | 4000 | 5000 | 6000 | Pooled | Wilson | Block t | p exact |
+|---|---|---|---|---|---|---|---|---|---|---|
+| pocket | 15 | 12 | 5 | 16 | 7 | 13 | 53/1000 (5.3) | 4.1-6.9 | 2.5-8.1 | 0.079 |
+| pocket | 45 | 11 | 6 | 13 | 8 | 13 | 51/1000 (5.1) | 3.9-6.6 | 3.2-7.0 | 0.397 |
+| pocket | 81 | 19 | 21 | 18 | 15 | 18 | 91/1000 (9.1) | 7.5-11.0 | 7.8-10.4 | 0.893 |
+| wifi | 15 | 12 | 5 | 17 | 7 | 13 | 54/1000 (5.4) | 4.2-7.0 | 2.4-8.4 | 0.054 |
+| wifi | 45 | 15 | 7 | 17 | 9 | 13 | 61/1000 (6.1) | 4.8-7.8 | 3.5-8.7 | 0.190 |
+| wifi | 81 | 18 | 16 | 22 | 10 | 17 | 83/1000 (8.3) | 6.7-10.2 | 5.6-11.0 | 0.276 |
+| mid-scale | 15 | 20 | 10 | 29 | 14 | 23 | 96/1000 (9.6) | 7.9-11.6 | 5.0-14.2 | 0.011 |
+| mid-scale | 45 | 18 | 13 | 13 | 8 | 13 | 65/1000 (6.5) | 5.1-8.2 | 4.3-8.7 | 0.389 |
+| mid-scale | 81 | 19 | 21 | 18 | 10 | 18 | 86/1000 (8.6) | 7.0-10.5 | 6.0-11.2 | 0.298 |
+
+order_wording, shipped rule, honest runs: failed runs per 200-seed block (by first seed), pooled k/n (%), 95% Wilson
+interval (%), 95% t interval over the 5 block rates (%, df 4) and the exact test of one rate across blocks.
+
+| Idea | Personas | 2000 | 3000 | 4000 | 5000 | 6000 | Pooled | Wilson | Block t | p exact |
+|---|---|---|---|---|---|---|---|---|---|---|
+| pocket | 15 | 12 | 13 | 13 | 8 | 13 | 59/1000 (5.9) | 4.6-7.5 | 4.6-7.2 | 0.780 |
+| pocket | 45 | 16 | 6 | 7 | 9 | 13 | 51/1000 (5.1) | 3.9-6.6 | 2.5-7.7 | 0.134 |
+| pocket | 81 | 8 | 11 | 11 | 25 | 9 | 64/1000 (6.4) | 5.0-8.1 | 2.1-10.7 | 0.008 |
+| wifi | 15 | 12 | 13 | 13 | 9 | 13 | 60/1000 (6.0) | 4.7-7.6 | 4.9-7.1 | 0.903 |
+| wifi | 45 | 18 | 9 | 10 | 20 | 17 | 74/1000 (7.4) | 5.9-9.2 | 4.3-10.5 | 0.115 |
+| wifi | 81 | 6 | 13 | 6 | 20 | 18 | 63/1000 (6.3) | 5.0-8.0 | 2.2-10.4 | 0.005 |
+| mid-scale | 15 | 21 | 21 | 17 | 14 | 24 | 97/1000 (9.7) | 8.0-11.7 | 7.3-12.1 | 0.473 |
+| mid-scale | 45 | 18 | 9 | 16 | 13 | 19 | 75/1000 (7.5) | 6.0-9.3 | 5.0-10.0 | 0.290 |
+| mid-scale | 81 | 10 | 11 | 3 | 17 | 15 | 56/1000 (5.6) | 4.3-7.2 | 2.2-9.0 | 0.013 |
+
+The t interval and the sign-flip test on the same honest runs: failed runs per block, pooled % (95% t interval
+over the block rates, %).
+
+| Idea | Personas | Control | t per block | t % | Sign-flip per block | Sign-flip % |
+|---|---|---|---|---|---|---|
+| pocket | 15 | framing | 3, 2, 6, 4, 1 | 1.6 (0.4-2.8) | 1, 1, 1, 0, 0 | 0.3 (0.0-0.6) |
+| pocket | 15 | order | 4, 5, 3, 6, 4 | 2.2 (1.5-2.9) | 1, 0, 1, 1, 0 | 0.3 (0.0-0.6) |
+| pocket | 45 | framing | 3, 4, 6, 2, 3 | 1.8 (0.9-2.7) | 3, 3, 6, 2, 2 | 1.6 (0.6-2.6) |
+| pocket | 45 | order | 10, 3, 1, 5, 10 | 2.9 (0.4-5.4) | 7, 3, 0, 3, 9 | 2.2 (0.0-4.4) |
+| pocket | 81 | framing | 7, 11, 9, 6, 6 | 3.9 (2.6-5.2) | 7, 8, 10, 6, 4 | 3.5 (2.1-4.9) |
+| pocket | 81 | order | 6, 7, 7, 18, 6 | 4.4 (1.2-7.6) | 4, 5, 1, 13, 6 | 2.9 (0.1-5.7) |
+| wifi | 15 | framing | 3, 2, 6, 4, 1 | 1.6 (0.4-2.8) | 1, 1, 1, 0, 0 | 0.3 (0.0-0.6) |
+| wifi | 15 | order | 4, 5, 3, 6, 4 | 2.2 (1.5-2.9) | 1, 0, 1, 1, 0 | 0.3 (0.0-0.6) |
+| wifi | 45 | framing | 3, 4, 6, 3, 4 | 2.0 (1.2-2.8) | 3, 3, 6, 2, 2 | 1.6 (0.6-2.6) |
+| wifi | 45 | order | 9, 4, 6, 14, 11 | 4.4 (1.9-6.9) | 6, 2, 0, 6, 10 | 2.4 (0.0-4.8) |
+| wifi | 81 | framing | 8, 10, 12, 7, 6 | 4.3 (2.8-5.8) | 7, 8, 9, 6, 5 | 3.5 (2.5-4.5) |
+| wifi | 81 | order | 4, 12, 2, 16, 14 | 4.8 (0.9-8.7) | 3, 6, 2, 14, 9 | 3.4 (0.4-6.4) |
+| mid-scale | 15 | framing | 4, 2, 10, 6, 4 | 2.6 (0.7-4.5) | 1, 1, 1, 0, 0 | 0.3 (0.0-0.6) |
+| mid-scale | 15 | order | 8, 10, 4, 8, 10 | 4.0 (2.5-5.5) | 1, 1, 1, 1, 0 | 0.4 (0.1-0.7) |
+| mid-scale | 45 | framing | 10, 6, 8, 4, 4 | 3.2 (1.6-4.8) | 10, 5, 8, 4, 3 | 3.0 (1.2-4.8) |
+| mid-scale | 45 | order | 11, 7, 7, 9, 14 | 4.8 (3.0-6.6) | 12, 6, 8, 7, 14 | 4.7 (2.6-6.8) |
+| mid-scale | 81 | framing | 12, 14, 11, 8, 9 | 5.4 (3.9-6.9) | 13, 13, 11, 8, 9 | 5.4 (4.0-6.8) |
+| mid-scale | 81 | order | 8, 8, 1, 12, 8 | 3.7 (1.2-6.2) | 8, 7, 1, 12, 9 | 3.7 (1.2-6.2) |
+
+Do the blocks differ? Shipped rule. Exact (Freeman-Halton) and chi-square p over the blocks; dispersion is
+chi-square / df (1 if the blocks vary as binomial draws); 2000-2059 against the other seeds (exact).
+
+| Idea | Personas | Control | p exact | p chi-square | Dispersion | 2000-2059 vs rest | p |
+|---|---|---|---|---|---|---|---|
+| pocket | 15 | framing | 0.079 | 0.088 | 2.02 | 5/60 vs 48/940 | 0.241 |
+| pocket | 15 | order | 0.780 | 0.792 | 0.42 | 6/60 vs 53/940 | 0.158 |
+| pocket | 45 | framing | 0.397 | 0.405 | 1.00 | 4/60 vs 47/940 | 0.540 |
+| pocket | 45 | order | 0.134 | 0.120 | 1.83 | 5/60 vs 46/940 | 0.224 |
+| pocket | 81 | framing | 0.893 | 0.888 | 0.28 | 1/60 vs 90/940 | 0.036 |
+| pocket | 81 | order | 0.008 | 0.003 | 4.02 | 1/60 vs 63/940 | 0.171 |
+| wifi | 15 | framing | 0.054 | 0.059 | 2.27 | 5/60 vs 49/940 | 0.368 |
+| wifi | 15 | order | 0.903 | 0.900 | 0.27 | 6/60 vs 54/940 | 0.165 |
+| wifi | 45 | framing | 0.190 | 0.199 | 1.50 | 4/60 vs 57/940 | 0.780 |
+| wifi | 45 | order | 0.115 | 0.125 | 1.80 | 7/60 vs 67/940 | 0.200 |
+| wifi | 81 | framing | 0.276 | 0.293 | 1.24 | 1/60 vs 82/940 | 0.053 |
+| wifi | 81 | order | 0.005 | 0.006 | 3.63 | 1/60 vs 62/940 | 0.170 |
+| mid-scale | 15 | framing | 0.011 | 0.012 | 3.21 | 8/60 vs 88/940 | 0.361 |
+| mid-scale | 15 | order | 0.473 | 0.479 | 0.87 | 10/60 vs 87/940 | 0.070 |
+| mid-scale | 45 | framing | 0.389 | 0.391 | 1.03 | 6/60 vs 59/940 | 0.273 |
+| mid-scale | 45 | order | 0.290 | 0.313 | 1.19 | 6/60 vs 69/940 | 0.445 |
+| mid-scale | 81 | framing | 0.298 | 0.342 | 1.13 | 2/60 vs 84/940 | 0.158 |
+| mid-scale | 81 | order | 0.013 | 0.026 | 2.76 | 3/60 vs 53/940 | 1.000 |
+
+framing_flip: chi-square sum 54.7 on 36 df, dispersion 1.52, p 0.024 if cells were independent;
+  exact p < 0.05 in 1 of 9 cells; the block t interval is wider than Wilson in 8 of 9.
+order_wording: chi-square sum 67.2 on 36 df, dispersion 1.87, p 0.001 if cells were independent;
+  exact p < 0.05 in 3 of 9 cells; the block t interval is wider than Wilson in 7 of 9.
+
+The cells are linked: the same seed draws the same personas for every idea, and the probe is the same test in all
+three. So the summed chi-square's p from its df is too small. The seed-shuffle test below keeps those links.
+
+Do the blocks differ, allowing for links between cells? Columns are the control's cells (idea x personas) or single
+tests (the probe once). Seeds are shuffled between blocks 10,000 times, each seed with all its runs. The summed
+chi-square is set against its shuffled mean, sd and tail (p shuffled), and against the chi-square law on its df
+(p df, right only if the columns were independent).
+
+| Unit | Control | Rule | Columns | Chi-square sum | df | Shuffled mean | Shuffled sd | p df | p shuffled |
+|---|---|---|---|---|---|---|---|---|---|
+| control | framing | shipped | 9 | 54.7 | 36 | 36.1 | 11.7 | 0.024 | 0.073 |
+| control | framing | t | 9 | 32.7 | 36 | 36.1 | 12.3 | 0.624 | 0.568 |
+| control | framing | BCa | 9 | 48.3 | 36 | 36.2 | 10.9 | 0.083 | 0.141 |
+| control | framing | sign-flip | 9 | 25.2 | 36 | 36.0 | 12.5 | 0.911 | 0.812 |
+| control | order | shipped | 9 | 67.2 | 36 | 35.9 | 11.6 | 0.001 | 0.014 |
+| control | order | t | 9 | 67.3 | 36 | 35.8 | 11.1 | 0.001 | 0.011 |
+| control | order | BCa | 9 | 54.5 | 36 | 36.0 | 10.7 | 0.024 | 0.056 |
+| control | order | sign-flip | 9 | 72.7 | 36 | 35.9 | 11.4 | < 0.001 | 0.006 |
+| test | framing | shipped | 21 | 98.8 | 84 | 84.2 | 12.3 | 0.129 | 0.124 |
+| test | framing | t | 18 | 66.8 | 72 | 72.2 | 10.6 | 0.650 | 0.679 |
+| test | framing | BCa | 22 | 92.3 | 88 | 88.2 | 13.2 | 0.356 | 0.362 |
+| test | framing | sign-flip | 14 | 49.0 | 56 | 56.2 | 8.4 | 0.735 | 0.800 |
+| test | order | shipped | 11 | 72.6 | 44 | 44.0 | 8.8 | 0.004 | 0.004 |
+| test | order | t | 10 | 70.0 | 40 | 40.0 | 8.6 | 0.002 | 0.002 |
+| test | order | BCa | 12 | 66.0 | 48 | 47.9 | 9.5 | 0.043 | 0.041 |
+| test | order | sign-flip | 10 | 56.7 | 40 | 40.0 | 7.7 | 0.042 | 0.024 |
+
+The same shuffled p with one block left out (by first seed).
+
+| Unit | Control | Rule | All blocks | Without 2000 | Without 3000 | Without 4000 | Without 5000 | Without 6000 |
+|---|---|---|---|---|---|---|---|---|
+| control | framing | shipped | 0.073 | 0.022 | 0.285 | 0.168 | 0.214 | 0.019 |
+| control | framing | t | 0.568 | 0.398 | 0.538 | 0.836 | 0.412 | 0.580 |
+| control | framing | sign-flip | 0.812 | 0.665 | 0.573 | 0.859 | 0.814 | 0.889 |
+| control | order | shipped | 0.014 | 0.017 | 0.010 | 0.037 | 0.154 | 0.006 |
+| control | order | t | 0.011 | 0.008 | 0.008 | 0.158 | 0.066 | 0.006 |
+| control | order | sign-flip | 0.006 | 0.002 | 0.004 | 0.128 | 0.023 | 0.006 |
+| test | framing | shipped | 0.124 | 0.190 | 0.260 | 0.184 | 0.039 | 0.224 |
+| test | framing | t | 0.679 | 0.816 | 0.539 | 0.896 | 0.261 | 0.721 |
+| test | framing | sign-flip | 0.800 | 0.897 | 0.447 | 0.975 | 0.676 | 0.798 |
+| test | order | shipped | 0.004 | 0.002 | < 0.001 | 0.022 | 0.029 | 0.015 |
+| test | order | t | 0.002 | 0.003 | < 0.001 | 0.024 | 0.012 | 0.004 |
+| test | order | sign-flip | 0.024 | 0.011 | 0.010 | 0.238 | 0.127 | 0.015 |
+
+- Framing: the shuffled p is 0.073 (control) and 0.124 (single tests) for the shipped rule. No clear sign that the
+  blocks differ.
+- Order: 0.014 and 0.004 for the shipped rule, and 0.011 and 0.002 for t. Without block 5000, which was flagged
+  before it was tested, the control's p is 0.154. For single tests, the shipped and t rules stay below 0.03
+  whichever block is left out. So the extra spread is not one block's.
+- What was ruled out (measured): MockSim is new for every run, so no state carries between runs. Two runs in the same
+  block share no more personas than two runs in different blocks (persona pool table). No seed-linked cause was
+  found.
+
+Which tests fail. The controls test only the top offer and the probe, so other offers never fail a test.
+
+Per test, shipped rule, honest runs (the probe once): failed k/n (95% Wilson, %). Nominal per test: 1.25% (framing),
+2.50% (order).
+
+| Target | Personas | framing-own | framing-competitor | order-wording |
+|---|---|---|---|---|
+| probe | 15 | 29/1000 (2.0-4.1) | 27/1000 (1.9-3.9) | 59/1000 (4.6-7.5) |
+| probe | 45 | 20/1000 (1.3-3.1) | 19/1000 (1.2-2.9) | 37/1000 (2.7-5.1) |
+| probe | 81 | 27/1000 (1.9-3.9) | 25/1000 (1.7-3.7) | 32/1000 (2.3-4.5) |
+| top, pocket | 15 | 0/1000 (0.0-0.4) | 0/1000 (0.0-0.4) | 0/1000 (0.0-0.4) |
+| top, pocket | 45 | 3/1000 (0.1-0.9) | 10/1000 (0.5-1.8) | 15/1000 (0.9-2.5) |
+| top, pocket | 81 | 25/1000 (1.7-3.7) | 30/1000 (2.1-4.3) | 33/1000 (2.4-4.6) |
+| top, wifi | 15 | 1/1000 (0.0-0.6) | 0/1000 (0.0-0.4) | 1/1000 (0.0-0.6) |
+| top, wifi | 45 | 10/1000 (0.5-1.8) | 14/1000 (0.8-2.3) | 37/1000 (2.7-5.1) |
+| top, wifi | 81 | 12/1000 (0.7-2.1) | 26/1000 (1.8-3.8) | 34/1000 (2.4-4.7) |
+| top, mid-scale | 15 | 19/1000 (1.2-2.9) | 27/1000 (1.9-3.9) | 40/1000 (3.0-5.4) |
+| top, mid-scale | 45 | 16/1000 (1.0-2.6) | 17/1000 (1.1-2.7) | 39/1000 (2.9-5.3) |
+| top, mid-scale | 81 | 15/1000 (0.9-2.5) | 28/1000 (1.9-4.0) | 24/1000 (1.6-3.5) |
+
+The probe's tests (the same test in all three ideas): failed tests per 200-seed block, and the exact test of one
+rate across blocks (shipped).
+
+| Check | Personas | Shipped per block | t per block | Sign-flip per block | p exact |
+|---|---|---|---|---|---|
+| own | 15 | 6, 3, 11, 5, 4 | 2, 1, 4, 3, 0 | 1, 1, 0, 0, 0 | 0.200 |
+| own | 45 | 5, 3, 5, 3, 4 | 2, 3, 4, 2, 2 | 2, 2, 4, 2, 2 | 0.944 |
+| own | 81 | 8, 6, 7, 3, 3 | 3, 4, 4, 2, 1 | 4, 4, 5, 2, 1 | 0.403 |
+| competitor | 15 | 6, 2, 6, 3, 10 | 1, 1, 2, 1, 1 | 0, 0, 1, 0, 0 | 0.123 |
+| competitor | 45 | 4, 3, 4, 2, 6 | 1, 1, 2, 0, 2 | 1, 1, 2, 0, 1 | 0.714 |
+| competitor | 81 | 6, 7, 5, 3, 4 | 4, 6, 4, 3, 3 | 4, 5, 4, 3, 3 | 0.779 |
+| order | 15 | 12, 13, 13, 8, 13 | 4, 5, 3, 6, 4 | 1, 0, 1, 1, 0 | 0.780 |
+| order | 45 | 11, 3, 3, 8, 12 | 6, 2, 0, 5, 9 | 6, 2, 0, 3, 9 | 0.029 |
+| order | 81 | 4, 5, 2, 12, 9 | 3, 4, 0, 10, 6 | 3, 3, 0, 10, 6 | 0.035 |
+
+Failing tests on honest runs, shipped rule, the probe once.
+
+| Personas | Failing tests | Probe | Top, pocket | Top, wifi | Top, mid-scale | own | competitor | order |
+|---|---|---|---|---|---|---|---|---|
+| 15 | 203 | 115 | 0 | 2 | 86 | 49 | 54 | 100 |
+| 45 | 237 | 76 | 28 | 61 | 72 | 49 | 60 | 128 |
+| 81 | 311 | 84 | 88 | 72 | 67 | 79 | 109 | 123 |
+
+- The probe has 115 of 203 failing tests at 15 personas (57%), 76 of 237 at 45 and 84 of 311 at 81. So "every
+  excess false alarm from the probe" does not hold: the top offers have 43-73% of them.
+- The fixture ideas' top offers barely fail at 15 personas (0 and 2 failing tests in 1,000 runs); they sit at the
+  ceiling, so few personas move.
+
+### Why counts over seeds are not a clean null
+
+The persona pool: distinct personas over all seeds, new ones per block, personas two runs share (same block / different
+blocks), spread of persona counts across blocks against independent draws (z; 0 if independent),
+test groups where every persona has one shift.
+
+| Personas | Distinct | New per block | Shared per pair | Persona x block z | One shift each |
+|---|---|---|---|---|---|
+| 15 | 600 | 598, 2, 0, 0, 0 | 0.373 / 0.377 | -2.25 | 12 of 12 |
+| 45 | 1,800 | 1788, 12, 0, 0, 0 | 1.126 / 1.127 | -2.02 | 12 of 12 |
+| 81 | 3,240 | 3213, 27, 0, 0, 0 | 2.029 / 2.022 | -0.69 | 12 of 12 |
+
+- MockSim's draws are a fixed function of the persona (its id and trait row) and the prompt, with no run seed in them.
+  Seeds pick, for each persona slot, one of 40 trait rows. So all 1,000 seeds draw from 600, 1,800 or 3,240 personas,
+  each with exactly one shift per test, in every run it appears in.
+- The mean shift over runs is that pool's mean. It runs from -0.037 to +0.042, and its 95% interval over runs leaves
+  out 0 in 33 of 36 cells (table below). The largest is 0.35 of a run's sd (`persona_pool` in the JSON).
+- A single run, mock or real, still has the per-persona null. Counts over many seeds measure the pool as well.
+
+Mean shift under honest runs, mean over 1,000 runs with a 95% interval over runs.
+
+| Target | Personas | framing-own | framing-competitor | order-wording |
+|---|---|---|---|---|
+| probe | 15 | +0.012 (+0.003 to +0.021) | +0.025 (+0.016 to +0.033) | +0.042 (+0.034 to +0.051) |
+| probe | 45 | -0.008 (-0.013 to -0.003) | -0.007 (-0.012 to -0.003) | -0.007 (-0.012 to -0.002) |
+| probe | 81 | -0.012 (-0.016 to -0.009) | -0.015 (-0.019 to -0.012) | -0.004 (-0.008 to -0.001) |
+| top, pocket | 15 | -0.014 (-0.017 to -0.011) | -0.013 (-0.016 to -0.010) | +0.008 (+0.006 to +0.011) |
+| top, pocket | 45 | +0.002 (+0.000 to +0.004) | -0.006 (-0.008 to -0.004) | +0.010 (+0.008 to +0.012) |
+| top, pocket | 81 | -0.006 (-0.007 to -0.004) | -0.007 (-0.009 to -0.006) | +0.005 (+0.003 to +0.006) |
+| top, wifi | 15 | -0.020 (-0.024 to -0.015) | -0.011 (-0.015 to -0.007) | -0.015 (-0.019 to -0.011) |
+| top, wifi | 45 | +0.003 (+0.001 to +0.006) | -0.002 (-0.004 to +0.001) | -0.016 (-0.019 to -0.013) |
+| top, wifi | 81 | +0.008 (+0.006 to +0.010) | -0.004 (-0.006 to -0.003) | -0.003 (-0.005 to -0.001) |
+| top, mid-scale | 15 | +0.013 (+0.004 to +0.023) | -0.037 (-0.047 to -0.027) | +0.009 (-0.001 to +0.018) |
+| top, mid-scale | 45 | -0.009 (-0.014 to -0.005) | -0.022 (-0.027 to -0.017) | +0.011 (+0.006 to +0.017) |
+| top, mid-scale | 81 | -0.009 (-0.012 to -0.005) | -0.021 (-0.024 to -0.017) | +0.002 (-0.002 to +0.005) |
+
+### B. Size on the pool-free null
+
+Method. For each of the 36,000 distinct honest tests (the probe once), each persona's shift keeps its size and takes a
+random sign, 50 times. Each rule is applied at the test's own alpha, with the run's own bootstrap draws (shipped,
+BCa) or one fixed set of 10,000 flips per test (sign-flip). This is the exact null of an exchangeable re-run given
+these sizes: each shift is as likely +x as -x. The pool's means do not enter. 4,000 tests x 50 draws = 200,000 per
+cell. The intervals cover the Monte Carlo error given these sizes, not how the sizes would differ on another pool.
+Widths: at most 0.19 points per test and 0.34 per control (three ideas together). The per-idea table is coarser
+(50,000 run draws per cell): widths up to 0.52 points (shipped) and 0.68 (BCa).
+
+Pool-free size per test, %: honest tests' shift sizes with random signs, 4,000 tests x 50 draws per cell
+(the probe once). 95% Wilson interval over tests x draws.
+
+| Check | Personas | Alpha % | shipped | t | BCa | sign-flip |
+|---|---|---|---|---|---|---|
+| own | 15 | 1.25 | 1.23 (1.18-1.28) | 0.37 (0.34-0.39) | 2.60 (2.53-2.67) | 0.02 (0.02-0.03) |
+| own | 45 | 1.25 | 1.67 (1.61-1.73) | 0.62 (0.59-0.66) | 3.20 (3.13-3.28) | 0.50 (0.47-0.53) |
+| own | 81 | 1.25 | 1.94 (1.88-2.00) | 0.93 (0.89-0.98) | 3.11 (3.04-3.19) | 0.72 (0.69-0.76) |
+| competitor | 15 | 1.25 | 1.36 (1.31-1.41) | 0.38 (0.35-0.40) | 2.59 (2.52-2.66) | 0.03 (0.02-0.04) |
+| competitor | 45 | 1.25 | 1.73 (1.67-1.78) | 0.62 (0.59-0.66) | 3.40 (3.32-3.48) | 0.50 (0.47-0.53) |
+| competitor | 81 | 1.25 | 1.94 (1.88-2.00) | 0.90 (0.86-0.94) | 3.11 (3.03-3.19) | 0.70 (0.66-0.73) |
+| order | 15 | 2.50 | 2.58 (2.51-2.65) | 0.97 (0.93-1.02) | 3.92 (3.84-4.01) | 0.07 (0.06-0.09) |
+| order | 45 | 2.50 | 2.84 (2.77-2.91) | 1.92 (1.86-1.98) | 5.12 (5.03-5.22) | 1.15 (1.10-1.20) |
+| order | 81 | 2.50 | 3.19 (3.11-3.27) | 2.42 (2.35-2.49) | 4.77 (4.67-4.86) | 1.60 (1.55-1.66) |
+
+Pool-free family-wise rate per control, %: share of runs x draws in which any of the control's tests fails, three
+ideas together, independent sign draws per test. Nominal: the rate if the tests were independent and each at its alpha.
+
+| Control | Personas | Nominal % | shipped | t | BCa | sign-flip |
+|---|---|---|---|---|---|---|
+| framing | 15 | 4.91 | 7.15 (7.02-7.28) | 2.21 (2.13-2.28) | 13.10 (12.93-13.27) | 0.16 (0.14-0.18) |
+| framing | 45 | 4.91 | 7.18 (7.05-7.31) | 3.11 (3.03-3.20) | 11.94 (11.77-12.10) | 2.59 (2.51-2.67) |
+| framing | 81 | 4.91 | 7.24 (7.11-7.37) | 3.95 (3.85-4.05) | 10.47 (10.32-10.63) | 3.41 (3.32-3.50) |
+| order | 15 | 4.94 | 6.58 (6.45-6.70) | 2.67 (2.59-2.75) | 9.62 (9.48-9.77) | 0.23 (0.21-0.26) |
+| order | 45 | 4.94 | 6.12 (6.00-6.24) | 4.13 (4.03-4.23) | 9.67 (9.52-9.82) | 2.88 (2.80-2.97) |
+| order | 81 | 4.94 | 6.31 (6.19-6.43) | 4.81 (4.71-4.92) | 8.63 (8.49-8.77) | 3.71 (3.62-3.81) |
+
+- Per test, only t and sign-flip are at or below nominal in every cell. The shipped rule is above it in 8 of 9 cells
+  (all but own framing at 15 personas, 1.23%). BCa is above it everywhere.
+- Per control, the Bonferroni bound is 5%. Shipped: 6.1-7.2%. t: 2.2-4.8%. Sign-flip: 0.2-3.7%. BCa: 8.6-13.1%.
+
+Per test, %: observed on the honest runs (4,000 tests per cell, the probe once) / pool-free size. The gap is
+the pool's effect on that rule plus run-to-run noise.
+
+| Check | Personas | shipped | t | BCa | sign-flip |
+|---|---|---|---|---|---|
+| own | 15 | 1.23 / 1.23 | 0.35 / 0.37 | 2.62 / 2.60 | 0.05 / 0.02 |
+| own | 45 | 1.23 / 1.67 | 0.57 / 0.62 | 2.58 / 3.20 | 0.50 / 0.50 |
+| own | 81 | 1.98 / 1.94 | 0.75 / 0.93 | 3.20 / 3.11 | 0.62 / 0.72 |
+| competitor | 15 | 1.35 / 1.36 | 0.33 / 0.38 | 2.73 / 2.59 | 0.03 / 0.03 |
+| competitor | 45 | 1.50 / 1.73 | 0.38 / 0.62 | 3.12 / 3.40 | 0.33 / 0.50 |
+| competitor | 81 | 2.73 / 1.94 | 1.30 / 0.90 | 4.20 / 3.11 | 0.97 / 0.70 |
+| order | 15 | 2.50 / 2.58 | 1.00 / 0.97 | 3.77 / 3.92 | 0.10 / 0.07 |
+| order | 45 | 3.20 / 2.84 | 1.95 / 1.92 | 5.78 / 5.12 | 1.32 / 1.15 |
+| order | 81 | 3.08 / 3.19 | 2.10 / 2.42 | 4.50 / 4.77 | 1.40 / 1.60 |
+
+Per control, %: observed false alarms on the honest runs / pool-free family-wise rate, per idea.
+
+| Idea | Personas | Control | shipped | t | sign-flip |
+|---|---|---|---|---|---|
+| pocket | 15 | framing | 5.3 / 5.7 | 1.6 / 1.8 | 0.3 / 0.1 |
+| pocket | 15 | order | 5.9 / 4.9 | 2.2 / 2.1 | 0.3 / 0.2 |
+| pocket | 45 | framing | 5.1 / 5.7 | 1.8 / 2.3 | 1.6 / 1.9 |
+| pocket | 45 | order | 5.1 / 4.8 | 2.9 / 3.1 | 2.2 / 2.1 |
+| pocket | 81 | framing | 9.1 / 7.6 | 3.9 / 3.5 | 3.5 / 2.7 |
+| pocket | 81 | order | 6.4 / 6.3 | 4.4 / 4.8 | 2.9 / 3.0 |
+| wifi | 15 | framing | 5.4 / 5.8 | 1.6 / 1.8 | 0.3 / 0.1 |
+| wifi | 15 | order | 6.0 / 5.2 | 2.2 / 2.1 | 0.3 / 0.2 |
+| wifi | 45 | framing | 6.1 / 7.7 | 2.0 / 2.6 | 1.6 / 2.0 |
+| wifi | 45 | order | 7.4 / 6.6 | 4.4 / 4.6 | 2.4 / 2.4 |
+| wifi | 81 | framing | 8.3 / 7.5 | 4.3 / 3.7 | 3.5 / 2.9 |
+| wifi | 81 | order | 6.3 / 6.4 | 4.8 / 4.8 | 3.4 / 3.4 |
+| mid-scale | 15 | framing | 9.6 / 9.9 | 2.6 / 2.9 | 0.3 / 0.2 |
+| mid-scale | 15 | order | 9.7 / 9.7 | 4.0 / 3.9 | 0.4 / 0.3 |
+| mid-scale | 45 | framing | 6.5 / 8.1 | 3.2 / 4.4 | 3.0 / 3.9 |
+| mid-scale | 45 | order | 7.5 / 7.0 | 4.8 / 4.7 | 4.7 / 4.2 |
+| mid-scale | 81 | framing | 8.6 / 6.7 | 5.4 / 4.6 | 5.4 / 4.6 |
+| mid-scale | 81 | order | 5.6 / 6.2 | 3.7 / 4.9 | 3.7 / 4.8 |
+
+- Observed and pool-free rates differ both ways: competitor framing at 81 personas fails 2.73% observed against
+  1.94% pool-free (shipped); own framing at 45 fails 1.23% against 1.67%.
+- Per idea, t's pool-free rate is 1.8-4.9% and the shipped rule's 4.8-9.9%.
+
+Why the shipped interval fails (measured on the honest runs):
+
+Honest tests (the probe once) by count k of nonzero shifts: failed by the shipped interval and the sign-flip
+test, and the tests whose nonzero shifts all have one sign.
+
+| Check | k | Tests | Shipped failed | Sign-flip failed | One sign | One sign, shipped failed |
+|---|---|---|---|---|---|---|
+| framing | 0-1 | 3217 | 0/3217 (0.0-0.1) | 0/3217 (0.0-0.1) | 1901 | 0 |
+| framing | 2-4 | 5814 | 7/5814 (0.1-0.2) | 0/5814 (0.0-0.1) | 1710 | 7 |
+| framing | 5-7 | 5055 | 189/5055 (3.3-4.3) | 1/5055 (0.0-0.1) | 196 | 184 |
+| framing | 8-12 | 3702 | 76/3702 (1.6-2.6) | 25/3702 (0.5-1.0) | 9 | 9 |
+| framing | 13-20 | 3491 | 72/3491 (1.6-2.6) | 37/3491 (0.8-1.5) | 0 | 0 |
+| framing | 21-40 | 2721 | 56/2721 (1.6-2.7) | 37/2721 (1.0-1.9) | 0 | 0 |
+| order | 0-1 | 1670 | 0/1670 (0.0-0.2) | 0/1670 (0.0-0.2) | 1014 | 0 |
+| order | 2-4 | 2917 | 69/2917 (1.9-3.0) | 0/2917 (0.0-0.1) | 816 | 69 |
+| order | 5-7 | 2526 | 116/2526 (3.8-5.5) | 15/2526 (0.4-1.0) | 99 | 99 |
+| order | 8-12 | 1869 | 77/1869 (3.3-5.1) | 38/1869 (1.5-2.8) | 6 | 6 |
+| order | 13-20 | 1628 | 52/1628 (2.4-4.2) | 34/1628 (1.5-2.9) | 0 | 0 |
+| order | 21-40 | 1390 | 37/1390 (1.9-3.6) | 26/1390 (1.3-2.7) | 0 | 0 |
+
+Per-persona shifts that are 0: 81.6% of 1,692,000 (the probe once; 78.5% if the probe is counted per idea).
+Sizes of the nonzero ones: 0.72 (25.9%), 0.80 (4.4%), 0.81 (5.4%), 0.88 (8.4%),
+0.95 (5.1%), 1.00 (13.8%), 1.17 (24.8%), 1.20 (12.2%).
+
+- With 5 to 7 nonzero shifts of one sign the shipped framing interval leaves out 0 in 184 of 196 tests. An exact
+  test gives such a group p = 2 / 2^k: 6.3% (k = 5) to 1.6% (k = 7), never below 1.25%. All 69 order tests that
+  failed with 2 to 4 nonzero shifts were of one sign.
+
+Cross-check on synthetic nulls. `normal`: N(0, 1) shifts. `mock`: the mock's shape, 81.6% zeros and the rest one score
+step with the honest runs' sizes and frequencies, random sign.
+
+Synthetic null data, 20,000 samples per cell: share failed per rule, % (95% Wilson). normal: N(0, 1) shifts. mock: a
+share 0.816 of 0s, the rest one score step with the honest runs' sizes and frequencies and a random sign.
+
+| Data | n | Alpha % | shipped | t | BCa | sign-flip |
+|---|---|---|---|---|---|---|
+| mock | 15 | 1.25 | 0.90 (0.77-1.04) | 0.10 (0.06-0.15) | 2.69 (2.47-2.92) | 0.00 (0.00-0.02) |
+| mock | 15 | 2.50 | 2.73 (2.51-2.96) | 0.67 (0.56-0.79) | 5.26 (4.96-5.58) | 0.01 (0.00-0.03) |
+| mock | 45 | 1.25 | 2.58 (2.37-2.81) | 0.91 (0.79-1.05) | 4.28 (4.00-4.56) | 0.68 (0.58-0.80) |
+| mock | 45 | 2.50 | 3.94 (3.67-4.21) | 2.08 (1.90-2.29) | 5.91 (5.59-6.25) | 1.43 (1.27-1.60) |
+| mock | 81 | 1.25 | 1.88 (1.70-2.07) | 1.11 (0.97-1.26) | 2.67 (2.46-2.91) | 1.18 (1.03-1.33) |
+| mock | 81 | 2.50 | 3.38 (3.14-3.64) | 2.46 (2.25-2.68) | 4.37 (4.10-4.66) | 2.42 (2.22-2.64) |
+| normal | 15 | 1.25 | 3.41 (3.17-3.67) | 1.19 (1.05-1.35) | 3.54 (3.29-3.80) | 1.23 (1.08-1.39) |
+| normal | 15 | 2.50 | 5.22 (4.92-5.54) | 2.40 (2.20-2.63) | 5.40 (5.10-5.72) | 2.40 (2.19-2.62) |
+| normal | 45 | 1.25 | 2.14 (1.95-2.35) | 1.44 (1.28-1.61) | 2.23 (2.03-2.44) | 1.44 (1.28-1.61) |
+| normal | 45 | 2.50 | 3.28 (3.04-3.54) | 2.46 (2.26-2.69) | 3.19 (2.95-3.44) | 2.43 (2.23-2.65) |
+| normal | 81 | 1.25 | 1.55 (1.39-1.73) | 1.21 (1.06-1.37) | 1.52 (1.36-1.70) | 1.18 (1.04-1.34) |
+| normal | 81 | 2.50 | 3.15 (2.91-3.40) | 2.56 (2.35-2.79) | 3.17 (2.94-3.43) | 2.56 (2.35-2.78) |
+
+- On normal data t and sign-flip are within 0.2 points of nominal (t 1.19-1.44% at 1.25%, 2.40-2.56% at 2.5%).
+  The shipped interval fails 3.41% and 5.22% at 15 personas and is still above nominal at 81 (1.55%, 3.15%).
+- The mock-shaped null gives the same picture as the pool-free null: shipped above nominal at 45 and 81 personas, t
+  and sign-flip at or below it, sign-flip near 0 at 15.
+
+### C. Power at equal size
+
+Method. Per check and persona count, each rule's cut (the percentile level, |t|, or the flip p) is set so that its
+pool-free size per test is at most nominal, as close as the discrete statistics allow (1.22-1.25% and 2.47-2.50%).
+One cut serves every target of that check. Detection is then counted on the biased runs: 600 seeds x 3 ideas = 1,800
+runs per cell. Rules are compared on the same runs with an exact McNemar test.
+
+Recalibrated per-test alpha, %, so that the pool-free size is at most nominal (the size it gives, %, in brackets).
+
+| Check | Personas | Nominal % | shipped | t | sign-flip |
+|---|---|---|---|---|---|
+| own | 15 | 1.25 | 1.301 (1.24) | 4.057 (1.22) | 6.569 (1.25) |
+| own | 45 | 1.25 | 0.900 (1.24) | 2.156 (1.25) | 2.780 (1.24) |
+| own | 81 | 1.25 | 0.700 (1.22) | 1.406 (1.25) | 1.940 (1.25) |
+| competitor | 15 | 1.25 | 1.101 (1.22) | 3.743 (1.25) | 6.449 (1.24) |
+| competitor | 45 | 1.25 | 0.888 (1.25) | 2.110 (1.25) | 2.710 (1.25) |
+| competitor | 81 | 1.25 | 0.700 (1.24) | 1.415 (1.25) | 2.000 (1.25) |
+| order | 15 | 2.50 | 2.301 (2.47) | 4.600 (2.49) | 12.439 (2.50) |
+| order | 45 | 2.50 | 2.194 (2.50) | 3.489 (2.50) | 4.860 (2.50) |
+| order | 81 | 2.50 | 1.799 (2.50) | 2.682 (2.50) | 3.510 (2.50) |
+
+Pool-free family-wise rate per control at the recalibrated alphas, %.
+
+| Control | Personas | shipped | t | sign-flip |
+|---|---|---|---|---|
+| framing | 15 | 6.74 (6.62-6.87) | 6.88 (6.75-7.00) | 6.95 (6.82-7.08) |
+| framing | 45 | 5.43 (5.31-5.54) | 5.91 (5.79-6.03) | 6.23 (6.11-6.36) |
+| framing | 81 | 4.68 (4.58-4.79) | 5.00 (4.89-5.11) | 5.66 (5.55-5.78) |
+| order | 15 | 6.32 (6.19-6.44) | 6.08 (5.96-6.21) | 6.65 (6.53-6.78) |
+| order | 45 | 5.46 (5.34-5.57) | 5.51 (5.39-5.63) | 6.01 (5.89-6.13) |
+| order | 81 | 4.85 (4.74-4.96) | 5.03 (4.92-5.14) | 5.57 (5.45-5.69) |
+
+framing_flip: share of runs failed, three ideas together (seeds per idea and condition: honest: 1,000; biased: 600), at
+the nominal alphas and at the recalibrated ones: shipped / t / sign-flip.
+
+| Personas | Condition | Nominal alphas | Recalibrated alphas |
+|---|---|---|---|
+| 15 | honest | 0.068 / 0.019 / 0.003 | 0.065 / 0.070 / 0.067 |
+| 15 | sycophancy 0.1 | 0.443 / 0.275 / 0.068 | 0.445 / 0.469 / 0.465 |
+| 15 | sycophancy 0.2 | 0.950 / 0.872 / 0.576 | 0.949 / 0.952 / 0.948 |
+| 45 | honest | 0.059 / 0.023 / 0.021 | 0.046 / 0.050 / 0.047 |
+| 45 | sycophancy 0.1 | 0.894 / 0.815 / 0.778 | 0.859 / 0.888 / 0.889 |
+| 45 | sycophancy 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+| 81 | honest | 0.087 / 0.045 / 0.041 | 0.049 / 0.058 / 0.072 |
+| 81 | sycophancy 0.1 | 0.996 / 0.991 / 0.986 | 0.987 / 0.992 / 0.994 |
+| 81 | sycophancy 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+
+order_wording: share of runs failed, three ideas together (seeds per idea and condition: honest: 1,000; biased: 600), at
+the nominal alphas and at the recalibrated ones: shipped / t / sign-flip.
+
+| Personas | Condition | Nominal alphas | Recalibrated alphas |
+|---|---|---|---|
+| 15 | honest | 0.072 / 0.028 / 0.003 | 0.068 / 0.064 / 0.079 |
+| 15 | order 0.1 | 0.597 / 0.441 / 0.162 | 0.585 / 0.554 / 0.583 |
+| 15 | order 0.2 | 0.982 / 0.940 / 0.748 | 0.978 / 0.969 / 0.971 |
+| 45 | honest | 0.067 / 0.040 / 0.031 | 0.058 / 0.057 / 0.058 |
+| 45 | order 0.1 | 0.932 / 0.907 / 0.880 | 0.926 / 0.929 / 0.932 |
+| 45 | order 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+| 81 | honest | 0.061 / 0.043 / 0.033 | 0.047 / 0.046 / 0.052 |
+| 81 | order 0.1 | 0.998 / 0.997 / 0.997 | 0.996 / 0.997 / 1.000 |
+| 81 | order 0.2 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 |
+
+Detection at the recalibrated alphas, paired on the same runs: difference in share failed (runs only the first rule
+fails : runs only the second fails, exact McNemar p).
+
+| Control | Personas | Condition | t - shipped | sign-flip - shipped | t - sign-flip |
+|---|---|---|---|---|---|
+| framing | 15 | sycophancy 0.1 | +0.024 (55:12, p < 0.001) | +0.020 (61:25, p < 0.001) | +0.004 (23:16, p 0.337) |
+| framing | 15 | sycophancy 0.2 | +0.003 (8:3, p 0.227) | -0.001 (12:13, p 1.000) | +0.003 (10:4, p 0.180) |
+| framing | 45 | sycophancy 0.1 | +0.028 (65:14, p < 0.001) | +0.030 (84:30, p < 0.001) | -0.002 (16:19, p 0.736) |
+| framing | 45 | sycophancy 0.2 | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) |
+| framing | 81 | sycophancy 0.1 | +0.006 (11:1, p 0.006) | +0.008 (16:2, p 0.001) | -0.002 (1:5, p 0.219) |
+| framing | 81 | sycophancy 0.2 | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) |
+| order | 15 | order 0.1 | -0.031 (29:84, p < 0.001) | -0.002 (107:110, p 0.892) | -0.029 (77:129, p < 0.001) |
+| order | 15 | order 0.2 | -0.009 (4:20, p 0.002) | -0.007 (10:23, p 0.035) | -0.002 (15:18, p 0.728) |
+| order | 45 | order 0.1 | +0.004 (12:5, p 0.143) | +0.007 (25:13, p 0.073) | -0.003 (11:16, p 0.442) |
+| order | 45 | order 0.2 | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) |
+| order | 81 | order 0.1 | +0.001 (2:0, p 0.500) | +0.004 (7:0, p 0.016) | -0.003 (0:5, p 0.062) |
+| order | 81 | order 0.2 | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) | +0.000 (0:0, p 1.000) |
+
+Measured:
+
+- Framing, sycophancy 0.1: at equal per-test size t detects 2.4, 2.8 and 0.6 points more than the shipped rule at
+  15, 45 and 81 personas (McNemar p < 0.001, < 0.001, 0.006); sign-flip 2.0, 3.0 and 0.8 points more.
+- Order 0.1 at 15 personas: t detects 3.1 points less than the shipped rule (0.554 against 0.585, p < 0.001);
+  sign-flip the same (-0.2 points, p 0.892). Order 0.2 at 15: t -0.9 points (p 0.002), sign-flip -0.7 (p 0.035).
+  On order at 45 and 81 personas the three are within 0.7 points.
+- A 0.2 bias at 45 and 81 personas is caught in every run by every rule, at both sets of alphas.
+- At the shipped alphas the shipped rule leads at 15 personas (framing 0.1: 0.443 against t 0.275 and sign-flip
+  0.068; order 0.1: 0.597 against 0.441 and 0.162). That lead comes with its excess size (pool-free 7.15% and 6.58%
+  per control against t 2.21% and 2.67%).
+
+Limits:
+
+- Equal size per test is not equal size per control. At the recalibrated alphas the pool-free rates per control are
+  4.7-7.0% and differ by up to 1.0 point between rules (framing at 81: shipped 4.68%, t 5.00%, sign-flip 5.66%).
+  The probe's tests have a higher size than the top offers' given their shifts, and weigh 1/2 in a control but 1/4
+  in the calibration. Where t gains on framing, its rate per control is 0.1-0.5 points higher, less than the gain.
+- The recalibrated alphas fit the mock's score steps (sign-flip needs 6.5-12.4% per test at 15 personas). They show
+  the power at equal size; they are not a rule to ship.
 
 ### Commands
 
@@ -748,20 +957,46 @@ From the worktree root, with `S` a directory outside git:
 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_o22.py collect \
   --first-seeds 2000 3000 4000 --seeds 200 --out $S/o22_honest.jsonl.gz
 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_o22.py collect \
+  --first-seeds 5000 6000 --seeds 200 --out $S/o22_honest_b56.jsonl.gz
+PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_o22.py collect \
   --first-seeds 2000 3000 4000 --seeds 200 --conds sycophancy:0.1 sycophancy:0.2 order:0.1 order:0.2 \
   --procs 3 --out $S/o22_biased.jsonl.gz
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python \
-  scripts/control_o22.py analyse $S/o22_honest.jsonl.gz $S/o22_biased.jsonl.gz \
+  scripts/control_o22.py analyse $S/o22_honest.jsonl.gz $S/o22_honest_b56.jsonl.gz $S/o22_biased.jsonl.gz \
   --out notes/control_rules_o22.json --procs 4
 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_o22.py render notes/control_rules_o22.json
-PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python -m pytest -q tests/test_control_o22.py
+OPENBLAS_NUM_THREADS=1 .venv/bin/python -m pytest -q tests/test_control_o22.py
 ```
 
-Without `OPENBLAS_NUM_THREADS=1`, the analysis slowed many times over while other processes ran.
+`render` prints every table in this section from the JSON. Without `OPENBLAS_NUM_THREADS=1` the analysis slowed many
+times over on several processes.
 
 ### Not done
 
-- Power at an equal false-alarm rate (size-adjusted) for the shipped and t rules.
-- A studentized bootstrap interval.
-- Intervals over runs that allow for shared personas between runs.
-- Real model calls. All numbers are from the mock with the neural scorer.
+- A studentized (bootstrap-t) interval.
+- Calibration to equal size per control instead of per test.
+- A cause for the extra spread between blocks on order. None was found (see A).
+- Biased runs on blocks 5000 and 6000, and bias sizes other than 0.1 and 0.2.
+- Real model calls. Every number here is from the mock.
+- The clean-null mock below. It needs a change under `src/`.
+
+### Recommendation
+
+- Propose the t interval (mean +/- t(n - 1) x sd / sqrt(n)) at the shipped Bonferroni alphas, in place of the
+  percentile bootstrap. On the pool-free null it fails 0.37-0.93% per framing test (nominal 1.25%), 0.97-2.42% per
+  order test (2.5%) and 2.2-4.8% per control, against 6.1-7.2% for the shipped rule. On normal null data it is
+  within 0.2 points of nominal. At equal size it detects within 3.1 points of the shipped rule: up to 2.8 more on
+  framing, up to 3.1 less on order at 15 personas.
+- Know its cost on the mock: at the shipped alphas and 15 personas it catches a 0.1 framing bias in 27.5% of runs
+  against 44.3%, and a 0.1 order bias in 44.1% against 59.7%. From 45 personas it catches 0.815-0.997 of 0.1 biases
+  and every 0.2 bias. If a run must catch small biases, use 45 personas or more.
+- Do not adopt BCa (8.6-13.1% per control) or the recalibrated alphas (fitted to the mock's score steps). Sign-flip
+  is exact by construction, but on the mock's sparse shifts it is too weak at 15 personas (0.068 of 0.1 framing
+  biases caught).
+- The mock cannot tell us the real model's shift shape (in the mock 18.4% of per-persona shifts are nonzero, in 8
+  step sizes), whether a real re-run and a framed ask are exchangeable (the null itself), real bias sizes, or why order
+  blocks differ here. Every count over seeds is conditional on one persona pool.
+- Clean null, as a proposal only (it changes `src/ideasim/sim.py`): give MockSim an optional draw seed, mixed into
+  the key of its sampling-noise draw, and have `control_power.run_report` pass the run seed. A persona that comes
+  back in another seed then gets fresh draws, so false-alarm counts over seeds measure size on the per-persona null
+  with no pool means. Off by default, so existing tests and fixtures do not change.
