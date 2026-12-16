@@ -99,6 +99,22 @@ Ask the owner before a real run, as for any spending. Use the same seeds and bud
 is no passing real-model baseline yet. Every row above predates the planner's split into blockers and caveats (O20,
 2026-12-16): its "planner problems" were one list, and any of them failed the seed.
 
+### The planner alone, after the split into blockers and caveats (O20, 2026-12-16)
+
+`scripts/planner_probe.py runs/model-check/o20`: the real planner (claude-opus-5-5) on each input, seeds 0, 1 and 2,
+recorded to `runs/model-check/o20/o20.rec.jsonl`. The pass rule was fixed before the calls (`notes/open-items.md`
+O20): the old fixture gives a blocker on every seed, and the model check's task gives none on any seed.
+
+| input | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|
+| old fixture (pocket-bookkeeper on demo_population) | 2 blockers, 6 caveats | 1 blocker, 7 caveats | 1 blocker, 5 caveats |
+| the model check's task (solo-bookkeeping) | 0 blockers, 6 caveats | 0 blockers, 6 caveats | 0 blockers, 5 caveats |
+
+Passed: $0.40 at list price, 27,952 tokens, 25 to 31 s a call. Every old-fixture blocker is the problem the first
+run found: no grounding column picks out the buyer the brief names (seed 0 adds the offers' uneven framing). The six
+calls wrote 0 cache tokens, which confirms O18 on real calls. Replaying the recording through the committed script
+(`--backend recorded:runs/model-check/o20/o20.rec.jsonl`) gives the same rows and exit 0.
+
 ### The first run, on the old fixture (seed 0)
 
 It failed for two reasons, neither of them the model's:
