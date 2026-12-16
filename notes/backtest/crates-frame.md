@@ -284,5 +284,13 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
 - **Labels:** y and S are final for all 252 labelled crates. Ten raw-download sensitivity labels wait for the
   2026-09-17 archive file (due 2026-12-17 23:30 UTC); none changes y.
 - **Split seed:** 20261217, written here before labels are joined to briefs.
+- **Blind read (7.6), 2026-12-16:** two readers in separate contexts, each given only `blind/read.md` (stage and
+  downloads hidden), judged the 20 drawn candidates. They agreed on all 20: 18 real offers, 2 not. orasust covers
+  only the oras subset one project's publication pipeline needs, a CI helper for that project. mangel encodes one
+  company's internal rules for Swedish product data, for its own app. The rules call both eligible, so these are
+  the recorded disagreements (2 of 20). No rule changes. `blind/read.json` sha256 `40b5dab8…7e58d28`.
+- **Briefs wait for the labels.** The briefs stage builds items only from `labels_complete.jsonl`, which the labels
+  stage writes once the ten raw sensitivity labels above are in. So briefs and the leak probe run after
+  2026-12-17 23:30 UTC.
 - **SPDX texts** for packages without a licence file: npm spdx-license-list 6.12.0 (CC0-1.0), integrity checked,
   in `private/backtest/spdx-texts/` with its source note.
