@@ -349,3 +349,104 @@ def test_block_perm_leaves_each_block_out_in_turn():
     want = o.block_perm_test(F[keep], np.where(labels[keep] == 2, 1, 0), 2, perms=500)["p_perm"]
     assert res["control|framing_flip|shipped"]["without"]["3000-3199"] == want
     assert set(res["control|framing_flip|shipped"]["without"]) == set(blocks)
+
+
+# --- added after the O22 verifier's mutation run: formulas the notes rely on ---
+
+
+def test_t_interval_is_mean_plus_minus_t_times_the_sample_sd_over_root_n():
+    # 1..5: mean 3, sample sd sqrt(10 / 4), so sd / sqrt(5) = sqrt(0.5); t(0.975, 4) = 2.776445 from a t table
+    lo, hi = o.t_interval([1.0, 2.0, 3.0, 4.0, 5.0], 0.05)
+    assert (lo, hi) == (pytest.approx(3 - 2.776445 * math.sqrt(0.5), abs=1e-5),
+                        pytest.approx(3 + 2.776445 * math.sqrt(0.5), abs=1e-5))
+    d = [1.17, 1.17, -0.72] + [0.0] * 8  # mock-like shifts, 11 personas: t(0.975, 10) = 2.228139
+    m = sum(d) / 11
+    se = math.sqrt(sum((x - m) ** 2 for x in d) / 10) / math.sqrt(11)
+    lo, hi = o.t_interval(d, 0.05)
+    assert (lo, hi) == (pytest.approx(m - 2.228139 * se, abs=1e-5), pytest.approx(m + 2.228139 * se, abs=1e-5))
+
+
+def test_pool_free_sign_flip_p_counts_the_draw_itself():
+    # p = (1 + flips with |sum| >= |draw sum|) / (N_FLIP + 1): a draw no flip can fall below has p exactly 1
+    one = o.pool_free_test((np.r_[0.72, np.zeros(14)], 0.025, 3, 20, 4))
+    assert one["stat"]["signflip"].tolist() == [1.0] * 20  # one nonzero shift: every flip ties the draw
+    d = np.r_[1.0, 1.0, np.zeros(13)]
+    res = o.pool_free_test((d, 0.025, 3, 40, 6))
+    rng = np.random.default_rng(6)
+    opposite = 0
+    for j in range(40):
+        s = np.abs(d) * (rng.integers(0, 2, d.size) * 2.0 - 1.0)
+        p = res["stat"]["signflip"][j]
+        if s.sum() == 0:  # opposite signs: |sum| 0, the smallest any flip can give
+            opposite += 1
+            assert p == 1.0
+        else:  # one sign: |sum| 2, which half the flips reach
+            assert 0.45 < p < 0.55
+        assert res["fail"]["signflip"][j] == (p <= 0.025)
+    assert 0 < opposite < 40
+
+
+def test_pool_free_shipped_rule_cuts_the_bootstrap_at_alpha_over_two():
+    d = np.r_[np.full(5, 1.17), np.full(4, -0.72), np.full(3, 1.0), np.zeros(3)]
+    res = o.pool_free_test((d, 0.2, 77, 60, 8))  # a wide alpha, so some draws' attained level is in [alpha, 2 alpha)
+    assert res["mismatch"] == 0
+    rng = np.random.default_rng(8)
+    window = 0
+    for j in range(60):
+        s = np.abs(d) * (rng.integers(0, 2, d.size) * 2.0 - 1.0)
+        assert res["fail"]["shipped"][j] == (not o.holds_zero(*o.shipped_interval(s, 0.2, 77)))
+        lo, hi = np.quantile(o.boot_means(s, 77), [0.2, 0.8])
+        window += o.holds_zero(*o.shipped_interval(s, 0.2, 77)) != o.holds_zero(lo, hi)
+    assert window > 0  # some draws hold 0 at [alpha / 2, 1 - alpha / 2] and not at [alpha, 1 - alpha]
+
+
+def test_bca_counts_ties_at_the_estimate_as_half():
+    # 500 bootstrap means below the estimate, 1,000 equal to it, 500 above: with ties counted half, z0 = 0; the
+    # shifts are symmetric, so the acceleration is 0 too, and BCa is the percentile interval
+    d = np.array([-1.0, 0.0, 1.0])
+    boots = np.r_[np.linspace(-1.0, -0.01, 500), np.zeros(1000), np.linspace(0.01, 1.0, 500)]
+    lo, hi = o._bca_from(d, boots, 0.05)
+    want = np.quantile(boots, [0.025, 0.975])
+    assert (lo, hi) == (pytest.approx(want[0]), pytest.approx(want[1]))
+    assert lo < 0 < hi
+
+
+def _pool_free_rows(runs=8, n=15):
+    """One idea's honest runs whose tests are all 0 except the top offer's own framing and both order tests, which
+    have 15 distinct shift sizes (so a share of sign draws fails, and the statistics rarely tie)."""
+    rows = [_row("pocket-bookkeeper.md", 2000 + i, n=n) for i in range(runs)]
+    sizes = [[i, 0.5 + 0.07 * i] for i in range(n)]
+    for r in rows:
+        for t in r["tests"]:
+            if (t["check"], t["target"]) == ("framing-own", TOP) or t["check"] == "order-wording":
+                t["nz"], t["shift"] = sizes, float(np.mean([v for _, v in sizes]))
+    return rows
+
+
+def test_pool_free_family_fails_a_run_draw_when_any_of_its_tests_fails():
+    out = o.pool_free(_pool_free_rows(), o.nominal_split(), draws=100, procs=1)
+    fam = out["family"]["framing_flip|pocket-bookkeeper.md|15"]
+    one = out["by_target"]["framing-own|top|pocket-bookkeeper.md|15"]  # the control's only test that can fail
+    for rule in o.RULES:
+        assert fam[rule] == {"k": one[rule]["k"], "n": 8 * 100}
+    assert all(fam[rule]["k"] > 0 for rule in o.RULES)
+    order = out["family"]["order_wording|pocket-bookkeeper.md|15"]  # two tests that can fail, drawn independently
+    probe = out["by_target"]["order-wording|probe|15"]
+    top = out["by_target"]["order-wording|top|pocket-bookkeeper.md|15"]
+    for rule in o.RULES:
+        assert max(probe[rule]["k"], top[rule]["k"]) <= order[rule]["k"] <= probe[rule]["k"] + top[rule]["k"]
+    assert order["bca"]["k"] > max(probe["bca"]["k"], top["bca"]["k"])
+    assert out["family"]["framing_flip|15"] == fam  # one idea: the pooled rate is that idea's
+
+
+def test_pool_free_recalibrated_size_is_at_most_the_nominal_alpha():
+    nominal = o.nominal_split()
+    out = o.pool_free(_pool_free_rows(), nominal, draws=100, procs=1)
+    for ch in o.CHECKS:
+        alpha = nominal[o.control_of(ch)]["per_test_alpha"]
+        for rule in o.STAT_RULES:
+            size = out["calibration"][f"{ch}|15"][rule]["size"]
+            assert size["n"] == 16 * 100  # 8 top-offer tests and 8 probe tests, 100 draws each
+            assert size["k"] <= alpha * size["n"]
+    for ch, k in (("framing-own", 20), ("order-wording", 40)):  # distinct statistics: exactly alpha x 1,600
+        assert [out["calibration"][f"{ch}|15"][rule]["size"]["k"] for rule in o.STAT_RULES] == [k] * 3

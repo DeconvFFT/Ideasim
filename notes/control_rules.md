@@ -426,6 +426,9 @@ Measured:
   and at or below nominal per test in all 9 cells. Sign-flip fails 0.2-3.7%; BCa 8.6-13.1%.
 - At equal pool-free size per test, the three rules detect a bias within 3.1 points of each other. t detects 0.6 to
   2.8 points more than the shipped rule on a 0.1 framing bias, and 0.9 to 3.1 points less on order at 15 personas.
+  At 15 personas that holds for sign-flip only as a randomized test. The exact sign-flip test cannot reach nominal
+  size there (at most 0.50-0.57% per framing test and 1.59% per order test), and at that size it detects 9.2 points
+  less than the shipped rule on a 0.1 framing bias and 5.8 points less on a 0.1 order bias (section C).
 - All seeds draw from one fixed pool of personas: 600, 1,800 and 3,240 at 15, 45 and 81 personas. Blocks 4000-6000
   add none. Each persona has one fixed shift per test. So every count over seeds is conditional on that pool.
 - For order, the five blocks differ more than chance, even allowing for the links between cells: the seed-shuffle
@@ -442,7 +445,7 @@ Inferred:
   That is the pool's effect plus run-to-run noise, in both directions. It does not explain the shipped rule's excess,
   which is there on the pool-free null.
 - No rule detects more at equal size everywhere. The size gap at the shipped alphas (shipped 6.1-7.2% against t
-  2.2-4.8% per control) is larger than any power gap at equal size (at most 3.1 points).
+  2.2-4.8% per control) is larger than any power gap between them at equal size (at most 3.1 points).
 
 ### What the first write-up got wrong
 
@@ -477,11 +480,16 @@ The text at e076324 said these things. Each is replaced by a measurement here.
   on 4 processes; the analysis takes about 9 minutes.
 - It is the shipped rule. The recomputed verdict equals the run's report in every test, or the analysis stops. The
   per-test alphas are read from `src/ideasim/controls.py`: framing 1.25% for each of 4 tests, order 2.5% for each of 2.
-- The probe's tests are the same in all three ideas (same personas, shifts and verdict in 3,000 of 3,000 seed and size
-  pairs). So in every per-test count the probe is counted once.
+- The probe's tests are the same in all three ideas: same personas, signs and verdict in 3,000 of 3,000 seed and size
+  pairs. Their shift values are not identical: they differ by up to 5.4e-4 per persona, and 652 of the 9,000 probe
+  test triples (3 checks x 3,000 pairs) are bit-identical. So in every per-test count the probe is counted once.
 - The rules: `shipped` is the percentile bootstrap of `src/ideasim`; `t` is mean +/- t(n - 1) x sd / sqrt(n) at the
   same level; `BCa` uses the shipped draws; `sign-flip` is a paired randomization test, 10,000 flips, failing when
   p <= alpha. All intervals in the tables are 95%.
+- BCa's z0 counts the bootstrap means equal to the estimate as half below it (`_bca_from` in the script); the
+  acceleration comes from the jackknife. The textbook z0 counts only the means strictly below. On the pool-free null
+  it gives BCa 3.2-6.3% per test and 8.8-16.2% per control (two independent 50-draw reruns), against 2.6-5.1% and
+  8.6-13.1% with ties counted half. Either way BCa is above nominal, so the conclusion not to adopt it holds.
 - Raw numbers: `notes/control_rules_o22.json`. The per-run shifts (30,600 runs) are kept outside git.
 
 ### A. False alarms per seed block
@@ -721,6 +729,13 @@ cell. The intervals cover the Monte Carlo error given these sizes, not how the s
 Widths: at most 0.19 points per test and 0.34 per control (three ideas together). The per-idea table is coarser
 (50,000 run draws per cell): widths up to 0.52 points (shipped) and 0.68 (BCa).
 
+The per-control intervals (three ideas together, at the nominal and the recalibrated alphas) treat the 150,000 run
+draws per cell as independent. They are not: the probe's sign draws are shared by the three ideas' runs of a seed, so
+these intervals understate the Monte Carlo error. Independent reruns of the shipped rule on framing gave 7.56% and
+7.48% at 81 personas (50 draws each) and 7.29% (200 draws), against 7.24% (7.11-7.37) here; and 6.98% (50 draws) and
+7.00% (200 draws) at 15 personas, against 7.15% (7.02-7.28). Four of the five fall outside. Per test the probe is
+counted once, and per idea no run shares a draw with another, so those intervals do not have this problem.
+
 Pool-free size per test, %: honest tests' shift sizes with random signs, 4,000 tests x 50 draws per cell
 (the probe once). 95% Wilson interval over tests x draws.
 
@@ -869,6 +884,17 @@ Recalibrated per-test alpha, %, so that the pool-free size is at most nominal (t
 | order | 45 | 2.50 | 2.194 (2.50) | 3.489 (2.50) | 4.860 (2.50) |
 | order | 81 | 2.50 | 1.799 (2.50) | 2.682 (2.50) | 3.510 (2.50) |
 
+At 15 personas the sign-flip column is a randomized test, not the exact one. With m nonzero shifts the exact p is a
+multiple of 1/2^m, and m nonzero shifts of one sign give p = 2/2^m: 6.25% at m = 5, 12.5% at m = 4. Cut just below
+6.25% (framing) and 12.5% (order), the exact test's pool-free size is 0.50% (own) and 0.57% (competitor) per framing
+test and 1.59% per order test; cut at them, 1.29%, 1.45% and 3.77%. So at 15 personas it cannot reach nominal size:
+its best size at or below nominal is 0.50-0.57% per framing test and 1.59% per order test. The recalibrated
+sign-flip reaches 1.24-1.25% and 2.50% only because its 10,000-flip Monte Carlo p scatters across each atom (sd
+about 0.24 points at 6.25%), so a cut such as 6.569% fails a random share of the tests at that atom. At its own best
+cuts (6.10% own, 6.05% competitor, 12.30% order) the exact test detects 0.353 of the runs with a 0.1 sycophancy bias
+and 0.527 with a 0.1 order bias at 15 personas, against the 0.465 and 0.583 below. At 45 and 81 personas its best
+size is 1.23-1.25% per framing test and 2.49-2.50% per order test, close to nominal.
+
 Pool-free family-wise rate per control at the recalibrated alphas, %.
 
 | Control | Personas | shipped | t | sign-flip |
@@ -931,11 +957,17 @@ fails : runs only the second fails, exact McNemar p).
 Measured:
 
 - Framing, sycophancy 0.1: at equal per-test size t detects 2.4, 2.8 and 0.6 points more than the shipped rule at
-  15, 45 and 81 personas (McNemar p < 0.001, < 0.001, 0.006); sign-flip 2.0, 3.0 and 0.8 points more.
-- Order 0.1 at 15 personas: t detects 3.1 points less than the shipped rule (0.554 against 0.585, p < 0.001);
-  sign-flip the same (-0.2 points, p 0.892). Order 0.2 at 15: t -0.9 points (p 0.002), sign-flip -0.7 (p 0.035).
-  On order at 45 and 81 personas the three are within 0.7 points.
-- A 0.2 bias at 45 and 81 personas is caught in every run by every rule, at both sets of alphas.
+  15, 45 and 81 personas (McNemar p < 0.001, < 0.001, 0.006); the recalibrated sign-flip 2.0, 3.0 and 0.8 points
+  more. At 15 personas that sign-flip is the randomized one (above); the exact test at its best cut detects 0.353,
+  9.2 points less than the shipped rule's 0.445.
+- Order 0.1 at 15 personas: t detects 3.1 points less than the shipped rule (0.554 against 0.585, p < 0.001); the
+  recalibrated sign-flip about as much as the shipped rule (-0.2 points, p 0.892), and the exact sign-flip test at its
+  best cut 0.527, 5.8 points less. Order 0.2 at 15: t -0.9 points (p 0.002), sign-flip -0.7 (p 0.035). On order at
+  45 and 81 personas the three are within 0.7 points.
+- The sign-flip caveat does not change the comparison of t with the shipped rule, which uses no sign-flip p, or the
+  recommendation below.
+- A 0.2 bias at 45 and 81 personas is caught in every run by every rule, at both sets of alphas: 1,800 of 1,800 runs
+  in each of the four cells (`power` in the JSON; a recount from the kept shifts agrees).
 - At the shipped alphas the shipped rule leads at 15 personas (framing 0.1: 0.443 against t 0.275 and sign-flip
   0.068; order 0.1: 0.597 against 0.441 and 0.162). That lead comes with its excess size (pool-free 7.15% and 6.58%
   per control against t 2.21% and 2.67%).
@@ -990,9 +1022,9 @@ times over on several processes.
 - Know its cost on the mock: at the shipped alphas and 15 personas it catches a 0.1 framing bias in 27.5% of runs
   against 44.3%, and a 0.1 order bias in 44.1% against 59.7%. From 45 personas it catches 0.815-0.997 of 0.1 biases
   and every 0.2 bias. If a run must catch small biases, use 45 personas or more.
-- Do not adopt BCa (8.6-13.1% per control) or the recalibrated alphas (fitted to the mock's score steps). Sign-flip
-  is exact by construction, but on the mock's sparse shifts it is too weak at 15 personas (0.068 of 0.1 framing
-  biases caught).
+- Do not adopt BCa (8.6-13.1% per control; 8.8-16.2% with the textbook z0) or the recalibrated alphas (fitted to the
+  mock's score steps). Sign-flip is exact by construction, but on the mock's sparse shifts it is too weak at 15
+  personas (0.068 of 0.1 framing biases caught).
 - The mock cannot tell us the real model's shift shape (in the mock 18.4% of per-persona shifts are nonzero, in 8
   step sizes), whether a real re-run and a framed ask are exchangeable (the null itself), real bias sizes, or why order
   blocks differ here. Every count over seeds is conditional on one persona pool.
