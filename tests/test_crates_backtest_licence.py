@@ -123,6 +123,27 @@ def test_size_limits_stop_a_package_before_it_is_unpacked(tmp_path, monkeypatch)
         check(tmp_path / "c", body=b"not an archive")
 
 
+def test_the_package_size_and_member_limits_stop_the_check_and_their_edges_pass(tmp_path, monkeypatch):
+    files = {"LICENSE": MIT, "Cargo.toml": TOML, "a.rs": "a", "b.rs": "b"}
+    body = package(files)
+    monkeypatch.setattr(LC, "MAX_PACKAGE_BYTES", len(body))
+    assert check(tmp_path / "a", body=body)[0]["check"] == "match"
+    monkeypatch.setattr(LC, "MAX_PACKAGE_BYTES", len(body) - 1)
+    with pytest.raises(LC.LicenceError, match=f"package is {len(body)} bytes"):
+        check(tmp_path / "b", body=body)
+    monkeypatch.setattr(LC, "MAX_PACKAGE_BYTES", 10 ** 9)
+    monkeypatch.setattr(LC, "MAX_MEMBERS", 4)
+    assert check(tmp_path / "c", files)[0]["check"] == "match"
+    with pytest.raises(LC.LicenceError, match="4 files"):
+        check(tmp_path / "d", {**files, "c.rs": "c"})
+
+
+@pytest.mark.parametrize("declared, used", [("Apache-2.0 OR MIT", "MIT"), ("Apache-2.0/MIT", "MIT"),
+                                            ("(Zlib OR Apache-2.0) AND mit", "mit"), ("Zlib OR Apache-2.0", "Zlib")])
+def test_mit_is_used_wherever_it_is_offered_else_the_first_permissive_id(declared, used):
+    assert LC.used_under(declared) == used
+
+
 def test_a_missing_package_stops_the_check(tmp_path):
     clock = FakeClock()
     client = Client(tmp_path, transport=FakeRegistry(clock), clock=clock)

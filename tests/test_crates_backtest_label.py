@@ -227,6 +227,15 @@ def test_sensitivity_labels_and_the_spike_flag(tmp_path):
     assert f["spike"] == {"top3_S": 90, "flag": False}
 
 
+@pytest.mark.parametrize("rest, flag", [([10] * 30, False), ([10] * 29 + [9], True)])
+def test_the_spike_flag_needs_more_than_half_of_s_on_three_dates(tmp_path, rest, flag):
+    reg, client, _ = setup(tmp_path)
+    reg.add("half", [("0.1.0", "2026-10-01T10:00:00Z")])
+    reg.set_daily("half", "0.1.0", "2026-10-01", [0, 0, 0, 100, 100, 100] + rest)  # 10-01..10-03 are spike days
+    x = L.Labeler(client)(SimpleNamespace(name="half"))
+    assert (x["y"], x["S"], x["spike"]) == (1, 300 + sum(rest), {"top3_S": 300, "flag": flag})  # 300 of 600 is half
+
+
 def test_the_thresholds_are_inclusive_and_a_version_of_the_last_day_counts_in_raw(tmp_path):
     reg, client, _ = setup(tmp_path)  # D0 = 10-01, every horizon date in the API window
     for name, daily in {"edge": [0, 0, 0, 500], "s1650": [0, 0, 0, 1650], "raw1000": [1000]}.items():

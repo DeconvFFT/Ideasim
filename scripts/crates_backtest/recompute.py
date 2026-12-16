@@ -1,7 +1,7 @@
 """The reproducibility check of frame section 5: recompute every label from the archive alone, once it covers them.
 
-Run it after the archive file of every horizon date exists: for the core window that is after 2027-03-14 (the last
-horizon date, 2026-12-12, plus 91 days, 23:30 UTC). It refuses to start earlier and says from when it can run. It reads
+Run it after the archive file of every horizon date exists: for the core window that is from 2027-03-13 23:30 UTC
+(the last horizon date, 2026-12-12, plus 91 days). It refuses to start earlier and says from when it can run. It reads
 each labelled crate's versions from the stored crate record, fetches each needed archive day once (kept in the raw
 store with its sha256), and reports every crate whose S or raw count differs from its label.
 """

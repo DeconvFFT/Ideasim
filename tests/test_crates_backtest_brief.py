@@ -3,6 +3,8 @@
 All README text here is made up for the tests."""
 import re
 
+import pytest
+
 from crates_fakes import ENGLISH
 from crates_backtest import brief as B
 from crates_backtest import rules_v2 as R
@@ -56,3 +58,12 @@ def test_the_text_is_capped_at_6000_characters_at_a_line_boundary():
 
 def test_the_markdown_is_the_same_function_rule_i4b_reads():
     assert B.html_to_md is R.html_to_md
+
+
+@pytest.mark.parametrize("extra, truncated", [(0, False), (1, True)])
+def test_the_cap_is_exactly_6000_characters(monkeypatch, extra, truncated):
+    md = ("x" * 99 + "\n") * 60 + "y" * extra  # 6,000 characters, then one more
+    monkeypatch.setattr(B, "html_to_md", lambda html: md)
+    t = make("<p>stand-in</p>").text
+    assert ("[README truncated]" in t) is truncated
+    assert ("x" * 99 + "\n") * 59 + "x" * 99 + ("\n\n[README truncated]\n" if truncated else "\n") in t
