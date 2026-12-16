@@ -340,8 +340,8 @@ For seeds 0 and 2 the verdicts are the same with the intervals saved in their re
 
 - M1 can turn a failure into a caveat only when the whole interval is narrower than the margin: it must exclude 0
   and stay under the margin. At 15 personas the intervals are about as wide as the margin.
-- At 45 and 81 personas on the mid-scale idea, every rule caught 0.99 to 1.00 of biases of 0.2 and more. Those move
-  the score past the margin.
+- At 45 and 81 personas on the mid-scale idea, the shipped rule and M1 caught biases of 0.2 and more in all 200
+  runs, and M2 in 198 to 200. Those move the score past the margin.
 - A 0.1 bias moves the score less than the margin. At 45 and 81 personas the shipped rule caught it in 194 to 200
   of 200 runs, M1 in 191 to 198, M2 in 59 to 84. The rest became caveats.
 - Honest false alarms at 81 personas fell from 21 to 11 runs in 200 (framing) and from 11 to 1 (order) under M1, and
