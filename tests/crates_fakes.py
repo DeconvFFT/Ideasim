@@ -198,3 +198,190 @@ class FakeCratesWorld:
         self.gh_calls.append(argv[-1])
         repos = [t.removeprefix("repo:").lower() for t in argv[-1].removeprefix("q=").split() if t.startswith("repo:")]
         return 0, gh_response([self.gh[r] for r in repos if r in self.gh]), b""
+
+
+def semver_key(num):
+    core = num.split("+")[0].split("-")[0]
+    return tuple(int(x) for x in core.split("."))
+
+
+class FakeRegistry:
+    """Made-up crates served the way crates.io serves downloads (frame section 5).
+
+    - `/api/v1/crates/<name>/downloads` itemises the 5 newest versions by version number and lumps the rest into
+      `meta.extra_downloads`, for dates from today - 89 to today (today taken from `clock`).
+    - `/api/v1/crates/<name>/<num>/downloads` gives one version's own rows for the same dates.
+    - `https://static.crates.io/archive/version-downloads/<date>.csv` exists from <date> + 91 days, 23:30 UTC.
+    - `https://static.crates.io/crates/<name>/<name>-<num>.crate` serves `packages[(name, num)]` if set.
+    `daily[(name, num)]` maps an ISO date to that version's downloads."""
+
+    def __init__(self, clock):
+        import datetime as dt
+        self._dt, self.clock = dt, clock
+        self.crates, self.daily, self.packages, self.rdeps, self.calls = {}, {}, {}, {}, []
+        self._next_id = 5000
+
+    def add(self, name, versions, repo=None, bins=None, desc="Finds stale files in a project.", pub_id=7):
+        """versions: [(num, created ISO time), ...]; the earliest is the first version."""
+        vs = []
+        for num, created in versions:
+            self._next_id += 1
+            vs.append(version(crate=name, num=num, created=created, vid=self._next_id, bins=bins, desc=desc,
+                              repo=repo or f"https://github.com/o-{name}/{name}", pub_id=pub_id))
+        self.crates[name] = detail(name, versions=vs)
+        return {v["num"]: v["id"] for v in vs}
+
+    def set_daily(self, name, num, start, values):
+        d = self._dt.date.fromisoformat(start)
+        rows = self.daily.setdefault((name, num), {})
+        for i, n in enumerate(values):
+            rows[(d + self._dt.timedelta(days=i)).isoformat()] = n
+
+    def _rows(self, name, num, lo, hi):
+        vid = next(v["id"] for v in self.crates[name]["versions"] if v["num"] == num)
+        return [{"version": vid, "downloads": n, "date": t}
+                for t, n in sorted(self.daily.get((name, num), {}).items()) if lo <= t <= hi and n]
+
+    def __call__(self, url, headers):
+        import json
+        from urllib.parse import unquote, urlsplit
+        dt = self._dt
+        self.calls.append(url)
+        now = self.clock.now()
+        today = now.date()
+        lo, hi = (today - dt.timedelta(days=89)).isoformat(), today.isoformat()
+        p = urlsplit(url)
+        if p.hostname == "static.crates.io" and p.path.startswith("/archive/version-downloads/"):
+            t = dt.date.fromisoformat(p.path.rsplit("/", 1)[1].removesuffix(".csv"))
+            if now < dt.datetime.combine(t + dt.timedelta(days=91), dt.time(23, 30), dt.timezone.utc):
+                return 404, b"<Error><Code>NoSuchKey</Code></Error>"
+            out = ["version_id,downloads"]
+            for (name, num), rows in sorted(self.daily.items()):
+                n = rows.get(t.isoformat(), 0)
+                if n:
+                    vid = next(v["id"] for v in self.crates[name]["versions"] if v["num"] == num)
+                    out.append(f"{vid},{n}")
+            out.append("999999999,123456")  # another crate's version
+            return 200, ("\n".join(out) + "\n").encode()
+        if p.hostname == "static.crates.io" and p.path.startswith("/crates/"):
+            _, _, name, file = p.path.split("/")
+            num = unquote(file).removeprefix(name + "-").removesuffix(".crate")
+            body = self.packages.get((name, num))
+            return (200, body) if body is not None else (404, b"Not Found")
+        parts = p.path.split("/")
+        name = parts[4] if len(parts) > 4 else None
+        if name not in self.crates:
+            return 404, b'{"errors": [{"detail": "Not Found"}]}'
+        rec = self.crates[name]
+        if len(parts) == 5:  # all-time downloads up to today, as the record shows them
+            rec["crate"]["downloads"] = sum(n for (c, _), rows in self.daily.items() if c == name
+                                            for t, n in rows.items() if t <= hi)
+            return 200, json.dumps(rec).encode()
+        if len(parts) == 6 and parts[5] == "downloads":
+            nums = sorted((v["num"] for v in rec["versions"]), key=semver_key, reverse=True)
+            rows = [r for n in nums[:5] for r in self._rows(name, n, lo, hi)]
+            extra = {}
+            for n in nums[5:]:
+                for r in self._rows(name, n, lo, hi):
+                    extra[r["date"]] = extra.get(r["date"], 0) + r["downloads"]
+            return 200, json.dumps({"version_downloads": rows, "meta": {"extra_downloads": [
+                {"date": t, "downloads": n} for t, n in sorted(extra.items())]}}).encode()
+        if len(parts) == 6 and parts[5] == "reverse_dependencies":
+            deps = self.rdeps.get(name, [])
+            return 200, json.dumps({"dependencies": [{"id": i, "version_id": 90000 + i, "crate_id": name}
+                                                     for i, _ in enumerate(deps)],
+                                    "versions": [{"id": 90000 + i, "crate": d, "num": "1.0.0",
+                                                  "published_by": {"id": uid, "login": f"user{uid}"}}
+                                                 for i, (d, uid) in enumerate(deps)],
+                                    "meta": {"total": len(deps)}}).encode()
+        if len(parts) == 7 and parts[6] == "downloads":
+            num = unquote(parts[5])
+            if num not in {v["num"] for v in rec["versions"]}:
+                return 404, b'{"errors": [{"detail": "Not Found"}]}'
+            return 200, json.dumps({"version_downloads": self._rows(name, num, lo, hi)}).encode()
+        return 404, b'{"errors": [{"detail": "Not Found"}]}'
+
+
+MIT_STANDIN = "Copyright (c) 2026 A Person\n\nPermission is hereby granted, free of charge, to anyone.\n"
+UNDECLARED_STANDIN = "This is free and unencumbered software released into the public domain.\n"
+
+
+def crate_package(name, num, licence_text=MIT_STANDIN, authors=("A Person <a@mail.invalid>",)):
+    import io
+    import tarfile
+    files = {"Cargo.toml": f'[package]\nname = "{name}"\nversion = "{num}"\nauthors = {list(authors)!r}\n'
+                           .replace("'", '"'),
+             "src/lib.rs": "pub fn f() {}\n"}
+    if licence_text is not None:
+        files["LICENSE"] = licence_text
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for f, text in files.items():
+            info = tarfile.TarInfo(f"{name}-{num}/{f}")
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+    return buf.getvalue()
+
+
+class FakeCratesWorldFull(FakeCratesWorld):
+    """FakeCratesWorld plus daily downloads that agree with `truth`, archive files, reverse dependencies and
+    packages. Each crate has one version; it gets 30 downloads on each of its first 3 days, then 12 a day for a
+    success (S = 57 * 12 = 684) or 1 a day for a failure (S = 57). `clock` sets "today" for the API window."""
+
+    def __init__(self, clock, **kw):
+        super().__init__(**kw)
+        self.clock, self._memo = clock, {}
+        self.no_licence, self.wrong_licence = set(), set()
+
+    def series(self, c):
+        import datetime as dt
+        key = ("series", c["name"], self.truth[c["name"]])
+        if key not in self._memo:
+            d0 = dt.datetime.fromtimestamp(c["t"], dt.timezone.utc).date()
+            per = 12 if self.truth[c["name"]] else 1
+            self._memo[key] = {(d0 + dt.timedelta(days=i)).isoformat(): (30 if i < 3 else per) for i in range(70)}
+        return self._memo[key]
+
+    def vid(self, c):
+        return super().detail(c)["versions"][0]["id"]
+
+    def detail(self, c):
+        """The record with all-time downloads that agree with the daily series up to today."""
+        rec = super().detail(c)
+        today = self.clock.now().date().isoformat()
+        rec["crate"]["downloads"] = sum(n for t, n in self.series(c).items() if t <= today)
+        return rec
+
+    def __call__(self, url, headers):
+        import datetime as dt
+        import json
+        from urllib.parse import urlsplit
+        p = urlsplit(url)
+        now = self.clock.now()
+        lo, hi = (now.date() - dt.timedelta(days=89)).isoformat(), now.date().isoformat()
+        if p.hostname == "static.crates.io" and p.path.startswith("/archive/version-downloads/"):
+            self.calls.append(url)
+            t = dt.date.fromisoformat(p.path.rsplit("/", 1)[1].removesuffix(".csv"))
+            if now < dt.datetime.combine(t + dt.timedelta(days=91), dt.time(23, 30), dt.timezone.utc):
+                return 404, b"NoSuchKey"
+            rows = [f"{self.vid(c)},{self.series(c)[t.isoformat()]}" for c in self.crates.values()
+                    if t.isoformat() in self.series(c)]
+            return 200, ("version_id,downloads\n" + "\n".join(rows) + "\n").encode()
+        if p.hostname == "static.crates.io" and p.path.startswith("/crates/"):
+            self.calls.append(url)
+            name = p.path.split("/")[2]
+            text = None if name in self.no_licence else UNDECLARED_STANDIN if name in self.wrong_licence \
+                else MIT_STANDIN
+            return 200, crate_package(name, "0.1.0", text)
+        parts = p.path.split("/")
+        if p.hostname == "crates.io" and len(parts) >= 6 and parts[4] in self.crates:
+            self.calls.append(url)
+            c = self.crates[parts[4]]
+            if parts[-1] == "downloads":
+                rows = [{"version": self.vid(c), "downloads": n, "date": t}
+                        for t, n in sorted(self.series(c).items()) if lo <= t <= hi]
+                extra = {"meta": {"extra_downloads": []}} if len(parts) == 6 else {}
+                return 200, json.dumps({"version_downloads": rows, **extra}).encode()
+            if parts[5] == "reverse_dependencies":
+                return 200, json.dumps({"dependencies": [], "versions": [], "meta": {"total": 0}}).encode()
+        return super().__call__(url, headers)
