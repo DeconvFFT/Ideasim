@@ -1,0 +1,268 @@
+# Frame to build: first releases on crates.io, 2026-09-17 to 2026-10-14, organic downloads at day 60
+
+Written 2026-12-15; owner answers and the frozen hashes added 2026-12-16 (sections 2 and 11). Base: the design
+work for registries, GitHub and Hugging Face (scratch notes, not in the repo), with four corrections from re-checking
+(section 10). Everything below is fixed before any label of the build set is
+read. The 47 pilot crates and every other crate whose download count was seen during design are barred from the
+set (rule I1, list in `seen_crates.txt`), so rules added after the pilot were still written without seeing any build
+label.
+
+## 0. Why this frame
+
+| | GitHub launches | HF Spaces | crates.io first releases |
+|---|---|---|---|
+| 1. launch at or after 07-01, fixed horizon passed, timestamped label | yes on paper. Success labels need stargazer timestamps, and this environment refuses them (re-checked: per-repo REST and GraphQL both refused). 0 of 7 pilot successes has an exact label | yes. Label rerun for 2026-09-02 came out identical | yes. S rerun for oxijolt and mido came out identical (section 10) |
+| 2. binary, fixed, the same for all | yes | yes. Day set and clone screen were changed on the dev days | yes. T was set before any eligible label |
+| 3. real launches, no leaking filter | yes | yes, but the pool is mostly hobby demos | yes |
+| 4. brief as at launch, licence | yes (README at most 7 days after creation) | yes, but the card brief is a tagline of 60 characters or less | yes. The README as crates.io rendered it at publish, which cannot change |
+| 5. at least 30 per class, measured | yes (search counts reproduced) | yes, but only just (about 48 sealed positives, estimated from 18 calibration items) | yes. 12 successes and 34 failures labelled exactly in 700 crates; about 340 successes estimated in the window |
+| 6. offer that personas can judge | yes (widest range of offers) | no (tagline plus model ids; reach and model hype drive likes) | yes, for developer personas only |
+
+crates.io is the only frame that passes all six and can be labelled exactly from the hosts allowed here. Its brief
+is also the most tamper-proof: a file published with the release that cannot change. GitHub would give more
+product-like pitches, but it can only be built on the owner's machine (owner answer 2 keeps crates.io).
+
+## 1. Unit, launch, window
+
+- **Unit:** one crate on crates.io. **Launch L:** the `created_at` of its first version (its first publish).
+  **D0:** the UTC date of L.
+- **Window:** D0 from 2026-09-17 to 2026-10-14 inclusive. That is 2.5 months or more after the June 2026 training
+  cutoff, and every horizon (D0+59) ends by 2026-12-12.
+- **Pre-declared extension (the only one allowed):** if 120 pages (section 3) give fewer than 60 eligible successes,
+  extend the window back to D0 = 2026-07-01, using the archive (section 5) for older dates. No rule or threshold
+  changes with it.
+
+## 2. Inclusion criteria (frozen as `scripts/crates_backtest/rules_v2.py` before Stage A)
+
+Frozen 2026-12-16, before Stage A. sha256 of each file the build reads its rules from:
+
+| file | sha256 |
+|---|---|
+| `scripts/crates_backtest/rules_v2.py` (I1 to I8, the kind rule; pins `seen_crates.txt`) | `c0cab1482f7956bdd13ae058022945f8b3b8fc1efef917ecb65cc79203299d6e` |
+| `scripts/crates_backtest/seen_crates.txt` | `c793b3f97a42a9c490c3fbfe85966d47b8ca2e8102e83025644c461253c9013f` |
+| `scripts/crates_backtest/frame.py` (seed, page caps, target, control ratio, User-Agent, request gaps) | `b6fcb62e9da365838ba1fa8fe60604dfce45cad8c019ea59d2e73a828e192b2d` |
+| `scripts/crates_backtest/brief.py` (section 6) | `913a4389961153685f508bd44b8f72003822f12c1045a9441107c0e4d97f4ff0` |
+| `scripts/crates_backtest/label.py` (section 5) | `86b19e8540d419dc238d31b8ef83a7a6d62a5b0e83f91557c34fda0ec944ad86` |
+
+Seed: 20261216. Where these rules leave a choice open, the build follows the choices written in
+`notes/slices/crates-backtest-selection.md` and `notes/slices/crates-backtest.md`, adopted with this freeze.
+
+All rules read only the first version's record (`GET /api/v1/crates/<name>` -> `versions[]`, the one with the
+earliest `created_at`, yanked or not), its README at publish, and GitHub search for the repository's creation date.
+Nothing measured after launch (download, version, yank or star counts) decides inclusion.
+
+| rule | test |
+|---|---|
+| I1 | D0 in the window. The crate is not in `scripts/crates_backtest/seen_crates.txt` (1,100 crates whose download figures were seen during design: the designer's 7 pilot pages, 2 judge pages, and detail and calibration records) |
+| I2 | The first version's `license` is an SPDX expression in which every identifier is in {MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unlicense, CC0-1.0, MIT-0, BSL-1.0, BlueOak-1.0.0} |
+| I3 | Main crate of its own GitHub repository. The first version's `repository` is `github.com/<o>/<r>`. `norm(name) == norm(r)`, where norm lowercases, maps `_` to `-` and strips a `rust-`/`rs-` prefix and a `-rs`/`.rs`/`-rust` suffix. The name has none of the sub-crate suffixes listed in `rules_v2.SUBCRATE_SUFFIX` |
+| I4 | The first version has a README (`readme_path` set; the static file at `https://static.crates.io/readmes/<name>/<name>-<num>.html` returns 200) with at least 1,000 characters of prose once code, HTML, images and URLs are removed. The first version's `description` is not empty |
+| I4b (new) | The README prose is English: at least 300 letters, at least 90 percent of them ASCII Latin, and an English stop-word share of at least 0.12. This is `rules_v2.i4b`, read on the README in its markdown form (`brief.html_to_md`), the only form that gives the pilot's count: it removed 5 of the 47 pilot READMEs |
+| I5 | Not a non-offer. No match on the name, the first version's description, or the first 600 characters of README prose for the `rules_v2.EXCLUDE` list (placeholder, reserved, do not use, internal only, homework/course assignment, tutorial, exercises, my first, for learning, project/starter template, boilerplate, starter kit, dummy, ...). New patterns, taken from GitHub amendment 2: `\bfork of\b`, `\bforked from\b`, `\bmirror of\b`, `\bre-?upload\b`, `\b(formerly\|previously) (known as\|called\|published as)\b`, `\brenamed from\b` |
+| I5b | The first version is not a name reservation: `num` does not start with `0.0.0`, and `linecounts.total_code_lines >= 100` |
+| I6 | The repository is not an older project or a fork. GitHub search `q = "repo:o1/r1 repo:o2/r2 ... fork:true"` (at most 8 repos per call) returns `created_at` and `fork`. Exclude if `created_at < 2026-07-01T00:00Z` or `fork` is true (`fork:true` is new: without it search hides forks, and they would pass as "not found"). A repository search cannot find is kept and flagged `repo_unverified`, so a later deletion never removes an item |
+| I7 | One item per repository owner `<o>`, judged without labels: among **all** prefiltered crates on the processed pages, only the one with the earliest `created_at` for each owner can be an item. If that crate then fails I2 to I8, the owner contributes nothing |
+| I8 (new) | Not a bulk publisher. The first version's `published_by.id` owns at most 9 other crates whose `created_at` falls in [L - 30 days, L) (`GET /api/v1/crates?user_id=<id>&sort=new&per_page=100`). Checked only for candidates that pass I1 to I7 |
+
+Kind (also the `category` field): `bin_names` of the first version not empty -> "Developer tool (Rust CLI/app)";
+empty -> "Developer library (Rust)".
+
+## 3. Listing candidates (the query)
+
+- Listing endpoint: `GET https://crates.io/api/v1/crates?sort=new&per_page=100&seek=<t>`. Here
+  `t = base64url(JSON [epoch microseconds of a time T, 2147483647])` with padding stripped (`listing.py`). It
+  returns the 100 crates created just before T, newest first. Plain page numbers above about 1,000 are refused.
+- Draws: `rng = random.Random(20261216)`. The pilot used 20261215, so the pilot times are not drawn again. Draw
+  `T = rng.uniform(2026-09-17T00:00Z, 2026-10-15T00:00Z)` (epoch seconds) and read one page per draw, in draw order.
+  Crates already seen on an earlier page are counted once.
+- Prefilter, on listing data only and used only to choose which crates get a detail call: I3 applied to the listing's
+  `name` and current `repository`. On the pilot pages 145 of 700 crates passed; on the judge's page 28 of 100.
+- Client: one request per second (crates.io crawler policy), a fixed User-Agent, and every request logged with its
+  time.
+
+## 4. Sampling (case-control within kind)
+
+- **Stage A, all successes on the drawn pages (cases).** On each page, every prefiltered crate whose listing
+  all-time `downloads >= 500` gets the full I1 to I8 check and an exact label. S can never exceed all-time downloads,
+  so this finds every success on the page. All-time downloads only decide which crates get checked first. They never
+  put a crate in or out of the frame, and crates that turn out to be y = 0 are not used as failures here. Process
+  pages in draw order and stop after the page on which the count of eligible y = 1 crates reaches 90, or after 120
+  pages (then apply the extension rule in section 1). The extension draws up to 120 more pages, as draws 121 onward
+  of the same random stream, with T uniform over the whole extended window (2026-07-01 to 2026-10-15); I1 then uses
+  the extended window for every crate, earlier pages included, and the target stays 90.
+- **Stage B, random failures (controls) from the same pages.** Sort every prefiltered crate on the processed pages
+  by `sha256("20261216:" + name)`, whatever its downloads, and check and label them in that order. An eligible
+  y = 0 crate joins its kind's control list until each kind has 1.2 times as many controls as it has cases. Every
+  crate checked in Stage B (y = 1 ones included) is kept for the prevalence estimate.
+- **Final draw (after the leakage probe, section 8).** For each kind k, set n_k = min(cases_k, controls_k). Take n_k
+  of each class in sha256 order. If the total number of cases is above 90, scale the n_k down in proportion. Expected
+  result: about 75 to 90 per class (roughly 85 percent libraries), 150 to 180 items in all, which is above the spec's
+  range as the owner approved.
+- **Why balance within kind:** libraries collect downloads from other crates that depend on them, and tools do not
+  (pilot: 10 of 23 libraries succeeded against 2 of 24 tools). Balancing removes a counting artefact that a scorer
+  could exploit without judging the pitch. As a result, the harness's category base-rate baseline is flat (AUROC
+  0.5). Owner answer 3 keeps this balance.
+- **Weights:** π̂_k is the share of eligible Stage B crates of kind k with y = 1 (Wilson 95 percent CI). Item weights
+  are π̂_k / 0.5 for cases and (1 - π̂_k) / 0.5 for controls, times kind k's share of eligible Stage B crates. They
+  are used for Brier, for population-weighted AUROC, and for any base rate. Plain AUROC uses no weights.
+- **Split:** the harness's own seeded split (per outcome class, sha256 order, 0.4 / 0.3 / 0.3), with the seed
+  written down before labels are joined to briefs.
+
+## 5. Outcome definition, horizon, and how the label is measured
+
+- `outcome_definition`, the same string on every item:
+  "y = 1 if organic downloads S >= 500, where S = sum over versions v and UTC dates t in [D0+3, D0+59] of crates.io
+  daily downloads(v, t), leaving out each version's own publish date and the two following dates; D0 = UTC date of
+  the crate's first publish. Fixed 2026-12-15 before any eligible label was read."
+- Horizon: dates D0 to D0+59 (60 UTC days). `outcome_date` = D0+59. `outcome_value` = S, an exact integer for every
+  item, failures included.
+- **Daily counts, per version v of the crate (all versions created by D0+59, yanked ones included):**
+  - Dates at or after X - 89, where X is the UTC build date. Use `GET /api/v1/crates/<name>/downloads`; it itemises
+    the 5 newest versions. For each other version use `GET /api/v1/crates/<name>/<num>/downloads` (checked: it
+    returns that version's own daily rows). Never use the lumped `extra_downloads`.
+  - Dates at or before X - 92. Use the archive `https://static.crates.io/archive/version-downloads/<date>.csv` (rows
+    `version_id,downloads`). A file appears at date + 91 days, 23:30 UTC (checked: 2026-08-15 returns 200,
+    last-modified 2026-11-14 23:30). Fetch each needed date once and keep its sha256.
+  - **Gap (correction to the registries design):** on any build day, dates X - 91 and X - 90 are in neither source.
+    If an item needs such a date, wait for the archive file (at most 2 days). Never impute.
+- Spike rule: for version v published on date p_v, leave out its counts on p_v, p_v + 1 and p_v + 2. Leave out every
+  date before D0 + 3.
+- Shortcut that is still exact: all-time downloads below 500 already prove y = 0, but S is still computed (one series
+  call) so `outcome_value` is exact.
+- Sensitivity labels (stored in provenance, never used to select): S >= 1,650 (the first-registered T), and raw
+  downloads over D0 to D0+59 >= 1,000.
+- Reproducibility: store every raw response (gzip, sha256, retrieval time). Once archive files exist for every
+  horizon date (the last, 2026-12-12, appears 2027-03-13 23:30 UTC; `recompute.py` refuses to start before), recompute
+  S for all items from the archive alone and report any disagreement. The owner asked for this after 2027-03-14.
+
+## 6. The brief (as it stood at launch) and the licence check
+
+- Source: the first version's README as crates.io rendered it at publish,
+  `https://static.crates.io/readmes/<name>/<name>-<num>.html`. It is packaged with the release and cannot be edited
+  later. Never use a later README or the crate's current description.
+- Text: built by `scripts/crates_backtest/brief.py`, a port of the pilot's `brief.py` (sha256 `24354a34...`) with its
+  rules unchanged; it gives the pilot's text for 67 of 67 stored pilot READMEs.
+  HTML becomes markdown; code blocks are cut to 12 lines; images and badges are removed (shields.io badges are live
+  counters), as are URLs. Sentences matching `brief.TRACTION` are dropped and logged. The text is capped at 6,000
+  characters at a line boundary, ending "[README truncated]". It starts with the line
+  "**<name> <num>** (Rust crate, first release on crates.io). <first-version description>".
+- Item fields: `id` "crates-<name>"; `title` <name>; `category` the kind; `brief` is front matter (title, category),
+  then `## Arm: main`, then the text above; `synthetic` false.
+- `sources`:
+  - `https://crates.io/crates/<name>/<num>` (first release, publish time, publisher)
+  - the README static URL ("README as rendered at first publish")
+  - the downloads API URLs with retrieval time
+  - the archive files used
+  - the first version's repository URL, with the creation date GitHub search returned
+- Licence check:
+  1. I2 on the first version's declared licence.
+  2. Fetch the first version's package `https://static.crates.io/crates/<name>/<name>-<num>.crate` (its `dl_path`).
+     Unpack it into a new, empty folder and treat it as untrusted data. Read the `LICEN[CS]E*`, `COPYING*` and
+     `NOTICE*` files at the package root, plus `Cargo.toml` `authors`. Confirm the text matches the declared licence
+     (`licence.licence_from_text`). Store the text as `licences/crates-<name>.txt`.
+  3. `licence` = "<SPDX>; README text (c) <holder>, used under <MIT if offered, else the first permissive id>;
+     licence text in licences/crates-<name>.txt". The holder is the copyright line of the licence file, else
+     `authors`, else the publisher's login.
+  4. If the package has no licence file, keep the item with the SPDX standard text and flag
+     `licence_text_source: spdx` (owner answer 5; stored as `provenance.licence.text_source`). The SPDX
+     standard texts come from a folder of `<id>.txt` files given to the build (`--spdx-texts`).
+  5. This fetch adds one download on the build date, after every horizon, so no label moves.
+- `provenance`: stage (A or B) and Stage B rank; seed and page time; rules_v2 sha256; retrieval times and raw hashes;
+  scrub log; the I6 result (`repo_unverified` if not found); the I8 count; kind and weight. It also holds these
+  launch-time features, for extra baselines: README prose length, first version number, how many crates the
+  publisher owned before L, and the GitHub owner type (org or user).
+
+## 7. Leakage rules
+
+1. **Time.** D0 is 2026-09-17 or later. The repository was created on or after 2026-07-01 (I6). Re-uploads, forks
+   and renamed older projects are excluded (I5, I6).
+2. **Brief.** Only the README rendered at first publish. No live badges or URLs. Traction sentences are removed and
+   logged. In the pilot the filter dropped nothing in 47 READMEs, as expected for a first release.
+3. **Inclusion.** No post-launch count decides inclusion. Listing data is used only for the prefilter (name and
+   current repository) and to order Stage A. All-time downloads never put an item in or out.
+4. **Seen items.** Every crate in `seen_crates.txt` is barred (I1).
+5. **Model probe (spec rule).** Run the harness leak probe (`backtest probe`) on every candidate before freezing.
+   Drop any item a pinned model can name the outcome of, then rebalance within kind by sha256 order.
+6. **Blindness.** rules_v2 and the seed are frozen and hashed before Stage A. Before labels are joined, read 20
+   randomly chosen eligible candidates with their stage and downloads hidden, and record whether each is a real
+   offer. Record any disagreement, and change no rule after labels are joined.
+7. **Category** comes from the first version's `bin_names`, so it is known at launch.
+
+## 8. Pre-registered secondary analyses (reported, never used to select)
+
+- **Self-use cut.** Flag successes with no reverse dependency (`/api/v1/crates/<name>/reverse_dependencies`) from
+  another owner. Report AUROC without them. In the pilot, loqui's dependents were its own author's crates, and
+  bake-readme is part of its author's tool family.
+- **Spike cut** (the counterpart of GitHub's fake-star audit). Flag a success when more than half of S falls on 3 or
+  fewer dates. Report AUROC without the flagged items.
+- **Other cuts:** AUROC within each kind; AUROC weighted to the population; user-owned repositories only (the brand
+  cut); README prose of 3,000 characters or more (the hard cut); the two sensitivity labels.
+- **Launch-time baselines** next to the harness's (single call, base rate, random): README length, publisher's earlier
+  crate count (reach), and owner type.
+
+## 9. Build steps and cost
+
+1. Write `scripts/crates_backtest/rules_v2.py` (I1 to I8 above), and record its sha256 and the seed in this file.
+   Done 2026-12-16 (section 2). The build is one command per stage: `python scripts/crates_backtest/build.py
+   select|labels|blind|briefs|final|recompute --out <dir> [--dry-run]`, with its output under `private/`.
+2. Stage A. About 53 pages are expected for 90 eligible successes (pilot: 1.71 per 100 crates). That is about 230
+   case checks of 3 requests each.
+3. Stage B. About 220 control checks of 2 to 3 requests each.
+4. Search calls: GitHub search for I6, about 60 calls at no more than 30 a minute. I8 calls: about 200.
+5. Package fetches for the licence check: about 180.
+6. Total: about 1,500 crates.io requests at one per second (about 30 minutes) plus about 60 GitHub search calls.
+   The owner approved this budget (owner answer 1).
+7. Leakage probe, rebalance, split, freeze with manifest, and back up `SEALED_LEDGER.jsonl`.
+
+## 10. Measured supply and the re-checks behind this frame (2026-12-15)
+
+- **Designer's pilot** (7 seeded pages, 700 crates):
+  - 145 crates passed the prefilter; 78 of them, drawn at random, got the full check; 38 were eligible (49 percent).
+  - 4 successes and 34 failures among the 38. The census of all 30 crates with 500 or more all-time downloads
+    brought the total to 12 eligible successes, all labelled exactly.
+  - Successes run at 1.71 per 100 crates, so the window (about 19,600 crates) holds about 340 eligible successes
+    (95 percent range 86 to 590) and about 1,700 eligible failures. Tools: about 2 successes per 700 crates.
+- **Judge re-checks:**
+  - oxijolt and mido recomputed with identical results under the pilot's method. **Acceptance for the build
+    (corrected 2026-12-16): oxijolt S = 7,512, raw 7,734, y = 1; mido S = 9, raw 63, y = 0.** The 5,499 written here
+    before was the pilot's lumped approximation: when any of oxijolt's 8 grouped older versions was 0 to 2 days old,
+    it dropped the whole group's downloads for that day. Correction (c) below counts each version on its own, which
+    adds 2,013 downloads on 10 dates. The per-version answers of the lumped versions add up exactly to
+    `extra_downloads` on all 73 dates, so the split is exact. y and the S >= 1,650 sensitivity label are the same
+    either way. Both crates are in `seen_crates.txt`.
+  - Fresh page 2026-10-08 (not a pilot page): 100 crates in 2.85 hours; 28 passed the prefilter; 3 had 500 or more
+    all-time downloads.
+  - The per-version downloads endpoint returns daily rows for a version the crate-level endpoint lumps.
+  - Archive file 2026-08-15 returns 200. The README static file returns 200.
+- **Corrections to the base design:**
+  - (a) The two-day gap between the API and the archive (section 5).
+  - (b) I7 is now judged over all prefiltered crates, so the earliest-crate choice cannot depend on which crates
+    were checked because of their downloads.
+  - (c) S is computed exactly per version from the per-version endpoint. The pilot's lumped approximation is no
+    longer used.
+  - (d) `fork:true` is added to the I6 search.
+- **Deleted crates are an unmeasured gap.** crates.io lets owners delete low-download crates, so some failures are
+  missing. Crate ids are not dense (1,023 ids are missing within one 100-crate page), so id gaps cannot measure it.
+  The likely effect is to make failures look slightly better, which makes the test harder, not easier.
+
+## 11. Owner answers (2026-12-16)
+
+The owner approved these answers on 2026-12-16, before Stage A.
+
+1. **Request budget:** about 1,500 crates.io requests at one per second, about 60 GitHub search calls and about 180
+   package fetches.
+2. **Scope:** Rust developers, as in section 0. Every item is a free Rust package pitched to developers, the persona
+   panel includes Rust developers and engineering leads, and the result says nothing about paid consumer or business
+   products.
+3. **Kind balance:** equal cases and controls within each kind (section 4).
+4. **Size:** 75 to 90 per class. `final` refuses fewer than 75 per class unless told a lower floor.
+5. **Licence strictness:** keep packages with no licence file, flagged `licence_text_source: spdx`.
+6. **User-Agent:** the repository URL, not an email: `ideasim-backtest/1.0 (+https://github.com/DeconvFFT/Ideasim)`.
+7. **Limits accepted:** downloads include the author's own CI and sibling crates (sections 7 and 8), the deletion gap,
+   and the 60-day horizon, which stays fixed.
+8. **Follow-up:** recompute every label from the archive alone after 2027-03-14 (section 5). `ideasim backtest
+   freeze` and `verify` accept a `licences/` folder next to `items.jsonl`; each item's provenance pins its licence
+   file's sha256.
+
+Not approved: sealed scoring. The build ends at the frozen set; the leak probe's real-model cost is estimated and
+asked for first.
