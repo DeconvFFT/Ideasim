@@ -1050,7 +1050,8 @@ says what changed.
   mean +/- t(1 - alpha/2, n - 1) x sd / sqrt(n), sd over the n personas with ddof 1, at the alphas the controls
   already used: framing 0.05 / (2 x targets), order 0.05 / targets. A test fails when the interval leaves out 0.
   With one persona, or every shift the same, the interval is the mean shift itself, so only a shift of 0 passes, as
-  in the bootstrap's all-equal case. degraded_variant keeps its paired bootstrap.
+  in the bootstrap's all-equal case. degraded_variant keeps its paired bootstrap, at the run's seed + 31 with 2,000
+  resamples at 95%; a test in `tests/test_controls.py` pins it on shifts where the t interval would differ.
 - report.json keeps each test's `shift`, `lo`, `hi`, `level` and `passed`, rounded to 4 decimals as before; the
   verdict uses the unrounded bounds.
 - Code: `stats.t_interval` and `stats.t_ppf`. The quantile is the incomplete-beta one in `src/ideasim/backtest.py`,

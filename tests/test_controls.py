@@ -1,3 +1,4 @@
+import inspect
 import json
 import math
 import shutil
@@ -331,3 +332,55 @@ def test_order_sensitivity_fails_only_the_order_tests(tmp_path):
     res = rep["controls"]["results"]
     assert res["framing_flip"]["passed"] is True and res["order_wording"]["passed"] is False
     assert "control failed: order_wording" in rep["flags"] and "control failed: framing_flip" not in rep["flags"]
+
+
+# --- The degraded control is not part of O22: it keeps its paired percentile bootstrap at the run's seed + 31 ------
+
+class DegradedContext:
+    """Stands in for run.Context in the degraded control: an ask answers each offer with the scores set for it."""
+
+    def __init__(self, answers, seed=7):
+        self.cfg, self.answers, self.asked = SimpleNamespace(seed=seed), answers, []
+        self.personas = [{"id": f"p{i:02d}"} for i in range(len(next(iter(answers.values()))))]
+        self.plan = {"degraded": {"self-serve": "the self-serve offer with its best feature taken out"}}
+
+    def ask(self, variant, offers, **kw):
+        self.asked.append((variant, sorted(offers)))
+        return {(p["id"], k): {"_score": float(x)} for k in offers for p, x in zip(self.personas, self.answers[k])}
+
+
+# Four of 15 personas score the degraded copy lower, by 1.2, 0.4, 0.2 and 0.2, and the rest the same. The bootstrap's
+# 95% interval leaves 0 out: only (11/15)^15 = 0.96% of resamples, fewer than 2.5%, miss all four. The t interval,
+# 0.1333 +/- t(0.975, 14) x sd / sqrt(15) = 0.1333 +/- 2.144787 x 0.317730 / sqrt(15), runs from -0.0426 to 0.3093.
+DROP = np.r_[1.2, 0.4, 0.2, 0.2, np.zeros(11)]
+
+
+@pytest.mark.parametrize("room", [True, False])
+def test_the_degraded_control_keeps_its_paired_bootstrap_at_the_run_seed_plus_31(monkeypatch, room):
+    """The top offer, or the frozen good-1 pair when the top offer sits within a point of the floor, minus its
+    degraded copy, judged by stats.paired_diff with the run's seed + 31 and its default 2,000 resamples at 95%. On
+    DROP that interval leaves 0 out and passes the control; a t interval would hold 0 and fail it."""
+    worse = np.linspace(2.0, 4.0, 15) if room else np.linspace(1.0, 1.6, 15)
+    base = worse + DROP
+    if room:
+        scores, answers, label = {"self-serve": base}, {"degraded:self-serve": worse}, "self-serve"
+        asked = [("degraded", ["degraded:self-serve"])]
+    else:
+        scores, answers = {"self-serve": np.full(15, 1.4)}, {"ref:good-1": base, "ref:degraded/good-1": worse}
+        label, asked = "reference good-1 (top offer has no room to fall)", [("degraded-ref", sorted(answers))]
+    real, calls = stats.paired_diff, []
+    monkeypatch.setattr(controls.stats, "paired_diff", lambda *a, **k: calls.append((a, k)) or real(*a, **k))
+    ctx = DegradedContext(answers)
+    got = controls.degraded_variant(ctx, scores, "self-serve", {}, REFS)
+    want = real(base, worse, seed=7 + 31)
+    assert want.lo > 0 >= stats.t_interval(base - worse, 0.05).lo  # the two rules disagree on DROP
+    assert got == {"passed": True, "detail": f"{label} minus degraded {want.estimate:+.2f} (95% CI {want.lo:.2f} to "
+                                             f"{want.hi:.2f})"}
+    assert ctx.asked == asked
+    (call,) = calls
+    bound = inspect.signature(real).bind(*call[0], **call[1])
+    bound.apply_defaults()
+    args = bound.arguments
+    assert (args["seed"], args["n_boot"], args["alpha"]) == (7 + 31, 2000, 0.05)
+    np.testing.assert_array_equal(args["a"], base)
+    np.testing.assert_array_equal(args["b"], worse)

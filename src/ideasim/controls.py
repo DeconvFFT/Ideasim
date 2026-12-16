@@ -27,7 +27,7 @@ intervals of the same shifts, which failed 5.1-9.7% of honest runs per control o
 the percentile interval is too narrow on few, sparse shifts. On a null the mock's fixed persona pool cannot skew, the
 t interval at the same alphas failed 2.2-4.8% of runs per control, the bootstrap 6.1-7.2% (scripts/control_o22.py).
 Its cost is power with few personas: at 15 it caught a 0.1 bias in 27.5% (framing) and 44.1% (order) of runs, the
-bootstrap in 44.3% and 59.7%; from 45 personas it caught 82-100% of 0.1 biases and every 0.2 bias.
+bootstrap in 44.3% and 59.7%; from 45 personas it caught 81.5-99.7% of 0.1 biases and every 0.2 bias.
 scripts/control_rules_experiment.py keeps the SPEC rules for comparison.
 """
 from __future__ import annotations

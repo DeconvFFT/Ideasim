@@ -404,7 +404,7 @@ def test_a_run_in_progress_takes_its_margins_from_its_base_and_reference_answers
     assert exp.run_margins(_ctx_with_answers([3.0, 3.2] * 10, b)) == pytest.approx(margins)
 
 
-def test_a_saved_run_is_judged_with_the_bootstrap_draws_of_its_own_seed(tmp_path, monkeypatch):
+def test_a_saved_run_is_judged_with_its_own_seed(tmp_path, monkeypatch):
     import controls_offline as co
     seen, evaluate = [], co.evaluate
     monkeypatch.setattr(co, "evaluate", lambda scores, seed: seen.append(seed) or evaluate(scores, seed))
