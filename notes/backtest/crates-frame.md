@@ -294,3 +294,6 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   2026-12-17 23:30 UTC.
 - **SPDX texts** for packages without a licence file: npm spdx-license-list 6.12.0 (CC0-1.0), integrity checked,
   in `private/backtest/spdx-texts/` with its source note.
+- **Floor (owner, 2026-12-16):** the set is built at 70 per class, below answer 4's floor of 75, because the frozen
+  stop rule ended the selection there. `final` runs with `--min-per-class 70` once the full leak probe has run; no
+  other frame parameter changes.
