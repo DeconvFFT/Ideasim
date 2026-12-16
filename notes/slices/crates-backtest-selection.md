@@ -85,8 +85,8 @@ Files: `scripts/crates_backtest/` (a package of small modules and `seen_crates.t
    counts as not found (kept, `repo_unverified`).
 9. **Stage B look-ahead:** to fill a GitHub call, Stage B checks the next crates in sha256 order early. Crates past
    the stop point may have their record and README fetched, but they are not part of Stage B and get no label.
-10. Matching is case-blind for the `github.com` host and for SPDX operators, and runs of spaces inside an SPDX
-    `WITH` are treated as one.
+10. Matching is case-blind for the `github.com` host, for SPDX operators and for the I3 sub-crate suffixes (the
+    pilot matched suffixes on the name as written), and runs of spaces inside an SPDX `WITH` are treated as one.
 
 ## Blindness
 
