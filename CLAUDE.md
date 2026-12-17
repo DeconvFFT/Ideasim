@@ -20,3 +20,12 @@
 - A miss becomes a check: when a bug gets through or the owner corrects the same thing twice, add the test, lint or script that would have caught it. A task the model can't do yet goes in `IMPOSSIBLE.md` with the prompt and the failing check, to rerun on the next model.
 - PRs fill in `.github/pull_request_template.md` (Testing, Verified by, Risk, How to revert). After compaction, reread this file before you continue.
 <!-- ambition-verify:end -->
+
+<!-- vocabulary-board:begin (from Olaf Bobryk's olafBobryk/skills, MIT, Dec 2026; the full method is the vocabulary-board skill) -->
+- When a request about how something looks, moves or sounds is vague, or the user doesn't know what a part is called, load the `vocabulary-board` skill (.claude/skills/vocabulary-board/SKILL.md). It turns the task into an offline visual board of named parts plus a request for each. Save boards and glossaries in `docs/vocabulary/`. Codebase and domain terms go in a root GLOSSARY.md instead (the `domain-modeling` skill, if present).
+- Verify the install: `node .claude/skills/vocabulary-board/scripts/check-board.mjs .claude/skills/vocabulary-board/examples/form-controls-board.html` ends with PASS.
+<!-- vocabulary-board:end -->
+<!-- pstack:begin (Lauren Tan's pstack, MIT, cursor/plugins at 21fd23b, copied unchanged into .claude/pstack/) -->
+- For rigorous work (bug fix, feature, refactor, perf, investigation, design), read `.claude/pstack-overlay.md`, then follow pstack's `poteto-mode` (`.claude/pstack/skills/poteto-mode/SKILL.md`). The overlay's owner rules win over any pstack line.
+- Verify the install: `(cd .claude/pstack && sha256sum -c --quiet ../pstack.sha256) && echo PASS` prints PASS.
+<!-- pstack:end -->
