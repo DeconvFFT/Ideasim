@@ -1,8 +1,9 @@
 """Experiment (not shipped): the SPEC rules for the framing and order controls, measured beside the shipped rules.
 
 Owner decision O21 (notes/control_rules.md) replaced the rules of SPEC 4.1 item 6 in src/ideasim/controls.py with
-paired bootstrap tests against an identical re-run. The SPEC rules live on here, as they were shipped before, so the
-two can be compared on the same runs. Each run swaps one rule set into ideasim.controls and puts the shipped one back:
+paired tests against an identical re-run: a percentile bootstrap interval of the mean shift, and a t interval since
+owner decision O22. The SPEC rules live on here, as they were shipped before, so the two can be compared on the same
+runs. Each run swaps one rule set into ideasim.controls and puts the shipped one back:
 - spec: framing passes if |mean(framed) - mean(neutral)| for "own" and "competitor" is within |mean gap| + t(4) x sd
   of the same-framing gap over 5 persona resamples; order passes if the buy/no-buy flip rate under reversed order
   plus reworded questions is at most 1.5x the flip rate between two identical re-runs. Both compare noisy point

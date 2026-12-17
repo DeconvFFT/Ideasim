@@ -1,16 +1,20 @@
-"""Apply the shipped framing and order control rules (owner decision O21) to a finished run's saved answers, with no
-model calls.
+"""Apply the shipped framing and order control rules to a finished run's saved answers, with no model calls.
 
     python scripts/controls_offline.py runs/model-check/<label>/seed-<n> [--seed N]
 
-Runs made before O21 were judged by the SPEC rules; this shows what the shipped rules say about them. Runs made since
-hold the same tests in report.json. Both are paired bootstraps over the same personas, against an identical re-run:
-- framing: mean(framed - rerun) for "own" and "competitor", alpha 0.05 split over targets x 2 framings;
-- order and wording: mean(perturbed - rerun), alpha 0.05 split over targets.
-A test fails if its interval excludes 0. The draws are those of src/ideasim/controls.py (seed + 211 for framing,
-seed + 307 for order, B = 2000). Since O21 the framing control asks its own re-run (variant "rerun-f"), which the
+Each test is src/ideasim/controls.py's own shift_test, called on the saved scores, so this cannot drift from the
+shipped rule. Per persona, shift = (framed or perturbed - first ask) - (identical re-run - first ask); a test fails if
+the t interval of the mean shift (owner decision O22) leaves out 0:
+- framing: "own" and "competitor", alpha 0.05 split over targets x 2 framings;
+- order and wording: alpha 0.05 split over targets.
+Runs made before O21 were judged by the SPEC rules and runs made before O22 by a percentile bootstrap; this shows what
+the shipped rule says about them. Since O21 the framing control asks its own re-run (variant "rerun-f"), which the
 framing tests use when the run saved it; a run saved before has one re-run per target (variant "rerun"), and both
-tests share it. Personas are taken in id order, so the intervals can differ from report.json in the last digits.
+tests share it. The t interval does not depend on the order of the personas, so on a run made since O22 every test
+matches report.json. One caveat: answers.jsonl keeps scores to 6 decimals and the run used them unrounded, so a
+bound could differ in its 4th decimal if it lay within about 1e-6 of a rounding edge, and a verdict only if a bound
+lay that close to 0. The seed (default: the run's) is passed to shift_test as the controls pass it; the t interval
+does not use it.
 
 Prints one JSON object; exits 0 if every test passes, 1 if any fails, 2 on bad input.
 """
@@ -22,10 +26,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 
-B = 2000
-FRAMING_OFFSET, ORDER_OFFSET = 211, 307
+from ideasim import controls  # noqa: E402
 
 
 def _run_folder(path: Path) -> Path:
@@ -49,20 +53,14 @@ def load_scores(path: Path) -> dict:
     return dict(scores)
 
 
-def paired_interval(diff: np.ndarray, alpha: float, rng_seed: int) -> tuple[float, float]:
-    rng = np.random.default_rng(rng_seed)
-    m = diff[rng.integers(0, len(diff), (B, len(diff)))].mean(1)
-    return float(np.quantile(m, alpha / 2)), float(np.quantile(m, 1 - alpha / 2))
-
-
-def _test(scores, target, rerun_variant, variant, check, alpha, rng_seed) -> dict:
+def _test(scores, target, rerun_variant, variant, check, alpha, seed) -> dict:
+    """The first ask is variant "ref" for a reference offer (asked by the known-bad check) and "base" for an arm."""
+    first = scores[(target, "ref" if target.startswith("ref:") else "base")]
     rerun, other = scores[(target, rerun_variant)], scores[(target, variant)]
-    ids = sorted(set(rerun) & set(other))
-    diff = np.array([other[i] - rerun[i] for i in ids])
-    lo, hi = paired_interval(diff, alpha, rng_seed)
+    ids = sorted(set(first) & set(rerun) & set(other))
+    res = controls.shift_test(*([cell[i] for i in ids] for cell in (first, rerun, other)), alpha, seed)
     return {"check": check, "target": target, "rerun": rerun_variant, "n": len(ids),
-            "shift": round(float(diff.mean()), 4), "lo": round(lo, 4), "hi": round(hi, 4), "level": 1 - alpha,
-            "passed": bool(lo <= 0 <= hi)}
+            **{k: res[k] for k in ("shift", "lo", "hi", "level", "passed")}}
 
 
 def evaluate(scores: dict, seed: int) -> list[dict]:
@@ -72,10 +70,10 @@ def evaluate(scores: dict, seed: int) -> list[dict]:
         rerun = "rerun-f" if (target, "rerun-f") in scores else "rerun"
         for framing in ("own", "competitor"):
             out.append(_test(scores, target, rerun, f"framing-{framing}", f"framing-{framing}",
-                             0.05 / (2 * len(targets)), seed + FRAMING_OFFSET))
+                             controls.ALPHA / (2 * len(targets)), seed + controls.FRAMING_SEED))
     for target in targets:
-        out.append(_test(scores, target, "rerun", "perturbed", "order-wording", 0.05 / len(targets),
-                         seed + ORDER_OFFSET))
+        out.append(_test(scores, target, "rerun", "perturbed", "order-wording", controls.ALPHA / len(targets),
+                         seed + controls.ORDER_SEED))
     return out
 
 

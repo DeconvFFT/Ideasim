@@ -148,3 +148,13 @@
   correction and acceleration, the recalibrated family table) now each fail on their mutant
   (`scripts/control_o22.py`, `tests/test_control_o22.py`, 40 tests). The interval rule is the owner's call. The
   worktree gate gap the verifier found is C22. Corrected the O21 and O22 rows and the controls docstring.
+- 2026-12-17, O22 shipped after the owner's "yes, go with all four": the framing and order controls judge the shift
+  with a t interval at the same alphas; degraded_variant keeps its paired bootstrap (`src/ideasim/stats.py`,
+  `controls.py`, `scripts/controls_offline.py`; the four test files that pinned the old bootstrap changed with it).
+  Measured (`notes/control_rules.md`, "The t interval on the mock and the real seeds"; a separate verifier recomputed
+  every number with its own code and refuted none): on 1,000 honest mock seeds a cell, false alarms per control
+  fall from 5.1-9.7% to 1.6-5.4%, and 641 runs fail under the old rule only, 0 under t only. t catches less bias
+  at 15 personas (a 0.1 framing bias: 44.3% to 27.5%), about the same at 81 (99.6% to 99.1%). The shipped mock
+  path matches the offline rule in 10,800 of 10,800 verdicts. Real seeds 0-2: the same 4 tests fail with the same
+  verdicts, t intervals 0.99-1.12 times as wide, 1 of 3 seeds passes. Strict replays stop at the writer (C24).
+  New items C23-C25. O23 waits on the owner with these numbers. Gate: 1,294 passed, exit 0.
