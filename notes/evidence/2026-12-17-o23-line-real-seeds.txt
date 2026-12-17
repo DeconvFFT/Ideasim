@@ -1,32 +1,41 @@
-The O23 line for each failed framing or order test of the three real seeds (2026-12-17, code at 5c2d71e, no model calls)
+The O23 line for each failed framing or order test of the three real seeds (2026-12-17, code at bc83f0d, repair round
+1, no model calls)
 
 Command, from the worktree root (the saved runs are in the main checkout's runs/, outside git):
   OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py real \
     <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
     <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
-Result: exit 0, 1 s. The command exits 1 if a "no" changes a statement on the saved answers, a "yes" changes none
-within rounding, the redone comparison or verdicts differ from the report's, or O23's answer differs from
+Result: exit 0, under 1 s. The command exits 1 if a "no" changes a statement on the saved answers, a "yes" changes
+none within rounding, the redone comparison or verdicts differ from the report's, or O23's answer differs from
 notes/control_rules_t.json part C.
 
 The tests are the shipped t interval on each run's saved answers (scripts/controls_offline.py): seed 1 was saved
 under the SPEC rules and seeds 0 and 2 under the bootstrap, so none of their report.json files holds a t test. Each
 "- " line is the text report.md would show. The indented lines under it are not part of the report: the numbers to 4
 decimals, O23's measured answer beside the line, and the check on the saved answers, which redoes report.build's
-paired comparison (stats.paired_diff, same seed) and each verdict with the scores moved by the far bound, in
-opposite directions, both ways.
+paired comparison (stats.paired_diff, same seed) and each verdict with the scores moved by the far bound: the tested
+offer and the other offer of its pair in opposite directions, both ways, and every offer's verdict with its scores
+moved both ways (since repair round 1, the other offer's verdict too, so a "no" short of it is checked).
 
 Spec 9: seed 0 no line; seed 1 own framing on self-serve "no"; seed 1 order on the probe "yes"; seed 2 own framing
 on self-serve "yes" (O23 measured "no"); seed 2 order on self-serve "yes". All five hold below.
 
-seed 0 (<main>/runs/model-check/solo-real-2026-12-16-s0/seed-0, 72 personas): no failed framing or order test, so no line
+What repair round 1 changed here: a tested offer is now also held to the other offer's verdict, which moves as far the
+other way. Seed 1's own-framing line still says no, now short of 0.2406 (done-for-you's verdict) instead of 0.2675
+(the lead's clarity); the margin is 0.0253. Seed 2's two lines still say yes and now name done-for-you's verdict at
+0.1347 first; at the far bound the lead also stops being clear (own framing) or the ranks swap (order), as the check
+shows. The probe's line is as before.
 
-seed 1 (<main>/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 failed test(s); failed under t: framing_flip, order_wording
-- framing_flip, self-serve, own framing: could this shift change a conclusion? No. The shift is -0.11, and -0.22 at the far end of its 98.75% interval. That is short of 0.27, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.53 to 0.79). Their ranks would still hold at 0.22: they swap only at 0.33. The control still fails.
-  To 4 decimals: far bound -0.2153, nearest limit 0.2675 (clear), answer no.
+seed 0 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-16-s0/seed-0, 72 personas): no failed framing or order test, so no line
+
+seed 1 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this shift change a conclusion? No. The shift is -0.11, and -0.22 at the far end of its 98.75% interval. That is short of 0.24, where done-for-you's verdict changes if its score moves that far the other way (mean 2.65, known-good median 2.41). The control still fails.
+  To 4 decimals: far bound -0.2153, nearest limit 0.2406 (verdict), answer no.
   O23 as measured (clear gaps only, at half the gap): margin 0.3305, answer no; notes/control_rules_t.json part C has far bound -0.2153, margin 0.3305, M1 on t caveat: same.
   Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2153 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
     as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
     as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
     at 0.2153, nothing changes
     agrees with the line
 - order_wording, ref:probe/probe-1, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.29, and +0.41 at the far end of its 97.5% interval. That reaches 0.24, where done-for-you's verdict changes if its score moves that far (mean 2.65, known-good median 2.41). A reference probe stands in for every offer, so the nearest change of any offer counts.
@@ -34,26 +43,31 @@ seed 1 (<main>/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 fa
   O23 as measured (clear gaps only, at half the gap): margin 0.2406, answer yes; notes/control_rules_t.json part C has far bound +0.4078, margin 0.2406, M1 on t fail: same.
   Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4078 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
     as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
-    as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
     as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
     at 0.4078, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, not clear [diff -0.1546, 95% CI -0.2807 to -0.0285]
     at 0.4078, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2393]
     agrees with the line
 
-seed 2 (<main>/runs/model-check/solo-real-2026-12-16-s2/seed-2, 80 personas): 2 failed test(s); failed under t: framing_flip, order_wording
-- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and -0.29 at the far end of its 98.75% interval. That reaches 0.27, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.55 to 0.83). Their ranks would still hold at 0.29: they swap only at 0.34.
-  To 4 decimals: far bound -0.2911, nearest limit 0.2727 (clear), answer yes.
+seed 2 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-16-s2/seed-2, 80 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and -0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far the other way (mean 2.50, known-good median 2.37).
+  To 4 decimals: far bound -0.2911, nearest limit 0.1347 (verdict), answer yes.
   O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer no; notes/control_rules_t.json part C has far bound -0.2911, margin 0.3444, M1 on t caveat: same. The line departs from it here.
   Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2911 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
     as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
     as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
     at 0.2911, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> self-serve ranks first, not clear [diff +0.1066, 95% CI -0.0368 to +0.2468]
+    at 0.2911, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2107]
     agrees with the line
-- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.27, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.55 to 0.83).
-  To 4 decimals: far bound -0.4016, nearest limit 0.2727 (clear), answer yes.
+- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far the other way (mean 2.50, known-good median 2.37).
+  To 4 decimals: far bound -0.4016, nearest limit 0.1347 (verdict), answer yes.
   O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer yes; notes/control_rules_t.json part C has far bound -0.4016, margin 0.3444, M1 on t fail: same.
   Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4016 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
     as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
     as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
     at 0.4016, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, not clear [diff -0.1144, 95% CI -0.2578 to +0.0258]
+    at 0.4016, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.1002]
     agrees with the line
+

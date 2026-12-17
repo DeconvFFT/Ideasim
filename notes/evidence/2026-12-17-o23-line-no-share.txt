@@ -4,7 +4,9 @@ Command, from the worktree root (mock backend only, no model calls; judges off, 
   OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py sweep
 which is 10 seeds a cell from 5000, personas per segment 5, 15 and 27 (15, 45 and 81 personas), honest runs and
 framing (sycophancy) and order biases of 0.05, 0.1, 0.2 and 0.3, on scripts/mock_ideas/mid-scale-bookkeeper.md.
-Result: exit 0, 93 s. The same command, run once before on the same code, printed the same table.
+Result: exit 0, 93 s. The same command, run once before on the same code, printed the same table. Re-run on
+bc83f0d (repair round 1, which also holds a tested offer to the other offer's verdict): exit 0, 98 s, the same
+table row for row. On this idea the other offer's verdict is never the nearest change.
 
 Mock runs of mid-scale-bookkeeper.md, 10 seeds a cell from 5000, judges off. A failed test is a failed framing or order test (one line each).
 
@@ -46,4 +48,5 @@ answer no only when that width is under the nearest limit. On this idea the near
 being clear: about 0.22 at 45 and 81 personas (the lead's interval starts near 0.45), and 0.10 to 0.19 at 15. The
 median width of a failed interval is 0.25 to 0.30 at 81 personas, 0.31 to 0.41 at 45 and 0.67 to 0.81 at 15, above
 the limit in every cell, so every failed test reaches it. The real seeds' failed intervals were 0.20 to 0.32 wide
-against limits of 0.24 to 0.27 (the leads' intervals start at 0.53 to 0.55), and one of their four lines says no.
+against limits of 0.13 to 0.24 (since repair round 1 the nearest change on both real seeds with a line is
+done-for-you's verdict, 0.2406 and 0.1347 from the known-good median), and one of their four lines says no.

@@ -1598,16 +1598,25 @@ report changes:
   clear ("No clear difference between a and b"). Every gap sets this too. Which way it goes is read from the report's
   `clear`, never from the rounded bounds.
 - Verdict: an offer's distance from the known-good median (LEAN YES or NO) and from the known-bad median.
+- The other offer's own statements (repair round 1): the halving assumes the other offer of a pair moves as far as the
+  tested one, the other way, so what the report states about it changes too. A tested offer is also held to the other
+  offer's verdict, at its distance from each median, and to that offer's gaps to offers that did not move, at their
+  full size (one offer moving alone moves a gap by its size). The line words these "done-for-you's verdict changes if
+  its score moves that far the other way".
 
 So a pair sets min(|diff|, |lo|, |hi|) / 2. The reference probe stands in for every offer and takes the nearest limit
-of any offer. The answer is yes when the far bound reaches the nearest limit. When the nearest conclusion is a gap's
+of any offer. With two offers, as on every run so far, a tested offer is now held to every limit of the run, as the
+probe is. The answer is yes when the far bound reaches the nearest limit. When the nearest conclusion is a gap's
 clarity and the far bound is short of half the gap, the line also says the ranks would still hold, and at what size
 they would swap.
 
 Never a false "no" is tested two ways. `tests/test_impact.py` checks 31,104 combinations of gap, interval, pair order,
-medians, far bound and target, and random reports of up to three offers, against a brute-force reading that moves
-each offer up, down or not at all and asks whether any statement changed: the ranks, a gap that is not clear staying
-so, a clear gap staying clear, and each verdict. It shares no arithmetic with `impact.limits`. A second test checks
+medians, far bound and target, 720 of three offers, and random reports of up to three offers, against a brute-force
+reading that moves the tested offer (any offer, for the probe) up or down, alone or with one other offer moving as far
+the other way, and asks whether any statement of the report changed, about whichever offer: the ranks, a gap that is
+not clear staying so, a clear gap staying clear, and each verdict. It shares no arithmetic with `impact.limits`. Until
+repair round 1 it asked only about statements on the tested offer, which is how the other offer's verdict got past
+it. A second test checks
 each pair's limit against `stats.paired_diff`, report.build's own comparison, on 40 random pairs. On the real seeds,
 `control_impact.py real` redoes that comparison and the verdicts on the saved answers (below).
 
@@ -1617,9 +1626,14 @@ depends on how the two offers move against each other. If the tested offer moves
 its interval move by s - t. The one-sided reading (t = 0) would answer "no" up to the full distance, but the same
 framing or order can move the other offer too, either way, and then that "no" would be false. With the other offer's
 shift no larger than the tested one's (|t| <= |s|), the largest move is 2|s|, at t = -s. So half the distance is the
-smallest shift that could change the statement, whatever t is, and a "no" below it is never false. The bound rests on
-|t| <= |s|: a run tests the top offer and the probe, and the probe stands in for offers that are not tested. An
-untested offer with a larger opposite shift is not covered (open item C28).
+smallest shift that could change the statement, whatever t is, and a "no" below it is never false. The same move
+changes what the report states about the other offer: its verdict at its own distance from a median, and its gaps to
+offers that did not move at their full size, so the tested offer is held to those too. Repair round 1 (2026-12-17)
+added them after the verifier found a "no" on seed 1's numbers, with the far bound set to 0.255, that done-for-you's
+verdict contradicts (`notes/evidence/2026-12-17-o23-line-repair-1.txt`). The bound rests on |t| <= |s| for one other
+offer at a time: a run tests the top offer and the probe, and the probe stands in for offers that are not tested. Not
+covered (open item C28): an untested offer with a larger opposite shift, and, with three or more offers, two untested
+offers moving opposite ways at once (their gap would move by twice the shift; the line counts it at its full size).
 
 The answer is decided on the numbers the line prints, the far bound and the limit at 2 decimals. Rounding keeps
 order, so this can turn a near miss into "yes" but never a reach into "no", and the line never prints "no" beside two
@@ -1631,28 +1645,34 @@ saved answers, so seed 1, saved under the SPEC rules, is read as the shipped con
 | Seed | Failed test | Far bound | Nearest limit, and what changes there | Line | O23 as measured |
 |---|---|---|---|---|---|
 | 0 | none | - | - | no line | - |
-| 1 | own framing, self-serve | -0.2153 | 0.2675, the self-serve lead stops being clear | no | 0.3305, no |
+| 1 | own framing, self-serve | -0.2153 | 0.2406, done-for-you's verdict (it moving the other way) | no | 0.3305, no |
 | 1 | order, probe | +0.4078 | 0.2406, done-for-you's verdict | yes | 0.2406, yes |
-| 2 | own framing, self-serve | -0.2911 | 0.2727, the self-serve lead stops being clear | yes | 0.3444, no |
-| 2 | order, self-serve | -0.4016 | 0.2727, the self-serve lead stops being clear | yes | 0.3444, yes |
+| 2 | own framing, self-serve | -0.2911 | 0.1347, done-for-you's verdict (it moving the other way) | yes | 0.3444, no |
+| 2 | order, self-serve | -0.4016 | 0.1347, done-for-you's verdict (it moving the other way) | yes | 0.3444, yes |
 
-Seed 2's own-framing answer is the one that departs from O23's table, and on purpose. Redone on the saved answers
-with report.build's paired comparison (same seed), self-serve down and done-for-you up by 0.2911 each gives a lead of
-0.1066 with a 95% CI of -0.0368 to +0.2468: self-serve still first, but finding C2 would read "No clear difference".
-O23 counted only the ranks, which swap at 0.3444. The line says both: "yes", and the ranks would still hold at 0.29
-and swap only at 0.34. The same check agrees with every other line: at seed 1's -0.2153 nothing the report states
-changes; at the probe's +0.4078 done-for-you's verdict turns to NO (and the ranks swap); at seed 2's order -0.4016 the
-ranks swap.
+Before repair round 1 the nearest limits of seed 1's own framing and seed 2's two lines were 0.2675 and 0.2727, where
+the self-serve lead stops being clear; the answers are the same. Seed 1's "no" now has a margin of 0.0253 (0.2406
+against a far bound of 0.2153).
+
+Seed 2's own-framing answer is the one that departs from O23's table, and on purpose. O23 held self-serve to its own
+clear gap at half its size, 0.3444, where the ranks swap. Two things the report states change sooner. Done-for-you,
+moved 0.2911 the other way (down), falls from 2.5018 to 2.2107, under the known-good median 2.3671: its verdict turns
+NO. And redone on the saved answers with report.build's paired comparison (same seed), self-serve down and
+done-for-you up by 0.2911 each gives a lead of 0.1066 with a 95% CI of -0.0368 to +0.2468: self-serve still first, but
+finding C2 would read "No clear difference". The line names the nearer, the verdict at 0.13. The same check agrees
+with every other line: at seed 1's -0.2153 nothing the report states changes, done-for-you's verdict included; at the
+probe's +0.4078 done-for-you's verdict turns to NO (and the ranks swap); at seed 2's order -0.4016 the verdict turns
+and the ranks swap.
 
 On the mock the line never said no (`notes/evidence/2026-12-17-o23-line-no-share.txt`, from `scripts/control_impact.py
 sweep`): 0 of 358 failed tests, over 270 runs at 15, 45 and 81 personas, honest and with framing or order biases of
-0.05 to 0.3, 10 seeds a cell. The reason is arithmetic. A failed test's interval leaves out 0, so its far bound is at
-least the interval's width, and "no" needs that width to be under the nearest limit. On this mock idea the nearest
-limit is where the lead stops being clear, about 0.22 at 45 and 81 personas, and the median failed interval there is
-0.25 to 0.41 wide (0.67 to 0.81 at 15 personas, against limits of 0.10 to 0.19). The real seeds' failed intervals
-were 0.20 to 0.32 wide against limits of 0.24 to 0.27 (their leads' intervals start higher, at 0.53 to 0.55), so one
-of their four lines says no. Whether "no" turns up at real scale depends on how wide real failed intervals are against
-real gaps; three seeds cannot say (C29).
+0.05 to 0.3, 10 seeds a cell; re-run after repair round 1, the same table. The reason is arithmetic. A failed test's
+interval leaves out 0, so its far bound is at least the interval's width, and "no" needs that width to be under the
+nearest limit. On this mock idea the nearest limit is where the lead stops being clear, about 0.22 at 45 and 81
+personas, and the median failed interval there is 0.25 to 0.41 wide (0.67 to 0.81 at 15 personas, against limits of
+0.10 to 0.19). The real seeds' failed intervals were 0.20 to 0.32 wide against limits of 0.13 to 0.24 (done-for-you's
+verdict on both seeds), so one of their four lines says no. Whether "no" turns up at real scale depends on how wide
+real failed intervals are against real gaps; three seeds cannot say (C29).
 
 Who is sent what:
 
@@ -1685,8 +1705,10 @@ Evidence, in `notes/evidence/` (each made on the commit it names):
   the saved answers. The command exits 1 if any of them disagrees.
 - `2026-12-17-o23-line-mock.txt`: two mock runs that fail a control, one of them with a gap that is not clear: the
   ranked offers, the findings, the Controls section and `control_impact`.
-- `2026-12-17-o23-line-mutants.txt`: 26 one-line mutants (spec 8's five, candidate 1's 16 and five for the
-  grafts), each killed by the new tests, with the script that makes them.
+- `2026-12-17-o23-line-mutants.txt`: 32 mutants (spec 8's five, candidate 1's 16, five for the grafts and six for
+  repair round 1), each killed by the new tests, with the script that makes them.
+- `2026-12-17-o23-line-repair-1.txt`: repair round 1, the other offer's verdict: the finding, the tests red on
+  551d209, the verifier's reproduction rerun, and the tests this branch had added that changed.
 - `2026-12-17-o23-line-no-share.txt`: the sweep above.
 - `2026-12-17-c26-repro.txt`: C26 on 0752150.
 - `2026-12-17-o23-line-gate.txt`: the full gate.

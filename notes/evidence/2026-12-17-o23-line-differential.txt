@@ -1,12 +1,18 @@
-The gate is the same as at 0752150: differential check (2026-12-17, new code at 5c2d71e, worktree clean)
+The gate is the same as at 0752150: differential check (2026-12-17, new code at bc83f0d after repair round 1,
+worktree clean)
 
-Command, from the worktree root (mock backend and saved runs only, no model calls), on mock seeds 3200 to 3202, which
-no earlier run of this check used:
+Command, from the worktree root (mock backend and saved runs only, no model calls), on mock seeds 3200 to 3202:
   OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py diff --base 0752150 \
     --seeds 3 --first-seed 3200 --real \
     <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
     <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
-Result: exit 0, 45 s. The command exits 1 on any difference.
+Result: exit 0, 40 s. The command exits 1 on any difference.
+
+Repair round 1 changed which limit a line names on the real seeds (seed 1's own framing, seed 2's two lines), not
+which tests get a line or what passes. This run prints the same table as the run on 5c2d71e, row for row, with the
+same line and token counts. The mock counts one input token per 4 characters and the judges' added tokens match in
+every mock job, so no mock line changed its words (one naming the other offer's change "the other way" would be
+longer). The real seeds' jobs build the judges' prompt without calling a judge, so their column is 0.
 
 What is compared is in the script's docstring. A mock job reads: condition, strength, seed, idea, personas per
 segment (5 gives 15 personas, 15 gives 45). Seeds 3022 and 3048 at 15 personas are the runs whose gap is not clear
