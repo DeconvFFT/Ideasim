@@ -176,3 +176,15 @@
   spec 9 says, each line agreeing with the check on the saved answers. The mock never says no: 0 of 358 failed tests
   (C29). New items C26 (judge.trace blocks a negative bound, reproduced on base, not fixed) to C30. Gate on 4dd45e7:
   1,388 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-*.txt`, `2026-12-17-c26-repro.txt`).
+- 2026-12-17, O23 line, repair round 1 (branch o23-line). The verifier found a false "no" under the line's own worst
+  case: the halving moves the other offer of a pair as far the other way, which can flip that offer's verdict, and a
+  tested offer was never held to it (real seed 1 with its far bound set to 0.255: "No ... short of 0.27" while
+  done-for-you, 0.2406 above the known-good median, turns NO). Fixed at the cause in `impact.limits`: a tested offer
+  is also held to the other offer's verdict and to that offer's gaps to offers that did not move, at their full size,
+  worded "... if its score moves that far the other way". The brute-force reading in `tests/test_impact.py` had the
+  same blind spot (it asked only about the tested offer); it now counts every statement. `control_impact.py real`
+  reads every verdict on the saved answers. Real seeds: answers unchanged (seed 1's own-framing "no" is now short of
+  0.2406, by 0.0253; seed 2's lines name done-for-you's verdict at 0.1347). Proof: tests red on 551d209 (10 failed),
+  32 of 32 mutants killed, differential 70 jobs 0 differ, sweep table unchanged, the verifier's reproduction now
+  answers Yes. Gate on f0df775: 1,395 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-1.txt`, `-gate.txt`).
+  Still open in C28: with three or more offers, two untested offers moving opposite ways at once.
