@@ -1,4 +1,4 @@
-"""scripts/control_impact.py makes the evidence for the report's "could this change the ranking or a verdict?" line:
+"""scripts/control_impact.py makes the evidence for the report's "could this shift change a conclusion?" line:
 the lines of saved runs, and the check that the gate is what it was at a base commit. These tests hold that the check
 can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked (MockSim)."""
 import copy
@@ -63,6 +63,18 @@ def test_the_comparison_names_a_difference_in_the_gate_or_in_what_the_writer_and
     change(base)
     diffs, _, _ = ci.compare(base, new)
     assert named in diffs
+
+
+def test_a_closing_note_out_of_place_is_a_difference(new):
+    """The note is there once when a test failed, and not at all when none did."""
+    twice = copy.deepcopy(new)
+    twice["md"] = twice["md"].replace(impact.NOTE, impact.NOTE + "\n\n" + impact.NOTE)
+    assert "report.md does not hold the closing note once, and only with lines" in ci.compare(_base(new), twice)[0]
+    calm = copy.deepcopy(_base(new))
+    calm["report"]["control_impact"] = []
+    stray = copy.deepcopy(calm)
+    stray["md"] = stray["md"].replace("\n## Judge\n", f"\n{impact.NOTE}\n\n## Judge\n")
+    assert "report.md does not hold the closing note once, and only with lines" in ci.compare(calm, stray)[0]
 
 
 def test_a_failed_test_without_its_line_is_a_difference(new):

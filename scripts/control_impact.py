@@ -1,24 +1,30 @@
-"""Evidence for the report's "could this change the ranking or a verdict?" line (owner decision O23). No model calls.
+"""Evidence for the report's "could this shift change a conclusion?" line (owner decision O23). No model calls.
 
     python scripts/control_impact.py real runs/model-check/<label>/seed-<n> ...
     python scripts/control_impact.py mock --cond order --strength 0.1 --seed 3001 --per-segment 15
+    python scripts/control_impact.py sweep [--seeds 10] [--per-segment 5 15 27] [--strengths 0.05 0.1 0.2 0.3]
     python scripts/control_impact.py diff --base <commit> [--real runs/model-check/<label>/seed-<n> ...]
 
 real: the line for each failed framing or order test of a saved run. The tests are scripts/controls_offline.py's (the
   shipped t interval on the saved answers), so a run saved under an older rule is read as the shipped code would
   have judged it. The rest comes from the run's report.json. Beside each line: the far bound and the nearest limit
-  to 4 decimals, and whether they and the answer match M1 on t in notes/control_rules_t.json (part C).
+  to 4 decimals; O23's measured answer (clear gaps only, at half the gap), checked against M1 on t in
+  notes/control_rules_t.json (part C); and a check on the saved answers: report.build's paired comparison and each
+  verdict redone with the offers' scores moved by the far bound, in opposite directions both ways, and which
+  statement changes. Exits 1 if a "no" changes a statement, a "yes" changes none within rounding, the redone
+  comparison differs from the report's, or O23's answer differs from part C.
 mock: one mock run with a planted bias, end to end, and the Controls section of the report.md it wrote.
+sweep: how often a failed test's line answers "no", by persona count and bias size, on mock runs.
 diff: the gate is the same as at <commit>. The same jobs run on that commit's code (exported with git archive, this
   file copied in) and on this checkout's: mock runs, honest and biased, with the judges on; and each saved real run,
   as saved and with the t tests in place of its saved ones (for those, the code after the controls runs again on
   the saved report: flags, status, code checks, the writer's prompt, report.md and the judges' prompt). Compared per
   job: the whole "controls" object (every control's passed, its detail and its tests, and the run's control pass),
   flags, status, the judge result, the code checks, the writer's prompt, and report.json without "control_impact".
-  report.md and each judge's prompt must be the same once the new lines are taken out. A job with no failed framing
-  or order test must match byte for byte. In a job with new lines the judges read more, so their input tokens and
-  notional cost, the run's totals and the Cost section of report.md are left out of the comparison, and the added
-  tokens are printed. Exits 1 on any difference.
+  report.md and each judge's prompt must be the same once the new lines and the closing note under the controls are
+  taken out. A job with no failed framing or order test must match byte for byte. In a job with new lines the judges
+  read more, so their input tokens and notional cost, the run's totals and the Cost section of report.md are left
+  out of the comparison, and the added tokens are printed. Exits 1 on any difference.
 """
 from __future__ import annotations
 
@@ -33,11 +39,13 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from ideasim import controls, judge, report  # noqa: E402
+from ideasim import controls, judge, report, stats  # noqa: E402
 
 try:  # `observe` also runs on the base commit, which has no such module
     from ideasim import impact
@@ -94,17 +102,77 @@ def _m1_on_t() -> dict:
     return {(s["seed"], t["check"], t["target"]): t for s in seeds for t in s["tests"] if not t["t"]["passed"]}
 
 
+def saved_arms(folder: Path, rep: dict) -> dict:
+    """Each offer's base scores on a saved run's answers, in the run's persona order, as report.build had them."""
+    import controls_offline as co
+    run = co._run_folder(Path(folder))
+    ids = [json.loads(x)["id"] for x in (run / "personas.jsonl").read_text().splitlines()]
+    scores = co.load_scores(Path(folder))
+    return {a["arm"]: np.array([scores[(a["arm"], "base")][p] for p in ids]) for a in rep["arms"]}
+
+
+def saved_statements(rep: dict, arms: dict, held: set[str], size: float) -> dict[str, str]:
+    """What the report states about the offers a test is held to, redone on the saved answers with each pair's scores
+    moved `size` in opposite directions, both ways, and each held offer's scores moved `size` both ways: report.build's
+    paired comparison (same seed) for every pair with a held offer, and each held offer's side of the two reference
+    medians. statement -> how it reads, numbers in brackets. At size 0, what the report says."""
+    names = [x["arm"] for x in rep["arms"]]
+    kb = rep["controls"]["results"]["known_bad_reference"]
+    signs = (1, -1) if size else (1,)
+    out = {}
+    for i, a in enumerate(names):
+        for j, b in enumerate(names[i + 1:], i + 1):
+            if not {a, b} & held:
+                continue
+            for sign in signs:
+                d = stats.paired_diff(arms[a] - sign * size, arms[b] + sign * size,
+                                      seed=int(rep["seed"]) * 1000 + 100 + i * 10 + j)
+                key = f"{a} over {b}" + (f", {a} {'down' if sign > 0 else 'up'} and {b} the other way" if size else "")
+                out[key] = (f"{a if d.estimate >= 0 else b} ranks first, {'clear' if d.lo > 0 else 'not clear'} "
+                            f"[diff {d.estimate:+.4f}, 95% CI {d.lo:+.4f} to {d.hi:+.4f}]")
+    for k in sorted(held & set(names)):
+        for sign in signs:
+            m = float(arms[k].mean()) - sign * size
+            key = f"{k}'s verdict" + (f", {k} {'down' if sign > 0 else 'up'}" if size else "")
+            out[key] = (f"{'LEAN YES' if m > kb['good_median'] else 'NO'}"
+                        f"{', below the known-bad median' if m < kb['bad_median'] else ''} [mean {m:.4f}]")
+    return out
+
+
+def _changed(before: dict[str, str], after: dict[str, str]) -> list[str]:
+    """The statements in `after` that read differently from the report (before), numbers aside."""
+    return [f"{key}: {before[key.split(', ')[0]].split(' [')[0]} -> {now}" for key, now in after.items()
+            if now.split(" [")[0] != before[key.split(", ")[0]].split(" [")[0]]
+
+
+def _as_reported(rep: dict, before: dict[str, str]) -> bool:
+    """The comparison and verdicts redone on the saved answers are the report's own, to 4 decimals."""
+    same = True
+    for pw in rep["pairwise"]:
+        want = (f"{pw['a']} ranks first, {'clear' if pw['clear'] else 'not clear'} [diff {pw['diff']:+.4f}, 95% CI "
+                f"{pw['ci'][0]:+.4f} to {pw['ci'][1]:+.4f}]")
+        same &= before.get(f"{pw['a']} over {pw['b']}", want) == want
+    for v in rep["verdicts"]:
+        got = before.get(f"{v['arm']}'s verdict")
+        want = (f"{'LEAN YES' if v['verdict'] == 'above known-good median' else 'NO'}"
+                f"{', below the known-bad median' if v.get('below_bad_median') else ''} [mean {v['mean']:.4f}]")
+        same &= got is None or got == want
+    return same
+
+
 def real_main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="control_impact.py real")
     ap.add_argument("seed_folders", type=Path, nargs="+")
     a = ap.parse_args(argv)
+    import control_rules_experiment as exp
     noted, ok = _m1_on_t(), True
     for folder in a.seed_folders:
-        rep, as_shipped = saved_report(folder)
-        res = as_shipped["controls"]["results"]
-        entries = impact.of_report(as_shipped)
+        saved, rep = saved_report(folder)
+        res = rep["controls"]["results"]
+        entries = impact.of_report(rep)
         lim = impact.limits({x["arm"]: x["mean"] for x in rep["arms"]}, rep["pairwise"],
                             res["known_bad_reference"]["good_median"], res["known_bad_reference"]["bad_median"])
+        measured, arms = exp.margins_from_report(rep), saved_arms(folder, rep)
         failed = [c for c in ("framing_flip", "order_wording") if not res[c]["passed"]]
         print(f"seed {rep['seed']} ({folder}, {rep['n_personas']} personas): "
               + (f"{len(entries)} failed test(s); failed under t: {', '.join(failed)}" if entries else
@@ -113,19 +181,43 @@ def real_main(argv: list[str]) -> int:
             check = next(k for k, v in NAMES.items() if v == e["test"])
             t = res[e["control"]]["offers"][e["target"]]
             t = t if e["control"] == "order_wording" else t[check.removeprefix("framing-")]
-            far, at = impact.far_bound(t["lo"], t["hi"]), min(x["at"] for x in impact.target_limits(e["target"], lim))
+            far = impact.far_bound(t["lo"], t["hi"])
+            near = min(impact.target_limits(e["target"], lim), key=lambda x: x["at"])
             print(f"- {impact.line(e)}")
+            print(f"  To 4 decimals: far bound {far:+.4f}, nearest limit {near['at']:.4f} ({near['change']}), "
+                  f"answer {'yes' if e['could_change'] else 'no'}.")
+            margin = exp.target_margin(e["target"], measured)
+            o23 = exp.margin_verdict(t, margin, "far")
             note = noted.get((rep["seed"], check, e["target"]))
             if note is None:
                 same = "not in notes/control_rules_t.json"
             else:
-                agree = (abs(note["far_t"] - far) < 5e-4 and abs(note["margin"] - at) < 5e-4
-                         and (note["m1_t"] == "fail") == e["could_change"])
+                agree = (abs(note["far_t"] - far) < 5e-4 and abs(note["margin"] - margin) < 5e-4
+                         and note["m1_t"] == o23)
                 ok &= agree
-                same = (f"notes/control_rules_t.json part C: far bound {note['far_t']:+.4f}, margin "
+                same = (f"notes/control_rules_t.json part C has far bound {note['far_t']:+.4f}, margin "
                         f"{note['margin']:.4f}, M1 on t {note['m1_t']}: " + ("same" if agree else "DIFFERENT"))
-            print(f"  [to 4 decimals: far bound {far:+.4f}, nearest limit {at:.4f}, could change: "
-                  f"{'yes' if e['could_change'] else 'no'}. {same}]")
+            print(f"  O23 as measured (clear gaps only, at half the gap): margin {margin:.4f}, answer "
+                  f"{'yes' if o23 == 'fail' else 'no'}; {same}."
+                  + ("" if (o23 == "fail") == e["could_change"] else " The line departs from it here."))
+            held = set(arms) if e["target"].startswith(impact.PROBE) else {e["target"]}
+            before = saved_statements(rep, arms, held, 0.0)
+            at_far = _changed(before, saved_statements(rep, arms, held, abs(far)))
+            just_over = _changed(before, saved_statements(rep, arms, held, abs(far) + 0.01))
+            right, as_reported = (bool(just_over) if e["could_change"] else not at_far), _as_reported(rep, before)
+            ok &= right and as_reported
+            print(f"  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores "
+                  f"moved {abs(far):.4f} (the far bound) in opposite directions"
+                  + (" (the comparison and verdicts at 0 are the report's own)" if as_reported
+                     else " (DIFFERENT from the report at 0)") + ":")
+            for key, now in before.items():
+                print(f"    as reported, {key}: {now}")
+            for c in at_far or ["nothing changes"]:
+                print(f"    at {abs(far):.4f}, {c}")
+            if e["could_change"] and not at_far:
+                for c in just_over or ["nothing changes"]:
+                    print(f"    at {abs(far) + 0.01:.4f} (within the line's rounding), {c}")
+            print("    " + ("agrees with the line" if right else "DISAGREES with the line"))
         print()
     return 0 if ok else 1
 
@@ -144,16 +236,18 @@ class Prompts:
         return self.backend(req)
 
 
-def mock_run(cond: str, strength: float, seed: int, idea: str, per_segment: int, sampling: float = 0.15) -> dict:
-    """One mock run with controls and judges: its report, the report.md it wrote and the writer's and judges'
-    prompts. cond: honest, sycophancy (own framing raises scores) or order (reversed order shifts them)."""
+def mock_run(cond: str, strength: float, seed: int, idea: str, per_segment: int, sampling: float = 0.15,
+             judge: bool = True) -> dict:
+    """One mock run with controls, and judges unless judge is False: its report, the report.md it wrote and the
+    writer's and judges' prompts. cond: honest, sycophancy (own framing raises scores) or order (reversed order shifts
+    them)."""
     from ideasim import gateway as g, run as run_mod, sim
     bias = {"sycophancy": {"sycophantic": strength}, "order": {"order_sensitive": strength}}.get(cond, {})
     backend = Prompts(sim.MockSim(sampling_noise=sampling, **bias))
     with tempfile.TemporaryDirectory() as d:
         cfg = run_mod.RunConfig(idea_path=ROOT / idea, out_dir=Path(d), seed=seed, per_segment=per_segment,
                                 grounding_path=ROOT / "fixtures" / "grounding" / "demo_population.csv",
-                                controls=True, judge=True, references_dir=ROOT / "fixtures" / "reference",
+                                controls=True, judge=judge, references_dir=ROOT / "fixtures" / "reference",
                                 max_workers=4)
         res = run_mod.run(cfg, g.Gateway(backend=backend, budget=g.Budget(usd=50.0)))
         md = (res.out_dir / "report.md").read_text()
@@ -180,6 +274,45 @@ def mock_main(argv: list[str]) -> int:
     import control_rules_experiment as exp
     print("\nFor comparison, the margin O23 measured, which counts clear gaps only (M1; not in the report): "
           + ", ".join(f"{k} {v:.2f}" for k, v in exp.margins_from_report(rep).items()))
+    return 0
+
+
+# --- how often the line answers "no", by persona count and bias size ---
+
+def sweep_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="control_impact.py sweep")
+    ap.add_argument("--seeds", type=int, default=10, help="mock seeds per cell")
+    ap.add_argument("--first-seed", type=int, default=5000)
+    ap.add_argument("--per-segment", type=int, nargs="+", default=[5, 15, 27], help="3 segments: 15, 45, 81 personas")
+    ap.add_argument("--strengths", type=float, nargs="+", default=[0.05, 0.1, 0.2, 0.3])
+    ap.add_argument("--idea", default=MID_SCALE)
+    a = ap.parse_args(argv)
+    conds = [("honest", 0.0)] + [(c, s) for c in ("sycophancy", "order") for s in a.strengths]
+    print(f"Mock runs of {Path(a.idea).name}, {a.seeds} seeds a cell from {a.first_seed}, judges off. A failed test "
+          "is a failed framing or order test (one line each).")
+    print()
+    print("| Personas | Bias | Runs | Runs with a line | Failed tests | Answered no | Share no | "
+          "Median far bound | Median nearest limit | Nearest change (order, clear, verdict) |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    total = no_total = 0
+    for per in a.per_segment:
+        for cond, strength in conds:
+            entries, runs, personas = [], 0, None
+            for seed in range(a.first_seed, a.first_seed + a.seeds):
+                rep = mock_run(cond, strength, seed, a.idea, per, judge=False)["report"]
+                personas, runs = rep["n_personas"], runs + bool(rep["control_impact"])
+                entries += rep["control_impact"]
+            no = sum(not e["could_change"] for e in entries)
+            total, no_total = total + len(entries), no_total + no
+            kinds = [sum(e["nearest"]["change"] == k for e in entries) for k in ("order", "clear", "verdict")]
+            med = (lambda xs: f"{sorted(xs)[len(xs) // 2]:.2f}" if xs else "-")
+            print(f"| {personas} | {cond} {strength:g} | {a.seeds} | {runs} | {len(entries)} | {no} | "
+                  + (f"{no / len(entries):.0%}" if entries else "-")
+                  + f" | {med([abs(e['far_bound']) for e in entries])} | {med([e['nearest']['at'] for e in entries])}"
+                  f" | {', '.join(map(str, kinds))} |", flush=True)
+    print()
+    print(f"In all: {total} failed tests, {no_total} answered no"
+          + (f" ({no_total / total:.1%})." if total else "."))
     return 0
 
 
@@ -226,6 +359,10 @@ def _observe(tree: Path, jobs: dict) -> tuple[str, list[dict]]:
 
 
 def _without(text: str, lines: set[str]) -> str:
+    """text without the given lines and, when there are any, without the closing note under the controls and the
+    blank line before it."""
+    if lines:
+        text = text.replace(f"\n\n{impact.NOTE}\n", "\n")
     return "\n".join(ln for ln in text.split("\n") if ln not in lines)
 
 
@@ -276,6 +413,8 @@ def compare(base: dict, new: dict) -> tuple[list[str], int, int]:
         diffs.append("the base report already has control_impact")
     if sum(ln in lines for ln in new["md"].split("\n")) != len(entries):
         diffs.append("report.md does not hold one line per entry")
+    if new["md"].count(impact.NOTE) != bool(entries):
+        diffs.append("report.md does not hold the closing note once, and only with lines")
     failed = sum(not t["passed"] for res in (n["controls"].get("results") or {}).values()
                  for info in (res.get("offers") or {}).values()
                  for t in (info, info.get("own"), info.get("competitor"))
@@ -351,7 +490,8 @@ def diff_main(argv: list[str]) -> int:
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
-    commands = {"real": real_main, "mock": mock_main, "diff": diff_main, "observe": observe_main}
+    commands = {"real": real_main, "mock": mock_main, "sweep": sweep_main, "diff": diff_main,
+                "observe": observe_main}
     if argv[:1] and argv[0] in commands:
         return commands[argv[0]](argv[1:])
     print(__doc__)

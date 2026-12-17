@@ -1,11 +1,13 @@
-"""src/ideasim/impact.py: for each failed framing or order test, whether its shift could change the ranking of the
-offers or an offer's verdict (owner decision O23). It reads a finished report and never decides pass or fail."""
+"""src/ideasim/impact.py: for each failed framing or order test, whether its shift could change a conclusion of the
+report: the ranking of the offers, whether a gap is clear, or an offer's verdict (owner decision O23). It reads a
+finished report and never decides pass or fail."""
 import itertools
 
+import numpy as np
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from ideasim import impact
+from ideasim import impact, stats
 
 FAR = 100.0  # verdict thresholds this far away never set the nearest limit
 
@@ -34,13 +36,27 @@ def _report(means, pairwise, good, bad, framing=None, order=None):
 
 TWO = {"a": 3.0, "b": 2.4}
 CLEAR = [_pair("a", "b", 0.6, (0.4, 0.8), True)]
+LEAD = {"a": 3.0, "b": 2.2}  # a clear lead of 0.8 whose interval starts at 0.6: it stops being clear at 0.3
+CLEAR_LEAD = [_pair("a", "b", 0.8, (0.6, 1.0), True)]
 
 
-def test_a_clear_gap_sets_half_its_size_for_both_offers():
-    """Shifts in opposite directions on the two offers swap their ranks at half the gap."""
+def test_a_clear_gap_swaps_ranks_at_half_its_size_and_stops_being_clear_at_half_its_lower_end():
+    """Shifts in opposite directions on the two offers move their gap and its interval by twice their size: the
+    interval reaches 0 at half its lower end (0.2), and the ranks swap at half the gap (0.3)."""
     for offer in ("a", "b"):
+        got = {x["change"]: x for x in impact.limits(TWO, CLEAR, FAR, -FAR)[offer] if x["change"] != "verdict"}
+        assert got["order"]["at"] == pytest.approx(0.3) and got["clear"]["at"] == pytest.approx(0.2)
         near = _nearest(offer, TWO, CLEAR)
-        assert near["at"] == pytest.approx(0.3) and near["change"] == "order" and near["offers"] == ["a", "b"]
+        assert (near["change"], near["clear"], near["offers"]) == ("clear", True, ["a", "b"])
+        assert near["swap_at"] == pytest.approx(0.3)
+
+
+def test_measured_by_o23_a_clear_gap_sets_half_its_size_and_a_gap_that_is_not_clear_sets_nothing():
+    """O23's rule, which scripts/control_rules_experiment.py keeps for its tables."""
+    pairwise = CLEAR + [_pair("a", "c", 0.7, (-0.1, 1.5), False)]
+    got = impact.limits({**TWO, "c": 2.3}, pairwise, FAR, -FAR, o23=True)
+    assert [(x["change"], x["at"]) for x in got["b"] if x["change"] != "verdict"] == [("order", pytest.approx(0.3))]
+    assert [x["change"] for x in got["c"]] == ["verdict", "verdict"]
 
 
 def test_a_gap_that_is_not_clear_still_sets_half_its_size():
@@ -70,12 +86,15 @@ def test_a_gap_whose_interval_ends_at_zero_can_be_changed_by_any_shift():
     assert _nearest("a", TWO, [_pair("a", "b", 0.6, (0.0, 1.2), False)])["at"] == 0.0
 
 
-def test_the_report_s_own_clear_field_is_used_not_one_recomputed_from_rounded_bounds():
-    """report.json rounds the interval to 4 decimals; `clear` was decided on the unrounded bounds."""
-    rounded_up = [_pair("a", "b", 0.6, (0.0001, 1.2), False)]
-    assert _nearest("a", TWO, rounded_up)["at"] == 0.0
-    rounded_down = [_pair("a", "b", 0.6, (0.0, 1.2), True)]
-    assert _nearest("a", TWO, rounded_down)["at"] == pytest.approx(0.3)
+def test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds():
+    """report.json rounds the interval to 4 decimals and `clear` was decided on the unrounded bounds, so an interval
+    that prints as 0.00 to 1.20 can be clear (lower end 0.00004) or not (-0.00004). Any shift changes either."""
+    for clear in (True, False):
+        near = _nearest("a", TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)])
+        assert (near["at"], near["change"], near["clear"]) == (0.0, "clear", clear)
+        (e,) = impact.of_report(_report(TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)], FAR, -FAR,
+                                        order={"a": _failed(0.02, 0.01, 0.03)}))
+        assert ("clear now, stops being clear" if clear else "not clear now, becomes clear") in impact.line(e)
 
 
 @pytest.mark.parametrize("mean, good, bad, at, median", [
@@ -92,13 +111,13 @@ def test_a_gap_between_two_other_offers_sets_nothing_for_a_third():
     means = {"a": 3.0, "b": 2.9, "c": 1.0}
     pairwise = [_pair("a", "b", 0.1, (-0.2, 0.4), False), _pair("a", "c", 2.0, (1.5, 2.5), True),
                 _pair("b", "c", 1.9, (1.4, 2.4), True)]
-    assert _nearest("c", means, pairwise)["at"] == pytest.approx(0.95)
+    assert _nearest("c", means, pairwise)["at"] == pytest.approx(0.7)
     assert _nearest("a", means, pairwise)["at"] == pytest.approx(0.05)
 
 
 def test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own():
     limits = impact.limits({"a": 3.0, "b": 2.4}, CLEAR, good_median=2.3, bad_median=1.0)
-    assert min(x["at"] for x in impact.target_limits("a", limits)) == pytest.approx(0.3)
+    assert min(x["at"] for x in impact.target_limits("a", limits)) == pytest.approx(0.2)
     assert min(x["at"] for x in impact.target_limits("ref:probe/probe-1", limits)) == pytest.approx(0.1)
 
 
@@ -118,23 +137,31 @@ def test_only_failed_framing_and_order_tests_get_an_entry():
 
 def test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift():
     """Shift 0.2, interval to 0.35, nearest limit 0.3: the point is short of it, the interval reaches it."""
-    (e,) = impact.of_report(_report(TWO, CLEAR, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)}))
+    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)}))
     assert (e["shift"], e["far_bound"], e["nearest"]["at"], e["could_change"]) == (0.2, 0.35, 0.3, True)
-    (e,) = impact.of_report(_report(TWO, CLEAR, FAR, -FAR, order={"a": _failed(-0.2, -0.29, -0.11)}))
+    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.2, -0.29, -0.11)}))
     assert (e["far_bound"], e["could_change"]) == (-0.29, False)
 
 
 def test_a_far_bound_equal_to_the_limit_reaches_it():
-    (e,) = impact.of_report(_report(TWO, CLEAR, FAR, -FAR, order={"a": _failed(-0.2, -0.3, -0.1)}))
+    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.2, -0.3, -0.1)}))
     assert e["could_change"] is True
 
 
 def test_the_answer_follows_from_the_two_numbers_the_line_prints():
     """Far bound 0.2951 and limit 0.3049 both print as 0.30. The line must not print "0.30 ... short of 0.30"."""
-    pairwise = [_pair("a", "b", 0.6098, (0.4, 0.8), True)]
-    (e,) = impact.of_report(_report(TWO, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.2951)}))
+    pairwise = [_pair("a", "b", 0.8, (0.6098, 1.0), True)]
+    (e,) = impact.of_report(_report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.2951)}))
     assert (e["far_bound"], e["nearest"]["at"], e["could_change"]) == (0.3, 0.3, True)
     assert "+0.30 at the far end" in impact.line(e) and "That reaches 0.30" in impact.line(e)
+
+
+def test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints():
+    """Far bound 0.3951 and half the gap 0.4049 both print as 0.40: the line must not say the ranks hold at 0.40
+    and swap only at 0.40."""
+    pairwise = [_pair("a", "b", 0.8098, (0.6, 1.0), True)]
+    (e,) = impact.of_report(_report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.3951)}))
+    assert (e["far_bound"], e["nearest"]["swap_at"]) == (0.4, 0.4) and "ranks" not in impact.line(e)
 
 
 def test_results_that_hold_no_shift_test_give_no_entry_and_do_not_raise():
@@ -151,22 +178,42 @@ def test_results_that_hold_no_shift_test_give_no_entry_and_do_not_raise():
     assert impact.of_report({"arms": [], "pairwise": [], "controls": {"status": "not run"}}) == []
 
 
-START = "order_wording, a, reversed order and reworded questions: could this change the ranking or a verdict? "
+START = "order_wording, a, reversed order and reworded questions: could this shift change a conclusion? "
 
 
 def test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails():
-    (e,) = impact.of_report(_report(TWO, CLEAR, FAR, -FAR, order={"a": _failed(-0.16, -0.29, -0.03)}))
+    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.16, -0.29, -0.03)}))
     assert impact.line(e) == (
         START + "No. The shift is -0.16, and -0.29 at the far end of its 97.5% interval. That is short of 0.30, "
-        "where a and b swap ranks if their scores move that far in opposite directions (half of their 0.60 gap). "
-        "The control still fails.")
+        "where the difference between a and b, clear now, stops being clear if their scores move that far in "
+        "opposite directions (its 95% interval is 0.60 to 1.00). Their ranks would still hold at 0.29: they swap "
+        "only at 0.40. The control still fails.")
 
 
 def test_a_yes_names_the_change_the_shift_reaches():
-    (e,) = impact.of_report(_report(TWO, CLEAR, 2.3, 1.0, order={"a": _failed(-0.24, -0.4, -0.08)}))
+    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, 2.3, 1.0, order={"a": _failed(-0.24, -0.4, -0.08)}))
     assert impact.line(e) == (
         START + "Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.30, "
-        "where a and b swap ranks if their scores move that far in opposite directions (half of their 0.60 gap).")
+        "where the difference between a and b, clear now, stops being clear if their scores move that far in "
+        "opposite directions (its 95% interval is 0.60 to 1.00).")
+
+
+def test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold():
+    """Real seed 2, own framing on self-serve: the lead stops being clear at 0.2727, the far bound is 0.2911 and the
+    ranks swap only at 0.3444. O23 as measured counted the ranks only and said no."""
+    means = {"self-serve": 3.1905, "done-for-you": 2.5018}
+    pairwise = [_pair("self-serve", "done-for-you", 0.6888, (0.5454, 0.829), True)]
+    test = {"own": _failed(-0.1617, -0.2911, -0.0323, 0.9875), "competitor": {"passed": True}}
+    (e,) = impact.of_report(_report(means, pairwise, 2.3671, 1.8797, framing={"self-serve": test}))
+    assert (e["far_bound"], e["nearest"]["at"], e["nearest"]["change"], e["could_change"]) == (-0.29, 0.27, "clear",
+                                                                                               True)
+    assert impact.line(e) == (
+        "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
+        "-0.29 at the far end of its 98.75% interval. That reaches 0.27, where the difference between self-serve "
+        "and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its "
+        "95% interval is 0.55 to 0.83). Their ranks would still hold at 0.29: they swap only at 0.34.")
+    o23 = impact.limits(means, pairwise, 2.3671, 1.8797, o23=True)["self-serve"]
+    assert not impact.reaches(e["far_bound"], min(x["at"] for x in o23))
 
 
 def test_a_gap_that_is_not_clear_is_named_as_such_in_the_line():
@@ -188,7 +235,7 @@ def test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes
     assert e["nearest"] == {"at": 0.1, "change": "verdict", "offers": ["b"], "mean": 2.4, "median": "known-good",
                             "value": 2.3}
     assert impact.line(e) == (
-        "framing_flip, ref:probe/probe-1, own framing: could this change the ranking or a verdict? Yes. The shift "
+        "framing_flip, ref:probe/probe-1, own framing: could this shift change a conclusion? Yes. The shift "
         "is +0.29, and +0.41 at the far end of its 98.75% interval. That reaches 0.10, where b's verdict changes if "
         "its score moves that far (mean 2.40, known-good median 2.30). A reference probe stands in for every offer, "
         "so the nearest change of any offer counts.")
@@ -199,8 +246,9 @@ def test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes
 def _slack(means, pairwise, good, bad, moved):
     """How far each thing the report states (and this module covers) is from changing, after each offer's score moves
     by moved[offer]; at 0 or below it has changed. They are: which offer of a pair ranks higher, a gap the report
-    calls not clear staying so (its interval, which moves with the difference of the two shifts, still holding 0),
-    and each offer's side of the two reference medians. Keyed by the offers the statement is about."""
+    calls not clear staying so (its interval, which moves with the difference of the two shifts, still holding 0), a
+    gap the report calls clear staying so (its interval still on one side of 0), and each offer's side of the two
+    reference medians. Keyed by the offers the statement is about."""
     out = {}
     for p in pairwise:
         d = moved[p["a"]] - moved[p["b"]]
@@ -208,6 +256,9 @@ def _slack(means, pairwise, good, bad, moved):
         if not p["clear"]:
             out[(p["a"], p["b"], "lower end below 0")] = -(p["ci"][0] + d)
             out[(p["a"], p["b"], "upper end above 0")] = p["ci"][1] + d
+        else:
+            side = 1 if p["ci"][0] + p["ci"][1] > 0 else -1
+            out[(p["a"], p["b"], "interval off 0")] = min(side * (p["ci"][0] + d), side * (p["ci"][1] + d))
     for k, m in means.items():
         for name, median in (("good", good), ("bad", bad)):
             out[(k, name)] = (m + moved[k] - median) * (1 if m >= median else -1)
@@ -287,3 +338,29 @@ def reports(draw):
 def test_the_same_holds_for_random_reports_of_up_to_three_offers(rep, target, far, sign):
     means, pairwise, good, bad = rep
     _check(means, pairwise, good, bad, next(iter(means)) if target == "top" else target, far, sign)
+
+
+@pytest.mark.parametrize("case", range(40))
+def test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair(case):
+    """report.build's paired comparison on random scores: which offer ranks higher, and whether the gap is clear (its
+    95% paired bootstrap interval, at the same seed, leaves out 0). Opposite shifts just under the pair's nearest
+    limit change neither, in either direction; just over it, one direction changes one of them."""
+    rng = np.random.default_rng(case)
+    n = int(rng.integers(10, 60))
+    x = rng.uniform(1, 5, n)
+    y = x - rng.normal(rng.uniform(-0.4, 0.6), rng.uniform(0.2, 1.0), n)
+
+    def says(x, y):
+        if x.mean() >= y.mean():
+            return "x", stats.paired_diff(x, y, seed=7).lo > 0
+        return "y", stats.paired_diff(y, x, seed=7).lo > 0
+
+    top, low = (x, y) if x.mean() >= y.mean() else (y, x)
+    d = stats.paired_diff(top, low, seed=7)
+    pair = _pair("top", "low", d.estimate, (d.lo, d.hi), d.lo > 0)
+    m = min(lim["at"] for lim in impact.limits({"top": top.mean(), "low": low.mean()}, [pair], FAR, -FAR)["top"])
+    before = says(x, y)
+    s = m * (1 - 1e-6)
+    assert says(x - s, y + s) == before and says(x + s, y - s) == before
+    s = m * (1 + 1e-6) + 1e-12
+    assert says(x - s, y + s) != before or says(x + s, y - s) != before

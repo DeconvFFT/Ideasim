@@ -131,9 +131,10 @@ def offer_margins(means: dict[str, float], pairwise: list[dict], good_median: fl
     """Per offer, the smallest shift that could change a conclusion about it: half of each clear pairwise gap it is
     in (opposite biases on two offers flip a gap at half its size), and the distance of its mean from the known-good
     median and from the known-bad median (the verdict thresholds). This is the margin as O23 measured it: a gap that
-    is not clear sets nothing. The report's line counts those gaps too (ideasim.impact, which holds the arithmetic)."""
-    clear = [p for p in pairwise if p["clear"]]
-    return {k: min(x["at"] for x in xs) for k, xs in impact.limits(means, clear, good_median, bad_median).items()}
+    is not clear sets nothing. The report's line also counts a gap's 95% interval and a gap that is not clear
+    (ideasim.impact, which holds the arithmetic)."""
+    return {k: min(x["at"] for x in xs)
+            for k, xs in impact.limits(means, pairwise, good_median, bad_median, o23=True).items()}
 
 
 def target_margin(target: str, margins: dict[str, float]) -> float:
