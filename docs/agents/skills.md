@@ -46,6 +46,7 @@ Before you rely on what a skill does, read its SKILL.md. The one-line summaries 
 | Work that fits no playbook, or runs while the owner is away | **figure-it-out** (P), inside **poteto-mode** (P) | P |
 | Two fixes on the same premise both failed | **principle-attack-the-premise** (P) | P |
 | Before saying done | Verify command in `CLAUDE.md`, then **principle-prove-it-works** (P) | R, P |
+| You changed UI (a page, component, stylesheet, Streamlit or HTML view, or UI copy), you're about to say UI work is done, or you're reviewing a UI PR | **ui-smells** (R): scan, fresh-eyes audit against the smell guide, fix by deleting. Its hook already flags smells in each UI file you edit | R |
 | Incoming issues or bug reports to sort | **triage** (U) | U |
 | A step only a human can take (credentials, dashboards, secrets) | **wizard** (M) | M |
 | A decision that needs someone else's input | **to-questionnaire** (U) | U |
@@ -100,5 +101,6 @@ Ask the owner only for decisions only they can make and for the actions `CLAUDE.
 - `ambition-verify` (M): How to aim high and prove it in this repo.
 - `session-playbook` (M): Saumya's operating playbook for every Claude session.
 - `vocabulary-board` (M): Create a standalone interactive image grid that teaches the vocabulary of a specific task, plus a glossary file agents can reuse.
+- `ui-smells` (M): Audit UI for AI-generated design tells (eyebrows, fake Live badges, purple gradients, glow blobs, emoji icons, hype copy) with a scanner, a hook and a fresh-context review. The `ui-smells-advisor` agent runs it on a schedule.
 
 Repo skills marked U are read by path (`.claude/skills/<name>/SKILL.md`), like Matt's user-invoked ones.
