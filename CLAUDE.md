@@ -1,3 +1,13 @@
+<!-- agent-skills:begin (Matt Pocock's skills, MIT, mattpocock/skills at 0cf239c, plus a coordinator agent) -->
+## Agent skills
+- Pick skills from `docs/agents/skills.md` (Matt Pocock's, pstack, this repo's). For skills the Skill tool won't run, read `.claude/skills/<name>/SKILL.md` and follow it. Stuck or unclear: follow its "When you are stuck or unclear" steps before asking.
+- For any task with more than one step, or a vague ask, delegate to the `coordinator` agent (or follow `.claude/agents/coordinator.md` yourself). It keeps work on track to `docs/agents/north-star.md`.
+- Issue tracker: local markdown in `.scratch/`. See `docs/agents/issue-tracker.md`.
+- Triage labels: the five defaults. See `docs/agents/triage-labels.md`.
+- Domain docs: single-context, `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+- Check the install: `bash docs/agents/check-skills.sh` ends with PASS.
+<!-- agent-skills:end -->
+
 <!-- session-playbook:begin (managed by session-setup; edit the skill, not this block) -->
 ## How to work here
 - Owner: Saumya. A SessionStart hook injects the `session-playbook` core. Load the full skill before planning any build, research, hill climb, eval or formal work.
