@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ideasim import gateway as g, impact, judge, report, run as run_mod, sim, web
+from ideasim import gateway as g, judge, report, run as run_mod, sim, web
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -85,6 +85,7 @@ def test_one_closing_sentence_under_the_controls_says_what_a_conclusion_is_and_t
 
 def test_a_no_sits_under_its_control_and_says_the_control_still_fails(biased):
     """The probe's interval narrowed to 0.10 to 0.20: short of 0.30, where the lead stops being clear."""
+    from ideasim import impact
     rep = copy.deepcopy(biased[0])
     rep["controls"]["results"]["order_wording"]["offers"]["ref:probe/probe-1"].update(shift=0.15, lo=0.1, hi=0.2)
     rep["control_impact"] = impact.of_report(rep)

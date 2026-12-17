@@ -458,10 +458,10 @@ def diff_main(argv: list[str]) -> int:
     print(f"new:  this checkout, code in {new_code}")
     print(f"jobs: {len(jobs['mock'])} mock runs, {len(jobs['real'])} saved real runs (each as saved and with t tests)")
     print()
-    print("| Job | Controls failed | Status | Gate, writer prompt, judge result, report.json | Lines added | "
-          "Judge input tokens added | report.md and judge prompts |")
-    print("|---|---|---|---|---|---|---|")
-    bad = total = with_lines = 0
+    print("| Job | Gaps not clear | Controls failed | Status | Gate, writer prompt, judge result, report.json | "
+          "Lines added | Judge input tokens added | report.md and judge prompts |")
+    print("|---|---|---|---|---|---|---|---|")
+    bad = total = with_lines = unclear = 0
     for x, y in zip(base, new, strict=True):
         assert x["job"] == y["job"], (x["job"], y["job"])
         diffs, n, tokens = compare(x, y)
@@ -469,16 +469,18 @@ def diff_main(argv: list[str]) -> int:
         total += n
         with_lines += bool(n)
         rep = y["report"]
+        n_unclear = sum(not p["clear"] for p in rep["pairwise"])
+        unclear += bool(n_unclear)
         failed = [k for k, r in sorted((rep["controls"].get("results") or {}).items()) if not r["passed"]]
         job = " ".join(Path(str(v)).name if "/" in str(v) else str(v) for v in y["job"])
         same_text = x["md"] == y["md"] and all(x["prompts"].get(r) == y["prompts"].get(r) for r in JUDGES)
-        print(f"| {job} | {', '.join(failed) or 'none'} | {rep['status']} | "
+        print(f"| {job} | {n_unclear} | {', '.join(failed) or 'none'} | {rep['status']} | "
               f"{'same' if not diffs else 'DIFFERENT: ' + '; '.join(diffs)} | {n} | {tokens} | "
               + ("byte for byte the same" if same_text else "the same without the new lines" if not diffs else "-")
               + " |")
     print()
     print(f"{len(new)} jobs compared; {bad} differ; {with_lines} have new lines ({total} lines in all); "
-          f"{len(new) - with_lines} have none")
+          f"{len(new) - with_lines} have none; {unclear} have a gap that is not clear")
     print("In a job with new lines, \"same\" leaves out what the judges' longer prompt moves: their input tokens and "
           "notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is "
           "left out.")
