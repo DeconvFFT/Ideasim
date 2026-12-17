@@ -158,3 +158,8 @@
   path matches the offline rule in 10,800 of 10,800 verdicts. Real seeds 0-2: the same 4 tests fail with the same
   verdicts, t intervals 0.99-1.12 times as wide, 1 of 3 seeds passes. Strict replays stop at the writer (C24).
   New items C23-C25. O23 waits on the owner with these numbers. Gate: 1,294 passed, exit 0.
+- 2026-12-17, C25: `scripts/control_o22.py collect` failed with a TypeError because a second `_ideas` replaced the
+  first; the renderer's is now `_ideas_in`, and a 3-job `collect` writes its 3 rows. New check
+  `tests/test_redefinition.py` refuses a function or class name defined twice in one module or class body; it failed
+  on this file first and found nothing else in `src/`, `scripts/` or `tests/`. Gate: 1,296 passed, exit 0. PR #4
+  (C22) had a conflict in `notes/open-items.md` with the new rows; merged the base into it, gate 1,297 passed.

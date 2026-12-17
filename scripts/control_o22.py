@@ -1164,7 +1164,7 @@ def _frac(c: dict) -> str:
     return f"{c['k'] / c['n']:.3f}"
 
 
-def _ideas(res: dict) -> list[str]:
+def _ideas_in(res: dict) -> list[str]:
     return [i for i in IDEA_ORDER if i in res["ideas"]]
 
 
@@ -1176,7 +1176,7 @@ def render_blocks(res: dict) -> list[str]:
     blocks, out = res["blocks"], []
     for c in CONTROLS:
         rows = []
-        for idea in _ideas(res):
+        for idea in _ideas_in(res):
             for n in res["sizes"]:
                 p = res["pooled"][f"{idea}|{n}"][c]["shipped"]
                 ks = [str(res["by_block"][f"{idea}|{n}|{b}"][c]["shipped"]["k"]) for b in blocks]
@@ -1195,7 +1195,7 @@ def render_blocks(res: dict) -> list[str]:
 
 def render_other_rules(res: dict) -> list[str]:
     rows = []
-    for idea in _ideas(res):
+    for idea in _ideas_in(res):
         for n in res["sizes"]:
             for c in CONTROLS:
                 cells = []
@@ -1211,7 +1211,7 @@ def render_other_rules(res: dict) -> list[str]:
 
 def render_block_tests(res: dict) -> list[str]:
     rows = []
-    for idea in _ideas(res):
+    for idea in _ideas_in(res):
         for n in res["sizes"]:
             for c in CONTROLS:
                 t = res["block_test"][f"{idea}|{n}|{c}"]
@@ -1278,7 +1278,7 @@ def render_block_tests(res: dict) -> list[str]:
 def render_per_test(res: dict) -> list[str]:
     nom = res["nominal"]
     rows = []
-    for g in _groups(_ideas(res)):
+    for g in _groups(_ideas_in(res)):
         for n in res["sizes"]:
             name = "probe" if g == "probe" else f"top, {SHORT[g.split('|')[1]]}"
             rows.append(f"| {name} | {n} | " + " | ".join(_pct(res["per_test"][f"{ch}|{g}|{n}"]["shipped"])
@@ -1307,10 +1307,10 @@ def render_by_target(res: dict) -> list[str]:
     for n in res["sizes"]:
         b = res["by_target"][f"{n}"]
         rows.append(f"| {n} | {b['failing_tests']} | {b['probe']} | "
-                    + " | ".join(str(b[f"top|{i}"]) for i in _ideas(res)) + " | "
+                    + " | ".join(str(b[f"top|{i}"]) for i in _ideas_in(res)) + " | "
                     + " | ".join(str(b[ch]) for ch in CHECKS) + " |")
     return _table(["Failing tests on honest runs, shipped rule, the probe once."],
-                  ["Personas", "Failing tests", "Probe", *[f"Top, {SHORT[i]}" for i in _ideas(res)],
+                  ["Personas", "Failing tests", "Probe", *[f"Top, {SHORT[i]}" for i in _ideas_in(res)],
                    *[CHECK_SHORT[ch] for ch in CHECKS]], rows)
 
 
@@ -1331,7 +1331,7 @@ def render_persona_pool(res: dict) -> list[str]:
 
 def render_mean_shift(res: dict) -> list[str]:
     rows = []
-    for g in _groups(_ideas(res)):
+    for g in _groups(_ideas_in(res)):
         for n in res["sizes"]:
             key = "probe|all ideas" if g == "probe" else g
             name = "probe" if g == "probe" else f"top, {SHORT[g.split('|')[1]]}"
@@ -1401,7 +1401,7 @@ def render_pool_free(res: dict) -> list[str]:
                    "size. The gap is", "the pool's effect on that rule plus run-to-run noise."],
                   ["Check", "Personas", *[RULE_NAME[r] for r in RULES]], rows)
     rows = []
-    for idea in _ideas(res):
+    for idea in _ideas_in(res):
         for n in sizes:
             for c in CONTROLS:
                 cells = [f"{_share(res['pooled'][f'{idea}|{n}'][c][r])} / {_share(pf['family'][f'{c}|{idea}|{n}'][r])}"
@@ -1426,7 +1426,7 @@ def render_pool_free(res: dict) -> list[str]:
     out += _table(["Pool-free family-wise rate per control at the recalibrated alphas, %."],
                   ["Control", "Personas", *[RULE_NAME[r] for r in STAT_RULES]], rows)
     rows = []
-    for g in _groups(_ideas(res)):
+    for g in _groups(_ideas_in(res)):
         for n in sizes:
             name = "probe" if g == "probe" else f"top, {SHORT[g.split('|')[1]]}"
             rows.append(f"| {name} | {n} | " + " | ".join(

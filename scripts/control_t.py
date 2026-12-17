@@ -20,7 +20,7 @@ notes/control_rules.md, "The t interval on the mock and the real seeds", gives t
 A. collect: each honest mock job (seeds 2000-2199, the three ideas of the O22 measurement, 15, 45 and 81 personas)
    runs once through control_power.run_report, the path the controls ship on, with this checkout's code. Each run is
    scripts/control_o22.py's collect_one, which keeps the per-persona shifts of every framing and order test. (That
-   script's own `collect` command cannot run: a second `_ideas`, for rendering, replaces the one it calls.) With
+   script's own `collect` command could not run then: a second `_ideas` replaced the one it calls; fixed as C25.) With
    --fresh-cache the scorer's embedding cache is emptied before each run, so a run's scores depend on that run alone.
    equiv sets each run against the record of the same seed, idea and size: identical shifts (or the same signs, and
    how far apart), and the report's verdict and bounds against the t interval control_o22 computes from the recorded
