@@ -1,0 +1,17 @@
+# .claude/frozen-paths: the repo's own guard files, frozen during a task like tests and CI [G-115].
+# Template from ambition-verify. Copy to .claude/frozen-paths. check.sh --is-frozen, check.sh --diff and the
+# frozen-checks hook all read it. If it exists but can't be read, every edit is blocked (fail closed).
+#
+# One glob per line, matched against the path from the repo root. Blank lines and # comments are ignored.
+# * also matches /, so tools/hooks/* covers subfolders too. A trailing / freezes a whole folder.
+# Already frozen without a line here: tests, lint and CI config, .claude/, .github/, rule files (CLAUDE.md,
+# AGENTS.md, REVIEW.md, CODEOWNERS), scripts the Verify command names, and the file that defines it
+# (package.json for npm run, the Makefile, the justfile, pyproject.toml for uv run).
+#
+# Examples from the rollout (delete the ones that don't apply):
+#   tools/hooks/*.sh
+#   tools/commit.sh
+#   _config/rules.md
+#   SCORECARD.md
+#   engine/gates.py
+#   engine/pii_patterns.json

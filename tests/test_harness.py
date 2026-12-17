@@ -2,7 +2,7 @@
 transport, data fences in prompts, replies that cannot be used, a way for the planner to report a broken task, and
 the wording of the prompts themselves.
 
-Only Claude is mocked: MockSim or ScriptedBackend through the Gateway, and a fake `subprocess.run` where the claude
+Only Claude is mocked: MockSim or ScriptedBackend through the Gateway, and a fake `gateway.run_cli` where the claude
 CLI would start (no real call, no subscription spend). The local OpenAI-compatible server is a real loopback server;
 files and temp dirs are real.
 """
@@ -13,10 +13,13 @@ import csv
 import dataclasses
 import http.server
 import json
+import os
 import re
 import stat
 import subprocess
+import sys
 import threading
+import time
 import unicodedata
 from pathlib import Path
 
@@ -79,7 +82,7 @@ def test_claude_cli_sends_the_system_prompt_in_a_private_file_that_is_gone_after
                     dir_mode=stat.S_IMODE(p.parent.stat().st_mode), stdin=input)
         return subprocess.CompletedProcess(argv, 0, stdout=_ok(), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     system = 'PROFILE_JSON: {"id": "p1", "traits": {"note": "private interview words"}}\nsecond line'
     g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "the prompt", system, 10))
     assert seen["body"] == system and seen["stdin"] == "the prompt"  # the CLI still gets the whole system prompt
@@ -97,13 +100,90 @@ def test_a_claude_cli_timeout_is_a_gateway_error_and_the_system_file_is_still_re
             seen["path"] = Path(argv[argv.index("--system-prompt-file") + 1])
         raise subprocess.TimeoutExpired(argv, timeout)
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     # Round 4: an empty system prompt is refused before the CLI starts (L5), so both calls carry one.
     with pytest.raises(g.GatewayError, match="timed out after 7s"):
         g.ClaudeCLIBackend(timeout=7)(g.Request("judge", "claude-opus-5-5", "p", "judge", 10))
     with pytest.raises(g.GatewayError, match="timed out"):
         g.ClaudeCLIBackend(timeout=7)(g.Request("judge", "claude-opus-5-5", "p", "judge system", 10))
     assert not seen["path"].exists()
+
+
+# A real child process, not the claude CLI: it ends its "turn" on SIGINT and prints a result, as `claude -p` does.
+_SIGINT_CHILD = """
+import json, signal, sys, time
+def stop(*_):
+    print(json.dumps({"type": "result", "is_error": True, "result": "interrupted", "input": sys.stdin.read(),
+                      "usage": {"input_tokens": 40, "output_tokens": 7}}))
+    sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+time.sleep(60)
+"""
+
+
+def _run_child(code, timeout, grace=10, input="the prompt"):
+    return g.run_cli([sys.executable, "-I", "-c", code], input=input, capture_output=True, text=True,
+                     timeout=timeout, env={"PATH": os.environ.get("PATH", "")}, grace=grace)
+
+
+def test_run_cli_returns_what_the_child_printed_like_subprocess_run():
+    p = _run_child("import sys; print(sys.stdin.read().upper()); sys.exit(3)", timeout=30)
+    assert (p.returncode, p.stdout.strip(), p.stderr) == (3, "THE PROMPT", "")
+    with pytest.raises(ValueError):
+        g.run_cli(["true"], input="", capture_output=False, text=True, timeout=1, env={})
+
+
+def test_run_cli_stops_a_timed_out_child_with_sigint_and_keeps_the_result_it_prints():
+    t0 = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        _run_child(_SIGINT_CHILD, timeout=1)
+    out = json.loads(e.value.output)
+    assert out["usage"] == {"input_tokens": 40, "output_tokens": 7} and out["input"] == "the prompt"
+    assert time.monotonic() - t0 < 30  # the child ended on SIGINT, long before its 60 s sleep
+
+
+def test_run_cli_kills_a_child_that_ignores_sigint_after_the_grace_period():
+    code = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print('started', flush=True); " \
+           "time.sleep(60)"
+    t0 = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        _run_child(code, timeout=1, grace=1)
+    assert e.value.output is None and time.monotonic() - t0 < 30
+
+
+@pytest.mark.parametrize("gateway", [g.Gateway, g.RoutedGateway])
+def test_a_timed_out_cli_call_bills_the_usage_it_reported_and_still_raises(monkeypatch, tmp_path, gateway):
+    """G-216: on timeout the CLI is sent SIGINT, so its result still reports the tokens spent. They count against the
+    budget and the cost log, the call still raises its timeout error, and no reply incident is counted for it."""
+    interrupted = json.dumps({"type": "result", "is_error": True, "result": "interrupted", "num_turns": 1,
+                              "usage": {"input_tokens": 40, "cache_read_input_tokens": 5, "output_tokens": 7}})
+
+    def timing_out(argv, input, capture_output, text, timeout, env):
+        raise subprocess.TimeoutExpired(argv, timeout, output=interrupted, stderr="")
+
+    monkeypatch.setattr(g, "run_cli", timing_out)
+    gw = gateway(backend=g.ClaudeCLIBackend(timeout=7), budget=g.Budget(usd=1), log_path=tmp_path / "cost.jsonl")
+    with pytest.raises(g.GatewayError, match="timed out after 7s"):
+        gw.call("worker", "p", system="s")
+    assert gw.spent_tokens == 45 + 7 and gw.spent_usd > 0
+    assert gw.by_role()["worker"]["calls"] == 1 and gw.incidents() == {}
+    row = json.loads((tmp_path / "cost.jsonl").read_text())
+    assert (row["error"], row["input_tokens"], row["cache_read_tokens"], row["output_tokens"]) == ("timeout", 45, 5, 7)
+    assert "incident" not in row
+
+
+@pytest.mark.parametrize("output", [None, "", "not json", json.dumps({"result": "no usage"}),
+                                    json.dumps({"usage": {"input_tokens": -50, "output_tokens": 1}}),
+                                    json.dumps({"usage": {"input_tokens": "many"}})],
+                         ids=["killed", "empty", "not-json", "no-usage", "does-not-add-up", "not-a-number"])
+@pytest.mark.parametrize("gateway", [g.Gateway, g.RoutedGateway])
+def test_a_timed_out_cli_call_with_no_usable_usage_raises_and_bills_nothing(monkeypatch, output, gateway):
+    monkeypatch.setattr(g, "run_cli", lambda argv, timeout, **kw: (_ for _ in ()).throw(
+        subprocess.TimeoutExpired(argv, timeout, output=output)))
+    gw = gateway(backend=g.ClaudeCLIBackend(timeout=7), budget=g.Budget(usd=1))
+    with pytest.raises(g.GatewayError, match="timed out after 7s"):
+        gw.call("worker", "p", system="s")
+    assert gw.spent_tokens == 0 and gw.by_role() == {}
 
 
 def test_each_role_s_effort_reaches_the_claude_cli_and_can_be_set_per_role(monkeypatch):
@@ -113,7 +193,7 @@ def test_each_role_s_effort_reaches_the_claude_cli_and_can_be_set_per_role(monke
         argvs.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout=_ok(), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     want = {"planner": "medium", "worker": "medium", "writer": "medium", "judge": "medium", "judge_b": "high",
             "baseline": "medium", "dream": "medium", "dream_judge": "high"}  # each pinned model's API default
     gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1))
@@ -133,7 +213,7 @@ def test_each_role_s_effort_reaches_the_claude_cli_and_can_be_set_per_role(monke
 def test_the_claude_cli_backend_refuses_an_unknown_effort_before_the_cli_starts(monkeypatch):
     # Gateway checks its own settings; a Request built elsewhere (a test, a backtest wrapper) reaches argv directly.
     started = []
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: started.append(argv))
+    monkeypatch.setattr(g, "run_cli", lambda argv, **kw: started.append(argv))
     req = g.Request("worker", "claude-haiku-5-5", "p", "s", 10, effort="extreme")
     with pytest.raises(g.GatewayError, match="unknown effort 'extreme'"):
         g.ClaudeCLIBackend().argv(req)
@@ -145,7 +225,7 @@ def test_the_claude_cli_backend_refuses_an_unknown_effort_before_the_cli_starts(
 def test_the_claude_cli_backend_refuses_an_empty_system_prompt_before_the_cli_starts(monkeypatch):
     # With no --system-prompt-file the CLI would run the role on Claude Code's own default system prompt (L5).
     started = []
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: started.append(argv)
+    monkeypatch.setattr(g, "run_cli", lambda argv, **kw: started.append(argv)
                         or subprocess.CompletedProcess(argv, 0, stdout=_ok(), stderr=""))
     for system in ("", " \n\t"):
         with pytest.raises(g.GatewayError, match="no system prompt"):
@@ -168,11 +248,11 @@ def test_the_claude_cli_s_error_messages_are_redacted_on_calls_that_reach_the_cl
         return lambda argv, **kw: started.append(argv) or subprocess.CompletedProcess(argv, code, stdout, stderr)
 
     req = g.Request("worker", "claude-haiku-5-5", "p", "sys", 10)
-    monkeypatch.setattr(g.subprocess, "run", answering(1, json.dumps({"is_error": True, "result": f"bad {key}"}),
+    monkeypatch.setattr(g, "run_cli", answering(1, json.dumps({"is_error": True, "result": f"bad {key}"}),
                                                        f"auth failed for {gh}"))
     with pytest.raises(g.GatewayError, match=r"^claude CLI error: bad \[REDACTED\]$"):
         g.ClaudeCLIBackend()(req)
-    monkeypatch.setattr(g.subprocess, "run", answering(2, "not json", f"token {gh} rejected"))
+    monkeypatch.setattr(g, "run_cli", answering(2, "not json", f"token {gh} rejected"))
     with pytest.raises(g.GatewayError, match=r"^claude CLI returned non-JSON \(exit 2\): token \[REDACTED\] rejected$"):
         g.ClaudeCLIBackend()(req)
     assert len(started) == 2
@@ -217,7 +297,7 @@ def test_a_recorded_reply_is_not_replayed_for_another_effort(tmp_path):
 
 def test_a_cli_result_that_names_a_refusal_or_a_cut_off_is_counted_per_role(monkeypatch):
     replies = iter([_ok("", stop_reason="refusal"), _ok('{"q_intent": "Yes, I', stop_reason="max_tokens"), _ok("")])
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, input, capture_output, text, timeout, env:
+    monkeypatch.setattr(g, "run_cli", lambda argv, input, capture_output, text, timeout, env:
                         subprocess.CompletedProcess(argv, 0, stdout=next(replies), stderr=""))
     gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1))
     for _ in range(3):
@@ -236,7 +316,7 @@ def test_a_cli_reply_continued_past_the_output_cap_is_a_cut_off_and_its_tail_is_
                          "result": "API Error: Claude's response exceeded the 64 output token maximum. To configure "
                                    "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."})
     replies = iter([_ok(tail, stop_reason="end_turn", num_turns=3), capped, _ok("whole", num_turns=1)])
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, input, capture_output, text, timeout, env:
+    monkeypatch.setattr(g, "run_cli", lambda argv, input, capture_output, text, timeout, env:
                         subprocess.CompletedProcess(argv, 0, stdout=next(replies), stderr=""))
     gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1))
     assert [gw.call("worker", "p", system="s") for _ in range(3)] == ["", "", "whole"]
@@ -247,7 +327,7 @@ def test_a_cli_reply_continued_past_the_output_cap_is_a_cut_off_and_its_tail_is_
 def test_a_cli_cap_error_with_a_thousands_separator_is_still_a_cut_off(monkeypatch):
     out = json.dumps({"is_error": True, "num_turns": 2, "usage": {"input_tokens": 1, "output_tokens": 32000},
                       "result": "API Error: Claude's response exceeded the 32,000 output token maximum."})
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
+    monkeypatch.setattr(g, "run_cli", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
                                                                                             stderr=""))
     reply = g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 32000))
     assert (reply.text, reply.stop) == ("", "max_tokens")
@@ -274,7 +354,7 @@ def test_a_strict_call_raises_on_an_unusable_reply_after_billing_and_logging_it(
 
 def test_a_cli_error_that_is_not_the_output_cap_still_raises(monkeypatch):
     out = json.dumps({"is_error": True, "num_turns": 1, "result": "API Error: overloaded"})
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
+    monkeypatch.setattr(g, "run_cli", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, stdout=out,
                                                                                             stderr=""))
     with pytest.raises(g.GatewayError, match="overloaded"):
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
@@ -455,7 +535,7 @@ def test_the_claude_cli_s_cache_reads_and_writes_are_kept_apart_and_priced_at_th
     usage = {"input_tokens": 120, "cache_read_input_tokens": 30_000, "cache_creation_input_tokens": 5_000,
              "cache_creation": {"ephemeral_5m_input_tokens": 4_000, "ephemeral_1h_input_tokens": 1_000},
              "output_tokens": 800}
-    monkeypatch.setattr(g.subprocess, "run", lambda argv, input, capture_output, text, timeout, env:
+    monkeypatch.setattr(g, "run_cli", lambda argv, input, capture_output, text, timeout, env:
                         subprocess.CompletedProcess(argv, 0, stdout=_ok(usage=usage), stderr=""))
     gw = g.Gateway(backend=g.ClaudeCLIBackend(), budget=g.Budget(usd=1), log_path=tmp_path / "cost.jsonl")
     gw.call("judge", "p", system="s", run_id="r1")

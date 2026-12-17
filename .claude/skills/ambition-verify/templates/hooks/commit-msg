@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Git commit-msg hook: every commit carries a verification stamp [G-118].
+#   Verified-by: <command> exit=<code> [log=<path>]      or      Verified-by: none (<reason>)
+# The stamp records the Verify result and its evidence, nothing else. Mode, from AMBITION_VERIFY_GATE or
+# `git config ambition-verify.gate`: off | observe (default) | enforce.
+# observe logs commits that enforce would have rejected, so you can compare with your own judgement for 1 to 2 weeks
+# before switching to enforce [G-119]. Install: cp to .git/hooks/commit-msg (or your core.hooksPath) and chmod +x.
+# This is a git hook, so a nonzero exit rejects the commit (unlike Claude Code hooks, which need exit 2).
+#
+# Model names are the owner's choice [G-084]. By default this hook never asks for or adds a model name or an AI
+# trailer, because some owners forbid them in commits. An owner who wants one recorded sets AMBITION_VERIFY_MODEL=require
+# (or `git config ambition-verify.model require`); the hook then also expects a `Model: <id>` line.
+mode="${AMBITION_VERIFY_GATE:-$(git config ambition-verify.gate 2>/dev/null || echo observe)}"
+[ "$mode" = off ] && exit 0
+model="${AMBITION_VERIFY_MODEL:-$(git config ambition-verify.model 2>/dev/null || echo off)}"
+msg="$1"
+missing=""
+grep -Eq '^Verified-by: (none \(.+\)|.+ exit=[0-9]+)' "$msg" || missing="a trailer 'Verified-by: <command> exit=<code>' or 'Verified-by: none (<reason>)'"
+if [ "$model" = require ] && ! grep -Eq '^Model: .+' "$msg"; then
+  missing="${missing:+$missing, and }a 'Model: <id>' line (the owner set ambition-verify.model to require)"
+fi
+[ -z "$missing" ] && exit 0
+subject=$(head -n 1 "$msg")
+if [ "$mode" = enforce ]; then
+  echo "ambition-verify: commit rejected: add $missing." >&2
+  exit 1
+fi
+logdir="$(git rev-parse --git-dir 2>/dev/null || echo .git)"
+printf '%s\twould block\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$subject" >> "$logdir/ambition-verify-gate.log"
+exit 0
