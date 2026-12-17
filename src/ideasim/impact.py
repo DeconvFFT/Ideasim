@@ -16,9 +16,12 @@ A limit is the smallest shift of an offer's score at which one thing the report 
   median ("also below the known-bad median").
 So a pair's limit is min(|diff|, |lo|, |hi|) / 2. Opposite shifts are the worst case: a test measures the bias on one
 offer, and the line must never say "no" when the other offer could carry the same bias the other way
-(notes/control_rules.md, "The line under each failed test"). A failed test could change something when the far end
-of its interval (the bound farther from 0) reaches the nearest limit of the offer it tested. The reference probe is
-not one of the run's offers and stands in for all of them, so it takes the nearest limit of any offer.
+(notes/control_rules.md, "The line under each failed test"). That other offer then moves as far as the tested one, so
+what the report states about it counts too, marked `other_way`: its verdict, at its own distance from each median,
+and its gaps to offers that did not move, at their full size (one offer moving alone moves a gap by its size). A
+failed test could change something when the far end of its interval (the bound farther from 0) reaches the nearest
+limit of the offer it tested. The reference probe is not one of the run's offers and stands in for all of them, so
+it takes the nearest limit of any offer.
 
 O23 measured this as rule M1 (notes/control_rules.md, "Margin rules measured") with clear gaps only, at half the gap.
 scripts/control_rules_experiment.py keeps that rule through limits(o23=True) and takes its arithmetic from here.
@@ -37,33 +40,58 @@ NOTE = ("A conclusion, for the lines above, is the ranking of the offers, whethe
         "change one.")
 
 
+def _gap(p: dict, o23: bool = False, other_way: str | None = None) -> list[dict]:
+    """A gap's limits: where its two offers swap ranks, and where its clarity changes. Moving in opposite directions,
+    the two offers get there at half the gap and half the distance from the nearer end of its interval to 0. One
+    offer moving alone (other_way, the offer that moves) gets there at the whole of each."""
+    k = 1 if other_way else 2
+    pair = {"offers": [p["a"], p["b"]], "gap": abs(p["diff"]), "clear": bool(p["clear"]),
+            **({"other_way": other_way} if other_way else {})}
+    steps = [{"at": abs(p["diff"]) / k, "change": "order", **pair}]
+    if not o23:
+        lo, hi = p["ci"]
+        steps.append({"at": min(abs(lo), abs(hi)) / k, "change": "clear", **pair, "ci": [lo, hi],
+                      "swap_at": abs(p["diff"]) / k})
+    return steps
+
+
 def limits(means: dict[str, float], pairwise: list[dict], good_median: float, bad_median: float,
            o23: bool = False) -> dict[str, list[dict]]:
-    """Per offer, its limits (see the module docstring), unrounded. `pairwise` is report.json's: a, b, diff, its 95%
-    interval ci and clear. `clear` is taken as given, never recomputed: the report decided it on unrounded bounds.
-    o23: O23's measured rule instead, which counts a clear gap at half its size and a gap that is not clear not at
-    all."""
-    out = {k: [{"at": abs(m - v), "change": "verdict", "offers": [k], "mean": m, "median": name, "value": v}
+    """Per offer, the limits it is held to (see the module docstring), unrounded: its own first, then, for the other
+    offer of each pair it is in, that offer's verdict and its gaps to the rest, marked other_way. `pairwise` is
+    report.json's: a, b, diff, its 95% interval ci and clear. `clear` is taken as given, never recomputed: the
+    report decided it on unrounded bounds. o23: O23's measured rule instead, which counts an offer's own clear gaps
+    at half their size, and nothing else of a pair."""
+    own = {k: [{"at": abs(m - v), "change": "verdict", "offers": [k], "mean": m, "median": name, "value": v}
                for name, v in zip(MEDIANS, (good_median, bad_median))] for k, m in means.items()}
     for p in pairwise:
         if o23 and not p["clear"]:
             continue
-        pair = {"offers": [p["a"], p["b"]], "gap": abs(p["diff"]), "clear": bool(p["clear"])}
-        steps = [{"at": abs(p["diff"]) / 2, "change": "order", **pair}]
-        if not o23:
-            lo, hi = p["ci"]
-            steps.append({"at": min(abs(lo), abs(hi)) / 2, "change": "clear", **pair, "ci": [lo, hi],
-                          "swap_at": abs(p["diff"]) / 2})
-        for k in pair["offers"]:
-            if k in out:
-                out[k] += steps
+        for k in (p["a"], p["b"]):
+            if k in own:
+                own[k] += _gap(p, o23)
+    if o23:
+        return own
+    out = {k: list(xs) for k, xs in own.items()}
+    for p in pairwise:
+        for k, o in ((p["a"], p["b"]), (p["b"], p["a"])):
+            if k in out and o in own:
+                out[k] += [{**x, "other_way": o} for x in own[o] if x["change"] == "verdict"]
+                out[k] += [x for q in pairwise if o in (q["a"], q["b"]) and k not in (q["a"], q["b"])
+                           for x in _gap(q, other_way=o)]
     return out
 
 
 def target_limits(target: str, limits: dict[str, list]) -> list:
-    """The limits a tested offer is held to: its own, or every offer's for the reference probe. Any other target
-    must be one of the run's offers: a misspelled name raises KeyError."""
+    """The limits a tested offer is held to: its own list in `limits`, or every offer's for the reference probe. Any
+    other target must be one of the run's offers: a misspelled name raises KeyError."""
     return [x for xs in limits.values() for x in xs] if target.startswith(PROBE) else list(limits[target])
+
+
+def nearest(target: str, limits: dict[str, list]) -> dict:
+    """The nearest limit a tested offer is held to. On a tie an offer's own statement comes before the same statement
+    held for another offer (other_way), so the probe's line says "if its score moves", not "the other way"."""
+    return min(target_limits(target, limits), key=lambda x: (x["at"], "other_way" in x))
 
 
 def far_bound(lo: float, hi: float) -> float:
@@ -106,7 +134,7 @@ def of_report(rep: dict) -> list[dict]:
                 t = info if key is None else info.get(key)
                 if not (isinstance(t, dict) and t.get("passed") is False and {"shift", "lo", "hi", "level"} <= set(t)):
                     continue
-                near = _shown(min(target_limits(target, lim), key=lambda x: x["at"]))
+                near = _shown(nearest(target, lim))
                 far = r2(far_bound(t["lo"], t["hi"]))
                 out.append({"control": control, "test": name, "target": target, "shift": r2(t["shift"]),
                             "far_bound": far, "level": t["level"], "could_change": reaches(far, near["at"]),
@@ -119,17 +147,19 @@ def line(e: dict) -> str:
     gap's clarity and the far bound is short of swapping the two offers, the line says the ranks would hold. A "no"
     ends by saying that the control still fails: the answer is a reading aid, not a pass."""
     n = e["nearest"]
-    names, opposite = " and ".join(n["offers"]), "if their scores move that far in opposite directions"
+    names, other = " and ".join(n["offers"]), n.get("other_way")
+    move = (f"if {other}'s score moves that far the other way" if other
+            else "if their scores move that far in opposite directions")
     if n["change"] == "order":
-        what = (f"{names} swap ranks {opposite} (half of their {n['gap']:.2f} gap"
+        what = (f"{names} swap ranks {move} ({'their' if other else 'half of their'} {n['gap']:.2f} gap"
                 + ("" if n["clear"] else ", which is not clear") + ")")
     elif n["change"] == "clear":
         now, then = ("clear now", "stops being clear") if n["clear"] else ("not clear now", "becomes clear")
-        what = (f"the difference between {names}, {now}, {then} {opposite} (its 95% interval is "
+        what = (f"the difference between {names}, {now}, {then} {move} (its 95% interval is "
                 f"{n['ci'][0]:.2f} to {n['ci'][1]:.2f})")
     else:
-        what = (f"{names}'s verdict changes if its score moves that far (mean {n['mean']:.2f}, {n['median']} median "
-                f"{n['value']:.2f})")
+        what = (f"{names}'s verdict changes if its score moves that far{' the other way' if other else ''} (mean "
+                f"{n['mean']:.2f}, {n['median']} median {n['value']:.2f})")
     ranks = (f" Their ranks would still hold at {abs(e['far_bound']):.2f}: they swap only at {n['swap_at']:.2f}."
              if n["change"] == "clear" and not reaches(e["far_bound"], n["swap_at"]) else "")
     probe = (" A reference probe stands in for every offer, so the nearest change of any offer counts."

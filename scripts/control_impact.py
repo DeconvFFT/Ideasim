@@ -10,8 +10,9 @@ real: the line for each failed framing or order test of a saved run. The tests a
   have judged it. The rest comes from the run's report.json. Beside each line: the far bound and the nearest limit
   to 4 decimals; O23's measured answer (clear gaps only, at half the gap), checked against M1 on t in
   notes/control_rules_t.json (part C); and a check on the saved answers: report.build's paired comparison and each
-  verdict redone with the offers' scores moved by the far bound, in opposite directions both ways, and which
-  statement changes. Exits 1 if a "no" changes a statement, a "yes" changes none within rounding, the redone
+  verdict redone with the offers' scores moved by the far bound, the tested offer and the other offer of a pair in
+  opposite directions both ways (a pair without the tested offer, one of its offers alone), and which statement
+  changes. Exits 1 if a "no" changes a statement, a "yes" changes none within rounding, the redone
   comparison differs from the report's, or O23's answer differs from part C.
 mock: one mock run with a planted bias, end to end, and the Controls section of the report.md it wrote.
 sweep: how often a failed test's line answers "no", by persona count and bias size, on mock runs.
@@ -112,25 +113,29 @@ def saved_arms(folder: Path, rep: dict) -> dict:
 
 
 def saved_statements(rep: dict, arms: dict, held: set[str], size: float) -> dict[str, str]:
-    """What the report states about the offers a test is held to, redone on the saved answers with each pair's scores
-    moved `size` in opposite directions, both ways, and each held offer's scores moved `size` both ways: report.build's
-    paired comparison (same seed) for every pair with a held offer, and each held offer's side of the two reference
-    medians. statement -> how it reads, numbers in brackets. At size 0, what the report says."""
+    """What the report states about the offers, redone on the saved answers with scores moved `size`, the worst case
+    the line assumes for a test on the held offers: a held offer moves, and the other offer of a pair moves as far
+    the other way. So: report.build's paired comparison (same seed) for every pair with a held offer, its two offers
+    moved in opposite directions, both ways; for every other pair, each of its offers moved alone, both ways; and
+    each offer's side of the two reference medians, its scores moved both ways. statement -> how it reads, numbers
+    in brackets. At size 0, what the report says."""
     names = [x["arm"] for x in rep["arms"]]
     kb = rep["controls"]["results"]["known_bad_reference"]
     signs = (1, -1) if size else (1,)
     out = {}
     for i, a in enumerate(names):
         for j, b in enumerate(names[i + 1:], i + 1):
-            if not {a, b} & held:
-                continue
-            for sign in signs:
-                d = stats.paired_diff(arms[a] - sign * size, arms[b] + sign * size,
+            moves = ([(sign, sign, f"{a} {'down' if sign > 0 else 'up'} and {b} the other way") for sign in signs]
+                     if {a, b} & held or not size else
+                     [(sign, 0, f"{a} {'down' if sign > 0 else 'up'}") for sign in signs]
+                     + [(0, sign, f"{b} {'up' if sign > 0 else 'down'}") for sign in signs])
+            for da, db, how in moves:
+                d = stats.paired_diff(arms[a] - da * size, arms[b] + db * size,
                                       seed=int(rep["seed"]) * 1000 + 100 + i * 10 + j)
-                key = f"{a} over {b}" + (f", {a} {'down' if sign > 0 else 'up'} and {b} the other way" if size else "")
+                key = f"{a} over {b}" + (f", {how}" if size else "")
                 out[key] = (f"{a if d.estimate >= 0 else b} ranks first, {'clear' if d.lo > 0 else 'not clear'} "
                             f"[diff {d.estimate:+.4f}, 95% CI {d.lo:+.4f} to {d.hi:+.4f}]")
-    for k in sorted(held & set(names)):
+    for k in names:
         for sign in signs:
             m = float(arms[k].mean()) - sign * size
             key = f"{k}'s verdict" + (f", {k} {'down' if sign > 0 else 'up'}" if size else "")
@@ -182,7 +187,7 @@ def real_main(argv: list[str]) -> int:
             t = res[e["control"]]["offers"][e["target"]]
             t = t if e["control"] == "order_wording" else t[check.removeprefix("framing-")]
             far = impact.far_bound(t["lo"], t["hi"])
-            near = min(impact.target_limits(e["target"], lim), key=lambda x: x["at"])
+            near = impact.nearest(e["target"], lim)
             print(f"- {impact.line(e)}")
             print(f"  To 4 decimals: far bound {far:+.4f}, nearest limit {near['at']:.4f} ({near['change']}), "
                   f"answer {'yes' if e['could_change'] else 'no'}.")
