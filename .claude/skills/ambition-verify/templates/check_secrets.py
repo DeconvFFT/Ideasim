@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Secret scan: tokens, keys and assigned secrets in every tracked or new (not ignored) file [G-207].
+"""Secret scan: tokens, keys and assigned secrets in every tracked or new, not ignored, file [G-207].
 
-Template from ambition-verify. Copy to scripts/check_secrets.py (or tools/), copy test_check_secrets.py next to the
-repo's tests, and run the scan inside the Verify command so it blocks on failure.
-Stdlib only, so it runs before any install. Rules: GitHub, OpenAI-style (sk-, which also covers sk-ant- and sk-or-),
-AWS, Slack and private keys; `api_key = <long value>` style assignments; and the same tokens split across adjacent
-string literals. Two exemptions stop code that only reads a value from counting as a secret: env reads
-(`key = process.env.X_KEY`, `import.meta.env.X`) and unquoted field or config reads (`api_key = self.config.api_key`,
-`this.tokenizer.x`). A quoted value, or one rooted anywhere else, still counts.
+Template from ambition-verify. Copy to scripts/check_secrets.py (or tools/), copy test_check_secrets.py next to
+the repo's tests, and run the scan inside the Verify command so it blocks on failure.
+Stdlib only, so it runs before any install. Rules: GitHub, OpenAI-style (the sk- prefix, which also covers the
+Anthropic and OpenRouter prefixes), AWS, Slack and private keys; `api_key = <long value>` style assignments; and the
+same tokens split across adjacent string literals. Three exemptions stop code that only reads a value from counting
+as a secret: env reads (`key = process.env.X_KEY`, `import.meta.env.X`), unquoted field or config reads
+(`self.config.<name>`, `this.tokenizer.x`) and unquoted method calls (`srv.token_path.read_text()`).
+A quoted value, or an unquoted one rooted anywhere else that isn't a call, still counts.
 Findings print path, line and rule, never the matched text.
 Usage: python3 scripts/check_secrets.py [--root .] [--json]   (exit 0 clean, 1 findings, 2 when a file can't be read)
 """
@@ -22,7 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Build output and dependency folders; add the repo's own (generated fixtures, vendored code) here.
-SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules", ".next", "target", "dist", "out"}
+SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules", ".next", "target", "dist",
+             "out"}
 PLACEHOLDERS = {"changeme", "example", "example-value", "placeholder", "redacted", "replace-me", "set-me"}
 RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}")),
@@ -33,11 +35,14 @@ RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
 )
 ASSIGNED = re.compile(
-    r"(?i)\b(?:api[_-]?key|secret|token|password|passwd|credential)s?\b\s*[:=]\s*([\"']?)(?!\$\{)([A-Za-z0-9_./+=-]{24,})"
+    r"(?i)\b(?:api[_-]?key|secret|token|password|passwd|credential)s?\b\s*[:=]\s*"
+    r"([\"']?)(?!\$\{)([A-Za-z0-9_./+=-]{24,})"
 )
 # Exemption: an unquoted value that reads an env var, a field or a config object is code, not a secret.
 # The value must start at one of these roots; a quoted value, or one rooted anywhere else, still counts.
 CODE_REF = re.compile(r"(?:self|this|cls|os|process|import\.meta|config|settings|env|environ)(?:\.[A-Za-z_]\w*)+")
+# Exemption: an unquoted dotted name followed by "(" is a method call (srv.token_path.read_text()), not a secret.
+DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 GLUE = re.compile(r"[\s+]*")
 LITERAL = re.compile(r'"((?:\\.|[^"\\])*)"|\'((?:\\.|[^\'\\])*)\'')
 
@@ -55,7 +60,10 @@ def files(root: Path) -> list[Path]:
 
 
 def joined_literals(line: str) -> list[str]:
-    """Each run of two or more string literals joined only by spaces or +, as one string ("ghp_" "abc..." or 'sk-' + '...')."""
+    """Each run of two or more string literals joined only by spaces or +, as one string.
+
+    Catches "ghp_" "abc..." and 'sk-' + '...'.
+    """
     runs, cur, end = [], [], None
     for m in LITERAL.finditer(line):
         if cur and not GLUE.fullmatch(line[end:m.start()]):
@@ -80,6 +88,8 @@ def scan_line(line: str) -> list[str]:
         for m in ASSIGNED.finditer(line):
             quote, raw = m.group(1), m.group(2)
             if not quote and CODE_REF.fullmatch(raw):
+                continue
+            if not quote and DOTTED.fullmatch(raw) and line[m.end():].lstrip().startswith("("):
                 continue
             value = raw.lower()
             if value not in PLACEHOLDERS and not value.startswith("example"):
