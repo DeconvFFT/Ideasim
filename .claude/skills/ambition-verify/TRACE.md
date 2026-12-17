@@ -57,7 +57,7 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-048 | SKILL.md:25, SKILL.md:52, check.sh:7, reference/verification.md:7, templates/CLAUDE-block.md:16 |
 | G-049 | SKILL.md:54, reference/verification.md:8 |
 | G-050 | SKILL.md:54, reference/verification.md:9 |
-| G-051 | README.md:20, SKILL.md:55, check.sh:44, check.sh:125, check.sh:129, check.sh:130, reference/verification.md:44, templates/verify-SKILL.md:5, templates/verify-SKILL.md:11, templates/verify-SKILL.md:44; and REPO-PLAN.md |
+| G-051 | README.md:20, SKILL.md:55, check.sh:48, check.sh:193, check.sh:212, check.sh:214, check.sh:216, reference/verification.md:44, templates/verify-SKILL.md:5, templates/verify-SKILL.md:11, templates/verify-SKILL.md:44; and REPO-PLAN.md |
 | G-052 | templates/verify-SKILL.md:26; and REPO-PLAN.md |
 | G-053 | reference/verification.md:51 |
 | G-054 | reference/verification.md:52 |
@@ -73,27 +73,27 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-064 | reference/verification.md:40, templates/CLAUDE-block.md:16, templates/verify-SKILL.md:14; and REPO-PLAN.md |
 | G-065 | README.md:30, reference/sessions.md:39; and REPO-PLAN.md |
 | G-066 | reference/verification.md:57 |
-| G-067 | SKILL.md:53, SKILL.md:119, check.sh:223, reference/verification.md:15 |
+| G-067 | SKILL.md:53, SKILL.md:120, check.sh:330, reference/verification.md:15 |
 | G-068 | reference/verification.md:11 |
 | G-069 | reference/verification.md:20 |
 | G-070 | reference/verification.md:30, templates/verify-SKILL.md:43 |
-| G-071 | SKILL.md:52, check.sh:6, check.sh:209, check.sh:211, check.sh:227, reference/verification.md:28, templates/pull_request_template.md:17 |
-| G-072 | SKILL.md:52, check.sh:6, check.sh:215, reference/verification.md:29, templates/pull_request_template.md:20 |
+| G-071 | SKILL.md:52, check.sh:6, check.sh:316, check.sh:318, check.sh:334, reference/verification.md:28, templates/pull_request_template.md:17 |
+| G-072 | SKILL.md:52, check.sh:6, check.sh:322, reference/verification.md:29, templates/pull_request_template.md:20 |
 | G-073 | reference/verification.md:23 |
 | G-074 | reference/verification.md:21 |
 | G-075 | reference/verification.md:38, templates/verify-SKILL.md:9; and REPO-PLAN.md |
 | G-076 | reference/verification.md:38, templates/verify-SKILL.md:36 |
 | G-077 | reference/verification.md:19 |
 | G-078 | reference/verification.md:19 |
-| G-080 | check.sh:115, templates/pull_request_template.md:11, templates/pull_request_template.md:22 |
+| G-080 | check.sh:183, templates/pull_request_template.md:11, templates/pull_request_template.md:22 |
 | G-081 | templates/pull_request_template.md:16 |
-| G-082 | check.sh:115, templates/pull_request_template.md:26 |
+| G-082 | check.sh:183, templates/pull_request_template.md:26 |
 | G-083 | templates/pull_request_template.md:18 |
-| G-084 | templates/pull_request_template.md:46 |
+| G-084 | SKILL.md:103, check.sh:54, check.sh:58, reference/rules-and-hooks.md:68, templates/pull_request_template.md:47, templates/hooks/commit-msg:10; owner-rule override: the owner forbids model names in PR bodies and commits, so the PR template's build notes and the commit stamp name a model only if the owner opts in |
 | G-085 | templates/pull_request_template.md:46 |
 | G-086 | SKILL.md:82, reference/verification.md:74, reference/verification.md:77 |
 | G-087 | reference/verification.md:76 |
-| G-088 | SKILL.md:73, check.sh:133, reference/review.md:15, templates/REVIEW.md:3, templates/REVIEW.md:13, templates/REVIEW.md:36, templates/REVIEW.md:50, templates/agents/disprover.md:11; and REPO-PLAN.md |
+| G-088 | SKILL.md:73, check.sh:229, reference/review.md:15, templates/REVIEW.md:3, templates/REVIEW.md:13, templates/REVIEW.md:36, templates/REVIEW.md:50, templates/agents/disprover.md:11; and REPO-PLAN.md |
 | G-089 | reference/verification.md:58 |
 | G-090 | SKILL.md:75, reference/review.md:34, templates/steward-SKILL.md:15 |
 | G-091 | reference/review.md:16, templates/REVIEW.md:12, templates/REVIEW.md:14, templates/REVIEW.md:16 |
@@ -114,50 +114,50 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-106 | reference/review.md:11, reference/skill-upkeep.md:20 |
 | G-107 | reference/review.md:27 |
 | G-108 | reference/review.md:36, templates/steward-SKILL.md:20 |
-| G-109 | SKILL.md:74, check.sh:137, reference/review.md:9, templates/agents/disprover.md:7, templates/agents/disprover.md:9; and REPO-PLAN.md |
+| G-109 | SKILL.md:74, check.sh:233, reference/review.md:9, templates/agents/disprover.md:7, templates/agents/disprover.md:9; and REPO-PLAN.md |
 | G-110 | reference/verification.md:70 |
 | G-111 | reference/sessions.md:56, templates/steward-SKILL.md:5, templates/steward-SKILL.md:12, templates/steward-SKILL.md:13, templates/steward-SKILL.md:14, templates/steward-SKILL.md:15, templates/steward-SKILL.md:17, templates/steward-SKILL.md:18; and REPO-PLAN.md |
 | G-112 | reference/safety.md:27, templates/pull_request_template.md:32 |
-| G-113 | check.sh:115, templates/pull_request_template.md:7 |
+| G-113 | check.sh:183, templates/pull_request_template.md:7 |
 | G-114 | templates/pull_request_template.md:3 |
-| G-115 | README.md:22, SKILL.md:56, check.sh:9, check.sh:164, check.sh:174, reference/rules-and-hooks.md:33, templates/hooks/frozen-checks.sh:2; and REPO-PLAN.md |
-| G-116 | SKILL.md:56, check.sh:8, check.sh:17, reference/rules-and-hooks.md:32, templates/pull_request_template.md:42, templates/hooks/frozen-checks.sh:2 |
-| G-117 | README.md:22, reference/rules-and-hooks.md:52, templates/hooks/verify-on-stop.sh:2; and REPO-PLAN.md |
-| G-118 | README.md:23, SKILL.md:90, check.sh:182, check.sh:185, reference/rules-and-hooks.md:59, templates/steward-SKILL.md:14, templates/hooks/commit-msg:2; and REPO-PLAN.md |
-| G-119 | README.md:23, SKILL.md:90, check.sh:185, reference/rules-and-hooks.md:60, templates/hooks/commit-msg:6 |
-| G-120 | README.md:22, SKILL.md:103, check.sh:145, reference/rules-and-hooks.md:16, templates/CLAUDE-block.md:16, templates/hooks/compact-reinject.sh:3; and REPO-PLAN.md |
-| G-121 | README.md:22, reference/rules-and-hooks.md:53; and REPO-PLAN.md |
-| G-122 | README.md:26, reference/rules-and-hooks.md:55 |
-| G-123 | README.md:36, check.sh:46, check.sh:147, check.sh:178, reference/rules-and-hooks.md:39, templates/hooks/frozen-checks.sh:5, templates/hooks/verify-on-stop.sh:7, tests/test-hooks.sh:2 |
-| G-124 | README.md:24, check.sh:197, reference/rules-and-hooks.md:64 |
-| G-125 | check.sh:5, check.sh:89, reference/rules-and-hooks.md:68; and REPO-PLAN.md |
-| G-126 | reference/rules-and-hooks.md:26 |
-| G-127 | README.md:22, reference/rules-and-hooks.md:54, templates/hooks/skill-usage-log.sh:3; and REPO-PLAN.md |
-| G-128 | README.md:30, SKILL.md:58, SKILL.md:114, reference/sessions.md:38 |
+| G-115 | README.md:22, SKILL.md:56, check.sh:10, check.sh:20, check.sh:117, check.sh:146, check.sh:219, check.sh:222, check.sh:224, check.sh:271, check.sh:281, check.sh:355, reference/rules-and-hooks.md:34, reference/rules-and-hooks.md:35, templates/frozen-paths:1, templates/hooks/frozen-checks.sh:2; and REPO-PLAN.md |
+| G-116 | SKILL.md:56, check.sh:9, check.sh:19, check.sh:86, check.sh:219, reference/rules-and-hooks.md:32, reference/rules-and-hooks.md:33, templates/pull_request_template.md:42, templates/hooks/frozen-checks.sh:2 |
+| G-117 | README.md:22, reference/rules-and-hooks.md:61, templates/hooks/verify-on-stop.sh:2; and REPO-PLAN.md |
+| G-118 | README.md:23, SKILL.md:90, check.sh:289, check.sh:292, reference/rules-and-hooks.md:68, templates/steward-SKILL.md:14, templates/hooks/commit-msg:2; and REPO-PLAN.md |
+| G-119 | README.md:23, SKILL.md:90, check.sh:292, reference/rules-and-hooks.md:69, templates/hooks/commit-msg:7 |
+| G-120 | README.md:22, SKILL.md:104, check.sh:241, reference/rules-and-hooks.md:16, templates/CLAUDE-block.md:16, templates/hooks/compact-reinject.sh:3; and REPO-PLAN.md |
+| G-121 | README.md:22, reference/rules-and-hooks.md:62; and REPO-PLAN.md |
+| G-122 | README.md:26, reference/rules-and-hooks.md:64 |
+| G-123 | README.md:36, check.sh:50, check.sh:243, check.sh:285, reference/rules-and-hooks.md:41, templates/hooks/frozen-checks.sh:5, templates/hooks/verify-on-stop.sh:7, tests/test-hooks.sh:2 |
+| G-124 | README.md:24, check.sh:304, reference/rules-and-hooks.md:73 |
+| G-125 | check.sh:5, check.sh:157, reference/rules-and-hooks.md:77; and REPO-PLAN.md |
+| G-126 | reference/rules-and-hooks.md:26, reference/rules-and-hooks.md:54 |
+| G-127 | README.md:22, reference/rules-and-hooks.md:63, templates/hooks/skill-usage-log.sh:3; and REPO-PLAN.md |
+| G-128 | README.md:30, SKILL.md:58, SKILL.md:115, reference/sessions.md:38 |
 | G-129 | reference/rules-and-hooks.md:22, templates/RELIABILITY.md:3, templates/RELIABILITY.md:7 |
 | G-130 | reference/rules-and-hooks.md:23, templates/RELIABILITY.md:3, templates/RELIABILITY.md:18, templates/RELIABILITY.md:25; and REPO-PLAN.md |
 | G-131 | reference/review.md:50 |
 | G-132 | SKILL.md:89, reference/rules-and-hooks.md:25 |
 | G-133 | reference/rules-and-hooks.md:24 |
 | G-134 | README.md:12, evals/ambition-verify.md:3, evals/ambition-verify.md:6, reference/skill-upkeep.md:18 |
-| G-135 | README.md:12, check.sh:10, check.sh:21, evals/ambition-verify.md:3, reference/skill-upkeep.md:8, reference/skill-upkeep.md:17 |
-| G-136 | SKILL.md:111, reference/skill-upkeep.md:12 |
+| G-135 | README.md:12, check.sh:12, check.sh:24, evals/ambition-verify.md:3, reference/skill-upkeep.md:8, reference/skill-upkeep.md:17 |
+| G-136 | SKILL.md:112, reference/skill-upkeep.md:12 |
 | G-137 | reference/skill-upkeep.md:11 |
-| G-138 | check.sh:10, check.sh:21, reference/skill-upkeep.md:7 |
+| G-138 | check.sh:12, check.sh:24, reference/skill-upkeep.md:7 |
 | G-139 | README.md:59, reference/skill-upkeep.md:29 |
 | G-140 | README.md:16, reference/skill-upkeep.md:24 |
-| G-141 | README.md:11, check.sh:21, reference/skill-upkeep.md:19, tests/test-check.sh:2, tests/test-hooks.sh:2 |
-| G-142 | README.md:21, SKILL.md:113, check.sh:100, templates/CLAUDE-block.md:16 |
+| G-141 | README.md:11, check.sh:24, reference/skill-upkeep.md:19, tests/test-check.sh:2, tests/test-hooks.sh:2 |
+| G-142 | README.md:21, SKILL.md:114, check.sh:168, templates/CLAUDE-block.md:16 |
 | G-143 | README.md:24, reference/skill-upkeep.md:26 |
 | G-144 | README.md:21, reference/skill-upkeep.md:25 |
 | G-145 | reference/skill-upkeep.md:33, templates/verify-SKILL.md:5; and REPO-PLAN.md |
-| G-146 | SKILL.md:104, reference/sessions.md:18 |
-| G-147 | check.sh:187, reference/sessions.md:31, templates/CLAUDE-block.md:16; and REPO-PLAN.md |
+| G-146 | SKILL.md:105, reference/sessions.md:18 |
+| G-147 | check.sh:294, reference/sessions.md:31, templates/CLAUDE-block.md:16; and REPO-PLAN.md |
 | G-148 | reference/sessions.md:31, templates/CLAUDE-block.md:16; and REPO-PLAN.md |
 | G-149 | reference/sessions.md:11 |
 | G-150 | reference/sessions.md:32 |
 | G-151 | reference/sessions.md:33 |
-| G-152 | SKILL.md:103, reference/sessions.md:7 |
+| G-152 | SKILL.md:104, reference/sessions.md:7 |
 | G-153 | templates/CLAUDE-block.md:16; and REPO-PLAN.md |
 | G-154 | reference/sessions.md:14, reference/sessions.md:20 |
 | G-155 | reference/sessions.md:34 |
@@ -188,7 +188,7 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-180 | reference/verification.md:49 |
 | G-181 | reference/verification.md:49 |
 | G-182 | reference/verification.md:48 |
-| G-183 | SKILL.md:103, reference/sessions.md:8, templates/NOTES.md:3, templates/NOTES.md:15, templates/NOTES.md:19 |
+| G-183 | SKILL.md:104, reference/sessions.md:8, templates/NOTES.md:3, templates/NOTES.md:15, templates/NOTES.md:19 |
 | G-184 | README.md:21, reference/rules-and-hooks.md:11, templates/CLAUDE-block.md:16 |
 | G-185 | README.md:24, reference/rules-and-hooks.md:15, templates/CLAUDE-block.md:16 |
 | G-186 | SKILL.md:58, reference/rules-and-hooks.md:10, reference/rules-and-hooks.md:14 |
@@ -209,10 +209,10 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-201 | reference/safety.md:16; and REPO-PLAN.md |
 | G-202 | reference/rules-and-hooks.md:9, reference/safety.md:11 |
 | G-203 | README.md:51, reference/safety.md:21 |
-| G-204 | SKILL.md:106, reference/safety.md:7 |
+| G-204 | SKILL.md:107, reference/safety.md:7 |
 | G-205 | reference/safety.md:8 |
-| G-206 | SKILL.md:106, reference/safety.md:9 |
-| G-207 | reference/safety.md:17; and REPO-PLAN.md |
+| G-206 | SKILL.md:107, reference/safety.md:9 |
+| G-207 | README.md:22, check.sh:62, reference/safety.md:17, templates/check_secrets.py:2, templates/test_check_secrets.py:2; and REPO-PLAN.md |
 | G-208 | README.md:52, reference/safety.md:22 |
 | G-209 | README.md:53, reference/safety.md:23 |
 | G-210 | reference/safety.md:27, templates/pull_request_template.md:32 |
@@ -234,12 +234,12 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-252 | reference/ambition.md:93 |
 | G-253 | reference/ambition.md:48, templates/pull_request_template.md:7 |
 | G-254 | reference/ambition.md:34 |
-| G-258 | check.sh:189, check.sh:192, check.sh:194, reference/skill-upkeep.md:27 |
+| G-258 | check.sh:296, check.sh:299, check.sh:301, reference/skill-upkeep.md:27 |
 | G-259 | SKILL.md:66, reference/review.md:10 |
-| G-260 | check.sh:11, check.sh:147, check.sh:153, check.sh:155, check.sh:157, check.sh:170, check.sh:201, reference/skill-upkeep.md:28 |
+| G-260 | check.sh:13, check.sh:243, check.sh:249, check.sh:251, check.sh:253, check.sh:277, check.sh:308, reference/skill-upkeep.md:28 |
 | G-261 | reference/verification.md:37, templates/verify-SKILL.md:9 |
-| G-262 | README.md:36, SKILL.md:90, check.sh:147, check.sh:163, reference/rules-and-hooks.md:39, templates/hooks/frozen-checks.sh:5 |
-| G-263 | README.md:52, check.sh:166, reference/safety.md:22 |
+| G-262 | README.md:36, SKILL.md:90, check.sh:243, check.sh:270, reference/rules-and-hooks.md:41, templates/hooks/frozen-checks.sh:5 |
+| G-263 | README.md:52, check.sh:273, reference/safety.md:22 |
 | G-264 | SKILL.md:63 |
 | G-265 | reference/verification.md:59 |
 | G-266 | README.md:32, reference/sessions.md:47 |
@@ -254,15 +254,15 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-309 | README.md:54 |
 | G-310 | reference/verification.md:15 |
 | G-311 | repo-specific: see REPO-PLAN.md |
-| G-313 | check.sh:248, reference/rules-and-hooks.md:68 |
+| G-313 | check.sh:363, reference/rules-and-hooks.md:77 |
 | G-314 | reference/verification.md:17, templates/verify-SKILL.md:16 |
 | G-318 | reference/review.md:35, templates/agents/disprover.md:15 |
-| G-319 | SKILL.md:115, check.sh:236, reference/rules-and-hooks.md:68 |
-| G-320 | README.md:55, SKILL.md:116, check.sh:232, check.sh:234, reference/rules-and-hooks.md:68 |
+| G-319 | SKILL.md:116, check.sh:343, reference/rules-and-hooks.md:77 |
+| G-320 | README.md:55, SKILL.md:117, check.sh:339, check.sh:341, reference/rules-and-hooks.md:77 |
 | G-321 | SKILL.md:94, templates/IMPOSSIBLE.md:10 |
 | G-325 | SKILL.md:53, reference/verification.md:16 |
 | G-326 | reference/sessions.md:19 |
-| G-330 | check.sh:115, templates/pull_request_template.md:38 |
+| G-330 | check.sh:183, templates/pull_request_template.md:38 |
 | G-331 | reference/review.md:17, templates/REVIEW.md:36, templates/agents/disprover.md:13 |
 | G-332 | reference/ambition.md:117 |
 | G-340 | reference/verification.md:9, templates/verify-SKILL.md:22 |
@@ -281,7 +281,7 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-354 | templates/verify-SKILL.md:32 |
 | G-355 | templates/verify-SKILL.md:33 |
 | G-356 | reference/skill-upkeep.md:10 |
-| G-357 | SKILL.md:12, SKILL.md:16, check.sh:4, check.sh:123, reference/skill-upkeep.md:13 |
+| G-357 | SKILL.md:12, SKILL.md:16, check.sh:4, check.sh:191, reference/skill-upkeep.md:13 |
 | G-358 | reference/review.md:25, templates/pull_request_template.md:31 |
 | G-359 | reference/review.md:38 |
 | G-360 | reference/sessions.md:13 |
@@ -298,22 +298,22 @@ APPLY: 307 (269 skill-level, 36 skill-level plus repo edits, 2 repo-specific onl
 | G-372 | reference/verification.md:10 |
 | G-373 | reference/verification.md:64 |
 | G-374 | reference/verification.md:65 |
-| G-375 | check.sh:121, reference/verification.md:9 |
+| G-375 | check.sh:189, reference/verification.md:9 |
 | G-376 | reference/sessions.md:23 |
 | G-378 | reference/safety.md:10 |
 | G-379 | reference/verification.md:32 |
 | G-380 | SKILL.md:22, reference/ambition.md:38, reference/skill-upkeep.md:11 |
 | G-381 | reference/measurement.md:29, templates/pull_request_template.md:18 |
-| G-382 | check.sh:136, check.sh:141, reference/review.md:9, templates/agents/disprover.md:7; and REPO-PLAN.md |
+| G-382 | check.sh:232, check.sh:237, reference/review.md:9, templates/agents/disprover.md:7; and REPO-PLAN.md |
 | G-383 | reference/ambition.md:111 |
 | G-384 | reference/sessions.md:24 |
 | G-385 | reference/verification.md:11, templates/pull_request_template.md:17 |
 | G-387 | reference/verification.md:66, templates/patrol-routine.md:46 |
 | G-388 | reference/ambition.md:43 |
 | G-389 | SKILL.md:55, reference/verification.md:31, templates/verify-SKILL.md:34 |
-| G-390 | reference/rules-and-hooks.md:34, templates/verify-SKILL.md:9, templates/verify-SKILL.md:48; and REPO-PLAN.md |
+| G-390 | reference/rules-and-hooks.md:36, templates/verify-SKILL.md:9, templates/verify-SKILL.md:48; and REPO-PLAN.md |
 | G-391 | templates/verify-SKILL.md:18; and REPO-PLAN.md |
-| G-392 | SKILL.md:105, reference/sessions.md:29 |
+| G-392 | SKILL.md:106, reference/sessions.md:29 |
 | G-393 | reference/sessions.md:55, templates/patrol-routine.md:25 |
 
 ## NOT APPLYING

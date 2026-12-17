@@ -14,7 +14,7 @@ Tags in square brackets are gap IDs from research/notes/GAP-LIST.md.
 
 - `ask` rules on `git push` and `gh pr create`; `deny` rules on discarding changes and other irreversible local git commands (`git reset --hard`, `git checkout --`, `git restore`, `git clean`, `git push --force`) [G-200].
 - `deny` reads of secrets: `Read(./.env)`, `Read(./.env.*)`, `Read(./secrets/**)` and credential paths. No secrets in launch.json or cloud environment variables; keep secrets to the minimum [G-201].
-- A secret scan on the diff (pre-commit hook or CI step that blocks on failure), listed in the Verify command [G-207].
+- A secret scan on the diff (pre-commit hook or CI step that blocks on failure), listed in the Verify command [G-207]. Where the repo has none, copy templates/check_secrets.py (stdlib, scans every tracked or new file) and templates/test_check_secrets.py, whose repo-is-clean test runs the scan inside a pytest Verify. It exempts code that only reads a value: env reads (`key = process.env.X`) and unquoted field or config reads (`self.config.api_key`, `this.x`). Without those exemptions the pilot copy flagged 17 lines in portfoliov2 and 4 in pptmaker. Add the repo's build folders to SKIP_DIRS, and keep any repo-specific allowlist in the repo's copy.
 
 ## On the machine (README.md, "Machine setup")
 

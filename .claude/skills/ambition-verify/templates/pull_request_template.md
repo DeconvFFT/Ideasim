@@ -43,4 +43,6 @@ How to stop: <!-- How to stop the agent acting further on this PR (remove a watc
 
 ## How it was built (optional)
 
-<!-- Model ID, effort, prompt, iterations, and the files and sources read [G-084] [G-085]. -->
+<!-- The files and sources read, the prompt and the number of iterations [G-085]. Name the model and effort only if the
+     repo's owner wants them recorded; many owners forbid model names in PR bodies and commits, and their rule wins [G-084].
+     Delete this section if there's nothing to add. -->

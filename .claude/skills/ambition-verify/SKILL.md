@@ -53,7 +53,7 @@ Name the bar, the evidence and the instruments, and leave the steps to the agent
 - A check that gives no result (timeout, crash, cut-off output, failed search) is a fail [G-067] [G-325].
 - Before trusting a new check, show it failing on a deliberately broken change [G-049]. If Verify is flaky or slow, fix that before feature work [G-050].
 - Drive the real app with the repo's verify skill, `.claude/skills/verify/SKILL.md`, named exactly `verify` (template in templates/verify-SKILL.md) [G-051]. For a service, the evidence includes the DB rows and log lines, not only the response body [G-389].
-- **Frozen checks.** Tests, lint rules, CI files, verify scripts and rule files (CLAUDE.md, REVIEW.md, CODEOWNERS, `.claude/`, `.github/`, git hooks, MCP config) are frozen during the task. If one must change, list it under "Checks this PR edits" and prefer landing it first as its own PR. `check.sh --diff <base>` lists them; the PreToolUse hook in templates/hooks/frozen-checks.sh blocks edits to them [G-115] [G-116].
+- **Frozen checks.** Tests, lint rules, CI files, verify scripts and rule files (CLAUDE.md, REVIEW.md, CODEOWNERS, `.claude/`, `.github/`, git hooks, MCP config) are frozen during the task. So is the file that defines the Verify command (package.json for `npm run`, the Makefile, the justfile, pyproject.toml for `uv run`), and every glob in the repo's `.claude/frozen-paths` (its own guard files; templates/frozen-paths). If one must change, list it under "Checks this PR edits" and prefer landing it first as its own PR. `check.sh --diff <base>` lists them from the branch's commits; the PreToolUse hook in templates/hooks/frozen-checks.sh blocks edits to them [G-115] [G-116].
 - A new finding counts only if it predicts on held-out data it wasn't built from [G-344].
 - Must-happen steps live in CI, branch protection or deny rules; CLAUDE.md and this skill explain them (tension T12) [G-186]. Repository hooks do run in single-repository cloud sessions; only multi-repo Project threads skip them [G-128].
 - Stronger checks (property, stateful, differential, formal, fuzzing), evidence rules and the driving order: reference/verification.md.
@@ -100,6 +100,7 @@ Next to throughput, watch the revert rate (per 1,000 merged changes, monthly), t
 ## 10. PRs and sessions
 
 - PRs fill in `.github/pull_request_template.md` (templates/pull_request_template.md). "Verified by: none" is allowed only with the reason and the missing access named [G-057].
+- Name the model in a PR or commit only if the repo's owner wants it. This owner forbids model names in PR bodies and commits, and that rule overrides the optional "How it was built" record from the research [G-084]. The PR template and the commit stamp record the Verify result and its evidence; a model name goes in only when the owner opts in.
 - One task per session, named after repo and task [G-152]. On long tasks keep NOTES.md (templates/NOTES.md) [G-183]. After compaction, reread CLAUDE.md and NOTES.md before continuing [G-120].
 - Restate the hard rules in every subagent or thread prompt; subagents don't inherit this skill [G-146].
 - At most four or five attended sessions at once; more work goes to routines [G-392].
@@ -114,8 +115,12 @@ One line per real trip [G-136]:
 - It also said cloud threads never run repo hooks. Single-repository cloud sessions do; multi-repo Project threads don't [G-128].
 - `check.sh --diff` used to print "edits no checks" when `git diff` itself failed; a failed listing is not an empty one [G-319].
 - `origin/HEAD` is missing in single-branch and CI checkouts; run `git remote set-head origin --auto` after `git fetch origin` [G-320].
-- aiengineerhq caps CLAUDE.md at 1,000 tokens, so its Verify command lives in `.claude/skills/ambition-verify/verify-command`.
+- aiengineerhq caps CLAUDE.md at 1,000 tokens, so its Verify command lives in `.claude/skills/ambition-verify/verify-command`. Anything else the compact hook should re-inject goes in `repo-block.md` beside it.
 - localgranola's CI blocks agent branches from `.claude/` and `.github/`; files there are the owner's to add.
 - A CI run that never started (for example, Actions stopped for billing) is not a pass [G-067].
+- `check.sh --diff` reads commits only; before the first commit it says nothing about your edits, so commit and run it again.
+- The frozen set used to miss repo guard files (`tools/hooks/*.sh`, a scorecard, a rules ledger), `package.json` behind `npm run verify`, and Rust `tests.rs` modules. List a repo's own guard files in `.claude/frozen-paths`.
+- check.sh used to suggest renaming the alphabetically first `verify-*` skill (verify-and-stop, a workflow skill). It now lists them all and names one only when it matches the repo.
+- A repo with only a pointer in CLAUDE.md got nothing back from the compact hook; it now falls back to `repo-block.md`, `verify-command` and the IMPOSSIBLE.md and NOTES.md pointers.
 
 Detail: reference/ambition.md, reference/verification.md, reference/review.md, reference/rules-and-hooks.md, reference/sessions.md, reference/measurement.md, reference/safety.md, reference/skill-upkeep.md. Sources and the gap each line applies: TRACE.md.

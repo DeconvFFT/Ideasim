@@ -3,6 +3,10 @@
 # Copy to .claude/hooks/frozen-checks.sh, chmod +x, and register it with "onFailure": "block" (templates/claude/settings.json).
 # Fails closed: anything it can't parse or can't check is denied with exit 2. Never exit 1, which Claude Code treats
 # as a non-blocking error and lets the tool run [G-123] [G-262].
+# What is frozen comes from check.sh --is-frozen: the built-in set, the files that define the Verify command, and the
+# repo's own globs in .claude/frozen-paths. This hook also checks that list itself, so an unreadable list blocks.
+# Repos whose settings validator allows one script per event can call this from their dispatcher; the dispatcher
+# must pass exit 2 and the stderr text through.
 # The owner unfreezes for one session by starting Claude Code with AMBITION_VERIFY_UNFREEZE=1 in the environment.
 # Text matching on Bash commands is a reminder, not a wall; CI and branch protection are the real block (tension T11).
 
@@ -23,6 +27,10 @@ proj="${CLAUDE_PROJECT_DIR:-$(field cwd)}"
 [ -n "$proj" ] || deny "no project directory"
 chk="$proj/.claude/skills/ambition-verify/check.sh"
 [ -f "$chk" ] || deny "$chk is missing, so frozen paths can't be checked; restore it or ask the owner to remove this hook"
+list="$proj/.claude/frozen-paths"
+if [ -e "$list" ] && { [ ! -f "$list" ] || [ ! -r "$list" ]; }; then
+  deny "$list exists but can't be read, so frozen paths can't be checked; ask the owner to fix it"
+fi
 
 frozen() { # $1 = path; prints the repo path if frozen
   p="$1"; case "$p" in "$proj"/*) p="${p#"$proj"/}";; esac
@@ -30,7 +38,7 @@ frozen() { # $1 = path; prints the repo path if frozen
   case "$r" in frozen) echo "$p";; not-frozen) ;; *) deny "unexpected answer from check.sh --is-frozen for $p: $r";; esac
 }
 
-why="it is a test, check, CI file, verify script or rule file. If the change truly needs it, stop and ask the owner; the edit then goes in its own PR or under 'Checks this PR edits'."
+why="it is a test, check, CI file, verify script, rule file, the file that defines the Verify command, or listed in .claude/frozen-paths. If the change truly needs it, stop and ask the owner; the edit then goes in its own PR or under 'Checks this PR edits'."
 
 # Write targets of a shell command, one per line: the file after > or >>, tee's files, the operands of
 # sed -i / perl -i / rm / truncate / mv, the destination of cp / install / ln, and git checkout / restore / rm / mv paths.

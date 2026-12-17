@@ -29,7 +29,9 @@ Tags in square brackets are gap IDs from research/notes/GAP-LIST.md.
 
 A change never edits the check that judges it.
 
-- Frozen files are tests, lint rules, CI files, verify scripts, and every rule file: CLAUDE.md, REVIEW.md, CODEOWNERS, `.claude/` (settings, skills, agents, hooks), `.github/`, git hooks and MCP config. A PR that edits any of them lists them under "Checks this PR edits" as dependency changes [G-116]. `check.sh --diff <base>` finds them.
+- Frozen files are tests, lint rules, CI files, verify scripts, and every rule file: CLAUDE.md, REVIEW.md, CODEOWNERS, `.claude/` (settings, skills, agents, hooks), `.github/`, git hooks and MCP config. Test files include `test_*`, `*_test.*` (Go), `*_spec.*`, `*.test.*`, `*.spec.*` and Rust `tests.rs` modules. A PR that edits any of them lists them under "Checks this PR edits" as dependency changes [G-116]. `check.sh --diff <base>` finds them in the branch's commits; it doesn't see uncommitted edits, so run it after committing.
+- The file that defines the Verify command is frozen with it: package.json when Verify runs `npm`, `pnpm`, `yarn` or `bun`; the Makefile for `make`; the justfile for `just`; pyproject.toml for `uv run`, `poetry run`, `hatch run` or `pdm run`, and for `pytest` when pyproject.toml holds `[tool.pytest]` config. check.sh follows `cd DIR`, `make -C DIR` and `npm --prefix DIR`. A dependency change in a frozen package.json or pyproject.toml then goes to the owner, or into its own PR [G-116].
+- Each repo lists its own guard files in `.claude/frozen-paths` (templates/frozen-paths): one glob per line from the repo root, blank lines and `#` comments ignored, `*` also crossing `/`, and a trailing `/` freezing a whole folder. Examples from the rollout: portfoliov2's `tools/hooks/*.sh`, `tools/commit.sh`, `tools/lane-gate.sh` and `tools/vision/fail.jq`; jobautoapply's `_config/rules.md`; jobsearch-engine's `SCORECARD.md`, `engine/gates.py` and `engine/pii_patterns.json`. check.sh, `--diff` and the frozen-checks hook all read it. If it exists but can't be read, `--is-frozen` exits 2 and the hook blocks every edit (fail closed); if it doesn't exist, check.sh warns [G-115].
 - The always-on guard is the settings.json PreToolUse hook on `Write|Edit|MultiEdit` (templates/hooks/frozen-checks.sh) plus Edit deny rules for paths no tool may change. A hook in a skill's frontmatter loads only after the skill is invoked, so it adds to the settings hook rather than replacing it [G-115].
 - The verify skill learns between tasks, not during one: a fix to it goes in its own PR or under "Checks this PR edits", and the change under test is judged by the skill as it stood (tension T24) [G-390].
 - Hooks are a second layer. Hard blocks belong in deny rules, and CI with branch protection is the backstop (tension T11).
@@ -47,6 +49,13 @@ A hook that errors is skipped and the action goes ahead, unless you make it fail
 - If a hook shows in `/hooks` but doesn't fire, watch it with `claude --debug`.
 - Text matching is a reminder, not a wall: keep the real block in CI or branch protection.
 
+## Merging the settings template into a repo
+
+templates/claude/settings.json registers one script per hook entry and adds a `git clean *` deny. Some repos validate their own settings more strictly; merge to fit the validator rather than loosening it [G-126]:
+
+- **One script per event** (localgranola's `.claude/hooks/test/run.sh`): call frozen-checks.sh from the repo's existing PreToolUse dispatcher instead of adding a second entry. The dispatcher must pipe the hook JSON through and pass exit 2 and the stderr text back. check.sh accepts either form: a settings file that names frozen-checks, or one whose hook script calls it. Keep `"onFailure": "block"` on the dispatcher's entry. If the validator doesn't allow a compact-reinject entry, that entry waits for the owner to change the validator; don't work around it.
+- **Deny rules tested against a guard** (localgranola checks that its bash guard blocks every denied command): if the guard doesn't block a bare `git clean`, leave that deny out, rely on the repo's narrower `-f`/`-d` denies, and say so in the PR.
+- **An ask the owner moved to allow on purpose** (for example `git push` in a repo whose CLAUDE.md pushes after each unit): leave it, and list the clash as an owner decision.
 ## Optional local hooks (templates/claude/settings.json)
 
 - **Verify on Stop** (templates/hooks/verify-on-stop.sh): runs Verify when Claude tries to finish and blocks on failure. Claude Code ends the turn after 8 consecutive Stop-hook continuations (CLAUDE_CODE_STOP_HOOK_BLOCK_CAP), so the hook also checks `stop_hook_active` and gives up cleanly instead of looping [G-117].
@@ -56,7 +65,7 @@ A hook that errors is skipped and the action goes ahead, unless you make it fail
 
 ## Commit stamp and gate
 
-- Every commit carries a trailer saying how it was verified: `Verified-by: <command> exit=<code>` or `Verified-by: none (<reason>)`. templates/hooks/commit-msg is a git hook with three modes set by AMBITION_VERIFY_GATE: `off`, `observe` (logs commits that would have been blocked) and `enforce` (rejects a commit with no trailer) [G-118].
+- Every commit carries a trailer saying how it was verified: `Verified-by: <command> exit=<code>` (optionally followed by `log=<path>`) or `Verified-by: none (<reason>)`. The stamp records the Verify result and evidence only. It never asks for a model name or an AI trailer, because the owner forbids model names in commits, and that rule overrides the optional build record from the research [G-084]. An owner who does want one sets `git config ambition-verify.model require` (or AMBITION_VERIFY_MODEL), and the hook then also expects a `Model: <id>` line. templates/hooks/commit-msg is a git hook with three modes set by AMBITION_VERIFY_GATE: `off`, `observe` (logs commits that would have been blocked) and `enforce` (rejects a commit with no trailer) [G-118].
 - Any new gate runs in observe mode first, for 1 to 2 weeks, compared with what a person would have decided, before it enforces [G-119].
 
 ## Confirming the rules loaded
