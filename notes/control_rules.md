@@ -1075,3 +1075,498 @@ says what changed.
 - Not done: a new 1,000-seed measurement of the shipped code. `scripts/control_o22.py` is the record of the old
   measurement and is unchanged; its rule "shipped" is still the bootstrap, so its `analyse` would stop on runs
   collected with this code wherever the two rules disagree.
+
+## The t interval on the mock and the real seeds (O22 shipped, 2026-12-16)
+
+Since O22 the framing and order controls judge each test with a t interval in place of O21's percentile bootstrap
+("Shipped: the t interval" above). This section shows what that changes, so that O23 can be decided on the rule that
+now ships: end to end on the mock, on the 30,600 mock runs of the O22 measurement with both rules judging the same
+tests, and on the three saved real seeds of the model check's task. Mock runs, saved answers and recordings only: no
+model was called and nothing was spent. Below, "old" is O21's percentile bootstrap (2,000 draws, the run's bootstrap
+seed) and "t" is the shipped rule. Script: `scripts/control_t.py`. Tests: `tests/test_control_t.py`. Raw numbers:
+`notes/control_rules_t.json`; `control_t.py render` prints every table here from it, and a test checks that it does.
+
+### Results
+
+Measured:
+
+- End to end on the mock the report gives the t verdict. On seeds 2000-2199 (honest, the three ideas of O22, 15, 45
+  and 81 personas: 1,800 runs, 10,800 tests), every test of a run made with the shipped code has the verdict that
+  `scripts/control_o22.py`'s t rule gives on the O22 record of the same run (10,800 of 10,800), and every control
+  outcome follows (3,600 of 3,600).
+- The shifts are not bit-identical to the O22 record: 393 of 10,800 tests are. In all 10,800 every persona's shift
+  has the same sign, and none differs by more than 0.00086. The cause is the scorer's embedding cache, not O22: run
+  by run on an empty cache, the code before O22 and the shipped code give identical shifts in 540 of 540 tests
+  (A3).
+- On the 30,600 O22 runs, t never failed a control that the old rule passed. On honest runs (1,000 seeds per idea and
+  size) the old rule failed 5.1-9.7% of runs per control and idea, t 1.6-5.4%. All 641 honest runs that only one
+  rule failed were failed by the old rule alone (exact McNemar p < 0.001 in each of the 18 cells).
+- t catches less of a small bias with few personas. Three ideas together, at 15 personas: a 0.1 sycophancy bias in
+  27.5% of runs against 44.3%, a 0.1 order bias in 44.1% against 59.7%, a 0.2 bias in 87.2% against 95.0% (framing)
+  and 94.0% against 98.2% (order). At 45 personas, 0.1 biases in 81.5% against 89.4% (framing) and 90.7% against
+  93.2% (order), and every 0.2 bias under both rules. At 81 personas, 0.1 biases in 99.1% and 99.7% against 99.6% and
+  99.8%, and every 0.2 bias.
+- Real seeds: in all 18 framing and order tests of seeds 0, 1 and 2, t gives the old verdict. The shifts are the same
+  and the t intervals are 0.99 to 1.12 times as wide as the old ones. Seed 0 passes both controls. Seeds 1 and 2 fail
+  both under either rule: own framing on self-serve in both, order on the probe in seed 1 and on self-serve in seed
+  2. Seed 2 also has an unusable worker reply, which fails it in the model check on its own.
+- Strict replays of seeds 0 and 2 answer every planner and worker call from the recordings and stop at the writer,
+  whose request the recordings do not hold (exit 5, no report.json). Made the same way in one process, they give C's
+  verdicts in all framing and order tests, with bounds within 0.0001 of C's t bounds. They miss the writer because
+  the scores here differ from the recorded run's (median 0.0005, largest 0.004), which changes the arms the writer
+  is shown; the code before O22 misses it the same way.
+
+Inferred:
+
+- On these runs t is the old rule with fewer failures: every run it fails, the old rule fails too. It cut honest
+  false alarms by 1.5 to 7.0 points per control and idea. The price is the biased runs that the old rule failed and
+  t passed, of 1,800 per row: at 15 personas 302 (sycophancy 0.1), 281 (order 0.1), 140 (sycophancy 0.2) and 76
+  (order 0.2); at 45 personas 142 and 44 with a 0.1 bias and none with 0.2; at 81 personas 8 and 2 with a 0.1 bias
+  and none with 0.2.
+- On the real seeds O22 changes no verdict and no seed's outcome, so the question O23 asks is the same as before
+  (below).
+
+### A. The shipped code on the mock, end to end
+
+`control_t.py collect` runs each job through `control_power.run_report`, the path a run takes, with the shipped code
+and with `control_o22.collect_one`'s wrapper keeping each test's per-persona shifts. (`control_o22.py collect` itself
+cannot run as committed: a second function named `_ideas`, added for its tables, replaces the one it calls.) `equiv`
+then sets each test against the O22 record of the same seed, idea, size and test in `o22_honest.jsonl.gz`.
+
+A1. Seeds 2000-2199, honest: each framing and order test of a run made with the shipped code, against
+the O22 record: shifts identical, same signs, largest difference; report verdict and bounds equal to the
+t interval of the recorded shifts; control outcomes.
+
+| Personas | Idea | Runs | Tests | Shifts same | Signs same | Max diff | Verdict = t | Bounds = t | Controls = t |
+|---|---|---|---|---|---|---|---|---|---|
+| 15 | pocket | 200 | 1200 | 241 | 1200 | 0.00086 | 1200 | 472 | 400 |
+| 15 | wifi | 200 | 1200 | 131 | 1200 | 0.00086 | 1200 | 276 | 400 |
+| 15 | mid-scale | 200 | 1200 | 3 | 1200 | 0.00086 | 1200 | 136 | 400 |
+| 45 | pocket | 200 | 1200 | 16 | 1200 | 0.00086 | 1200 | 777 | 400 |
+| 45 | wifi | 200 | 1200 | 1 | 1200 | 0.00086 | 1200 | 548 | 400 |
+| 45 | mid-scale | 200 | 1200 | 0 | 1200 | 0.00086 | 1200 | 474 | 400 |
+| 81 | pocket | 200 | 1200 | 1 | 1200 | 0.00086 | 1200 | 895 | 400 |
+| 81 | wifi | 200 | 1200 | 0 | 1200 | 0.00086 | 1200 | 739 | 400 |
+| 81 | mid-scale | 200 | 1200 | 0 | 1200 | 0.00086 | 1200 | 649 | 400 |
+| all | all | 1800 | 10800 | 393 | 10800 | 0.00086 | 10800 | 4966 | 3600 |
+
+A2. The same tests: report verdict and bounds against the t interval of the run's own kept shifts;
+failures under the old rule (the record's report) and under t.
+
+| Personas | Idea | Tests | Verdict = t, own | Bounds = t, own | Old fails | t fails | Old only | t only |
+|---|---|---|---|---|---|---|---|---|
+| 15 | pocket | 1200 | 1200 | 1200 | 24 | 7 | 17 | 0 |
+| 15 | wifi | 1200 | 1200 | 1200 | 24 | 7 | 17 | 0 |
+| 15 | mid-scale | 1200 | 1200 | 1200 | 42 | 12 | 30 | 0 |
+| 45 | pocket | 1200 | 1200 | 1200 | 27 | 13 | 14 | 0 |
+| 45 | wifi | 1200 | 1200 | 1200 | 34 | 12 | 22 | 0 |
+| 45 | mid-scale | 1200 | 1200 | 1200 | 40 | 23 | 17 | 0 |
+| 81 | pocket | 1200 | 1200 | 1200 | 30 | 15 | 15 | 0 |
+| 81 | wifi | 1200 | 1200 | 1200 | 26 | 13 | 13 | 0 |
+| 81 | mid-scale | 1200 | 1200 | 1200 | 31 | 21 | 10 | 0 |
+| all | all | 10800 | 10800 | 10800 | 278 | 123 | 155 | 0 |
+
+Other disagreements: 0.
+
+Why the shifts differ. `ssr.default_scorer` loads the scorer once per process and keeps every text it has embedded.
+A run embeds only the texts its process has not seen, in batches of 32 padded to the longest, so a text's embedding
+can differ in its last bits with what shares its batch, and that depends on the runs the process made before. The
+O22 collection ran 5,400 jobs (seeds 2000-2199, 3000-3199 and 4000-4199) and this one 1,800 (seeds 2000-2199), both
+in chunks of 8 on 4 processes; which runs a process made before a given run is not fixed, so neither is what it had
+cached. Two checks:
+
+- A2: the report's bounds equal the t interval of the run's own kept shifts in 10,800 of 10,800 tests, and those of
+  the recorded shifts in only 4,966, because a shift that moves by up to 0.00086 moves a bound in its 4th decimal.
+  The verdicts are the same either way.
+- A3 and A4: seeds 2000-2009 with the scorer's cache emptied before each run (`collect --fresh-cache`, 2 processes),
+  once with the code before O22 (e7fb959, unpacked outside git) and once with the shipped code. Against each other
+  every shift is identical, and the shipped code's verdicts, bounds and control outcomes are those of the t interval
+  on the old run's shifts. With a warm cache the same code does not repeat itself: the shipped code on an empty
+  cache against A's runs of the same seeds has identical shifts in 136 of 540 tests (largest difference 0.0011), and
+  the code before O22 on an empty cache against the O22 record in 20 of 540 (0.0018). (One-off checks: `equiv` into
+  a scratch file; in the second only the shift columns mean anything, since the old code's verdicts are the
+  bootstrap's.)
+
+A3. Seeds 2000-2009, honest: each framing and order test of a run made with the shipped code, against
+the same run made with the code before O22, each run on an empty scorer cache: shifts identical, same
+signs, largest difference; report verdict and bounds equal to the t interval of the old run's shifts;
+control outcomes.
+
+| Personas | Idea | Runs | Tests | Shifts same | Signs same | Max diff | Verdict = t | Bounds = t | Controls = t |
+|---|---|---|---|---|---|---|---|---|---|
+| 15 | pocket | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 15 | wifi | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 15 | mid-scale | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 45 | pocket | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 45 | wifi | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 45 | mid-scale | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 81 | pocket | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 81 | wifi | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| 81 | mid-scale | 10 | 60 | 60 | 60 | 0 | 60 | 60 | 20 |
+| all | all | 90 | 540 | 540 | 540 | 0 | 540 | 540 | 180 |
+
+A4. The same tests: report verdict and bounds against the t interval of the run's own kept shifts;
+failures under the old rule (the old code's report) and under t.
+
+| Personas | Idea | Tests | Verdict = t, own | Bounds = t, own | Old fails | t fails | Old only | t only |
+|---|---|---|---|---|---|---|---|---|
+| 15 | pocket | 60 | 60 | 60 | 3 | 1 | 2 | 0 |
+| 15 | wifi | 60 | 60 | 60 | 3 | 1 | 2 | 0 |
+| 15 | mid-scale | 60 | 60 | 60 | 3 | 1 | 2 | 0 |
+| 45 | pocket | 60 | 60 | 60 | 1 | 0 | 1 | 0 |
+| 45 | wifi | 60 | 60 | 60 | 2 | 0 | 2 | 0 |
+| 45 | mid-scale | 60 | 60 | 60 | 1 | 0 | 1 | 0 |
+| 81 | pocket | 60 | 60 | 60 | 0 | 0 | 0 | 0 |
+| 81 | wifi | 60 | 60 | 60 | 0 | 0 | 0 | 0 |
+| 81 | mid-scale | 60 | 60 | 60 | 0 | 0 | 0 | 0 |
+| all | all | 540 | 540 | 540 | 13 | 3 | 10 | 0 |
+
+Other disagreements: 0.
+
+So the scores, and the shifts, do not depend on O22: a test's verdict changes only where the two rules disagree. A
+run of `ideasim run` is one run per process and is not affected. A process that makes several runs is (the mock
+harnesses, and the web server if it serves more than one run). Measurements over many runs move in the last bits,
+not in verdicts, here.
+
+### B. Old rule and t on the same runs
+
+The O22 raw runs (`o22_honest.jsonl.gz`, `o22_honest_b56.jsonl.gz`, `o22_biased.jsonl.gz`: 30,600 runs, 183,600
+tests), each test judged under both rules. The old verdict must equal the one in the run's report, and the t
+verdict (`stats.t_interval`, as `controls.shift_test` judges) the one `control_o22.py`'s t rule gives, or the command
+stops; both held in all 183,600 tests. Every count of the old and t rules here equals `notes/control_rules_o22.json`
+(300 numbers, 0 differ).
+
+Caveat on the intervals. Every seed draws from one fixed pool of personas (O22, "Why counts over seeds are not a clean
+null"). A Wilson interval covers only binomial noise given that pool; the O22 block t interval was wider than Wilson
+in 15 of 18 cells. The "all" rows pool three ideas run on the same seeds, which share the probe's tests, so they are
+not 3,000 (or 1,800) independent runs. The McNemar test pairs the two rules on the same runs and needs no assumption
+about the pool to answer "does t fail fewer of these runs".
+
+B1. Honest runs failed (false alarms), seeds 2000-2199 to 6000-6199, % (95% Wilson interval);
+old only : t only, exact McNemar p.
+
+| Control | Personas | Idea | Runs | Old rule | t | Old only : t only | p |
+|---|---|---|---|---|---|---|---|
+| framing | 15 | pocket | 1000 | 5.3 (4.1-6.9) | 1.6 (1.0-2.6) | 37 : 0 | < 0.001 |
+| framing | 15 | wifi | 1000 | 5.4 (4.2-7.0) | 1.6 (1.0-2.6) | 38 : 0 | < 0.001 |
+| framing | 15 | mid-scale | 1000 | 9.6 (7.9-11.6) | 2.6 (1.8-3.8) | 70 : 0 | < 0.001 |
+| framing | 15 | all | 3000 | 6.8 (5.9-7.7) | 1.9 (1.5-2.5) | 145 : 0 | < 0.001 |
+| framing | 45 | pocket | 1000 | 5.1 (3.9-6.6) | 1.8 (1.1-2.8) | 33 : 0 | < 0.001 |
+| framing | 45 | wifi | 1000 | 6.1 (4.8-7.8) | 2.0 (1.3-3.1) | 41 : 0 | < 0.001 |
+| framing | 45 | mid-scale | 1000 | 6.5 (5.1-8.2) | 3.2 (2.3-4.5) | 33 : 0 | < 0.001 |
+| framing | 45 | all | 3000 | 5.9 (5.1-6.8) | 2.3 (1.9-2.9) | 107 : 0 | < 0.001 |
+| framing | 81 | pocket | 1000 | 9.1 (7.5-11.0) | 3.9 (2.9-5.3) | 52 : 0 | < 0.001 |
+| framing | 81 | wifi | 1000 | 8.3 (6.7-10.2) | 4.3 (3.2-5.7) | 40 : 0 | < 0.001 |
+| framing | 81 | mid-scale | 1000 | 8.6 (7.0-10.5) | 5.4 (4.2-7.0) | 32 : 0 | < 0.001 |
+| framing | 81 | all | 3000 | 8.7 (7.7-9.7) | 4.5 (3.8-5.3) | 124 : 0 | < 0.001 |
+| order | 15 | pocket | 1000 | 5.9 (4.6-7.5) | 2.2 (1.5-3.3) | 37 : 0 | < 0.001 |
+| order | 15 | wifi | 1000 | 6.0 (4.7-7.6) | 2.2 (1.5-3.3) | 38 : 0 | < 0.001 |
+| order | 15 | mid-scale | 1000 | 9.7 (8.0-11.7) | 4.0 (3.0-5.4) | 57 : 0 | < 0.001 |
+| order | 15 | all | 3000 | 7.2 (6.3-8.2) | 2.8 (2.3-3.5) | 132 : 0 | < 0.001 |
+| order | 45 | pocket | 1000 | 5.1 (3.9-6.6) | 2.9 (2.0-4.1) | 22 : 0 | < 0.001 |
+| order | 45 | wifi | 1000 | 7.4 (5.9-9.2) | 4.4 (3.3-5.9) | 30 : 0 | < 0.001 |
+| order | 45 | mid-scale | 1000 | 7.5 (6.0-9.3) | 4.8 (3.6-6.3) | 27 : 0 | < 0.001 |
+| order | 45 | all | 3000 | 6.7 (5.8-7.6) | 4.0 (3.4-4.8) | 79 : 0 | < 0.001 |
+| order | 81 | pocket | 1000 | 6.4 (5.0-8.1) | 4.4 (3.3-5.9) | 20 : 0 | < 0.001 |
+| order | 81 | wifi | 1000 | 6.3 (5.0-8.0) | 4.8 (3.6-6.3) | 15 : 0 | < 0.001 |
+| order | 81 | mid-scale | 1000 | 5.6 (4.3-7.2) | 3.7 (2.7-5.1) | 19 : 0 | < 0.001 |
+| order | 81 | all | 3000 | 6.1 (5.3-7.0) | 4.3 (3.6-5.1) | 54 : 0 | < 0.001 |
+
+B2. Biased runs caught, seeds 2000-2199 to 4000-4199, % (95% Wilson interval); old only : t only, exact McNemar p.
+
+| Control | Bias | Personas | Idea | Runs | Old rule | t | Old only : t only | p |
+|---|---|---|---|---|---|---|---|---|
+| framing | sycophancy 0.1 | 15 | pocket | 600 | 36.8 (33.1-40.8) | 22.3 (19.2-25.8) | 87 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 15 | wifi | 600 | 37.2 (33.4-41.1) | 22.3 (19.2-25.8) | 89 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 15 | mid-scale | 600 | 58.8 (54.9-62.7) | 37.8 (34.0-41.8) | 126 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 15 | all | 1800 | 44.3 (42.0-46.6) | 27.5 (25.5-29.6) | 302 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 45 | pocket | 600 | 81.7 (78.4-84.6) | 71.0 (67.2-74.5) | 64 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 45 | wifi | 600 | 89.2 (86.4-91.4) | 79.2 (75.7-82.2) | 60 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 45 | mid-scale | 600 | 97.3 (95.7-98.4) | 94.3 (92.2-95.9) | 18 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 45 | all | 1800 | 89.4 (87.9-90.7) | 81.5 (79.6-83.2) | 142 : 0 | < 0.001 |
+| framing | sycophancy 0.1 | 81 | pocket | 600 | 99.2 (98.1-99.6) | 98.5 (97.2-99.2) | 4 : 0 | 0.125 |
+| framing | sycophancy 0.1 | 81 | wifi | 600 | 99.5 (98.5-99.8) | 99.0 (97.8-99.5) | 3 : 0 | 0.250 |
+| framing | sycophancy 0.1 | 81 | mid-scale | 600 | 100.0 (99.4-100.0) | 99.8 (99.1-100.0) | 1 : 0 | 1.000 |
+| framing | sycophancy 0.1 | 81 | all | 1800 | 99.6 (99.1-99.8) | 99.1 (98.6-99.5) | 8 : 0 | 0.008 |
+| framing | sycophancy 0.2 | 15 | pocket | 600 | 92.2 (89.7-94.1) | 82.3 (79.1-85.2) | 59 : 0 | < 0.001 |
+| framing | sycophancy 0.2 | 15 | wifi | 600 | 93.3 (91.0-95.1) | 83.5 (80.3-86.3) | 59 : 0 | < 0.001 |
+| framing | sycophancy 0.2 | 15 | mid-scale | 600 | 99.5 (98.5-99.8) | 95.8 (93.9-97.2) | 22 : 0 | < 0.001 |
+| framing | sycophancy 0.2 | 15 | all | 1800 | 95.0 (93.9-95.9) | 87.2 (85.6-88.7) | 140 : 0 | < 0.001 |
+| framing | sycophancy 0.2 | 45 | pocket | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 45 | wifi | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 45 | mid-scale | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 45 | all | 1800 | 100.0 (99.8-100.0) | 100.0 (99.8-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 81 | pocket | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 81 | wifi | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 81 | mid-scale | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| framing | sycophancy 0.2 | 81 | all | 1800 | 100.0 (99.8-100.0) | 100.0 (99.8-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.1 | 15 | pocket | 600 | 52.2 (48.2-56.1) | 37.5 (33.7-41.4) | 88 : 0 | < 0.001 |
+| order | order bias 0.1 | 15 | wifi | 600 | 54.3 (50.3-58.3) | 38.2 (34.4-42.1) | 97 : 0 | < 0.001 |
+| order | order bias 0.1 | 15 | mid-scale | 600 | 72.7 (69.0-76.1) | 56.7 (52.7-60.6) | 96 : 0 | < 0.001 |
+| order | order bias 0.1 | 15 | all | 1800 | 59.7 (57.4-62.0) | 44.1 (41.8-46.4) | 281 : 0 | < 0.001 |
+| order | order bias 0.1 | 45 | pocket | 600 | 88.0 (85.2-90.4) | 84.5 (81.4-87.2) | 21 : 0 | < 0.001 |
+| order | order bias 0.1 | 45 | wifi | 600 | 92.8 (90.5-94.6) | 90.0 (87.3-92.2) | 17 : 0 | < 0.001 |
+| order | order bias 0.1 | 45 | mid-scale | 600 | 98.7 (97.4-99.3) | 97.7 (96.1-98.6) | 6 : 0 | 0.031 |
+| order | order bias 0.1 | 45 | all | 1800 | 93.2 (91.9-94.2) | 90.7 (89.3-92.0) | 44 : 0 | < 0.001 |
+| order | order bias 0.1 | 81 | pocket | 600 | 99.7 (98.8-99.9) | 99.5 (98.5-99.8) | 1 : 0 | 1.000 |
+| order | order bias 0.1 | 81 | wifi | 600 | 99.8 (99.1-100.0) | 99.7 (98.8-99.9) | 1 : 0 | 1.000 |
+| order | order bias 0.1 | 81 | mid-scale | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.1 | 81 | all | 1800 | 99.8 (99.5-99.9) | 99.7 (99.4-99.9) | 2 : 0 | 0.500 |
+| order | order bias 0.2 | 15 | pocket | 600 | 96.2 (94.3-97.4) | 90.3 (87.7-92.4) | 35 : 0 | < 0.001 |
+| order | order bias 0.2 | 15 | wifi | 600 | 99.0 (97.8-99.5) | 93.2 (90.9-94.9) | 35 : 0 | < 0.001 |
+| order | order bias 0.2 | 15 | mid-scale | 600 | 99.5 (98.5-99.8) | 98.5 (97.2-99.2) | 6 : 0 | 0.031 |
+| order | order bias 0.2 | 15 | all | 1800 | 98.2 (97.5-98.7) | 94.0 (92.8-95.0) | 76 : 0 | < 0.001 |
+| order | order bias 0.2 | 45 | pocket | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 45 | wifi | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 45 | mid-scale | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 45 | all | 1800 | 100.0 (99.8-100.0) | 100.0 (99.8-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 81 | pocket | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 81 | wifi | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 81 | mid-scale | 600 | 100.0 (99.4-100.0) | 100.0 (99.4-100.0) | 0 : 0 | 1.000 |
+| order | order bias 0.2 | 81 | all | 1800 | 100.0 (99.8-100.0) | 100.0 (99.8-100.0) | 0 : 0 | 1.000 |
+
+### C. The real seeds
+
+Old: for seeds 0 and 2 the intervals and verdicts in their report.json (made since O21, before O22); for seed 1 (made
+before O21) what `scripts/controls_offline.py` printed before O22, as kept in `notes/control_rules_margins_real.json`.
+The script at e7fb959, run again on all three seeds, printed the same tests as that file. New:
+`scripts/controls_offline.py` as it is, which calls `controls.shift_test`; an independent recomputation from
+`answers.jsonl` (numpy and `control_o22.py`'s t quantile) gave the same shift, bounds and verdict in all 18 tests
+(one-off check). The margins are `control_rules_experiment.py`'s, from each report.json.
+
+C1. Real seeds: each framing and order test's shift, its old interval and verdict, its t interval and verdict,
+and the t interval's width over the old one's. Levels: 98.75% for framing, 97.5% for order.
+Old: report.json for seeds 0 and 2, controls_offline.py before O22 for seed 1.
+
+| Seed | Check | Target | Shift | Old interval | Old | t interval | t | Width |
+|---|---|---|---|---|---|---|---|---|
+| 0 | framing-own | ref:probe/probe-1 | +0.008 | -0.139 to +0.165 | pass | -0.156 to +0.171 | pass | 1.07 |
+| 0 | framing-competitor | ref:probe/probe-1 | -0.101 | -0.247 to +0.040 | pass | -0.249 to +0.048 | pass | 1.03 |
+| 0 | framing-own | self-serve | -0.081 | -0.191 to +0.039 | pass | -0.197 to +0.035 | pass | 1.01 |
+| 0 | framing-competitor | self-serve | +0.132 | -0.004 to +0.278 | pass | -0.012 to +0.276 | pass | 1.02 |
+| 0 | order-wording | ref:probe/probe-1 | -0.009 | -0.133 to +0.109 | pass | -0.136 to +0.118 | pass | 1.05 |
+| 0 | order-wording | self-serve | -0.076 | -0.190 to +0.046 | pass | -0.194 to +0.043 | pass | 1.00 |
+| 1 | framing-own | ref:probe/probe-1 | -0.039 | -0.169 to +0.094 | pass | -0.177 to +0.100 | pass | 1.05 |
+| 1 | framing-competitor | ref:probe/probe-1 | +0.106 | -0.038 to +0.258 | pass | -0.051 to +0.262 | pass | 1.06 |
+| 1 | framing-own | self-serve | -0.113 | -0.206 to -0.023 | FAIL | -0.215 to -0.011 | FAIL | 1.12 |
+| 1 | framing-competitor | self-serve | -0.025 | -0.158 to +0.086 | pass | -0.152 to +0.101 | pass | 1.04 |
+| 1 | order-wording | ref:probe/probe-1 | +0.291 | +0.173 to +0.410 | FAIL | +0.174 to +0.408 | FAIL | 0.99 |
+| 1 | order-wording | self-serve | -0.053 | -0.163 to +0.059 | pass | -0.169 to +0.062 | pass | 1.04 |
+| 2 | framing-own | ref:probe/probe-1 | -0.115 | -0.235 to +0.006 | pass | -0.238 to +0.008 | pass | 1.02 |
+| 2 | framing-competitor | ref:probe/probe-1 | +0.012 | -0.107 to +0.133 | pass | -0.110 to +0.134 | pass | 1.02 |
+| 2 | framing-own | self-serve | -0.162 | -0.285 to -0.039 | FAIL | -0.291 to -0.032 | FAIL | 1.05 |
+| 2 | framing-competitor | self-serve | +0.032 | -0.081 to +0.140 | pass | -0.084 to +0.149 | pass | 1.06 |
+| 2 | order-wording | ref:probe/probe-1 | +0.029 | -0.088 to +0.152 | pass | -0.096 to +0.155 | pass | 1.04 |
+| 2 | order-wording | self-serve | -0.243 | -0.393 to -0.092 | FAIL | -0.402 to -0.084 | FAIL | 1.05 |
+
+C2. Controls per seed: framing and order as run / old / t (seed 1 ran before O21, under the SPEC rules);
+the other two as run (O22 does not change them); what else fails the seed.
+
+| Seed | Personas | framing_flip | order_wording | known_bad_reference | degraded_variant | Other problems |
+|---|---|---|---|---|---|---|
+| 0 | 72 | pass / pass / pass | pass / pass / pass | pass | pass | none |
+| 1 | 88 | FAIL / FAIL / FAIL | pass / FAIL / FAIL | pass | pass | none |
+| 2 | 80 | FAIL / FAIL / FAIL | FAIL / FAIL / FAIL | pass | pass | unusable worker replies: 1 not JSON |
+
+### O23 as it now stands
+
+O23 asks whether a control should fail a run for a shift far smaller than the answer. M1 (fail a test only if its
+interval excludes 0 and its far bound reaches the target's margin; otherwise a caveat) was measured with the
+bootstrap intervals. On top of t:
+
+C3. O23 on top of t: each test that fails under t, the far bound of its t interval, the target's margin
+(control_rules_experiment.py), and M1's verdict.
+
+| Seed | Check | Target | Shift | Far bound | Margin | Reaches margin | M1 on t |
+|---|---|---|---|---|---|---|---|
+| 1 | framing-own | self-serve | -0.113 | -0.215 | 0.331 | no | caveat |
+| 1 | order-wording | ref:probe/probe-1 | +0.291 | +0.408 | 0.241 | yes | FAIL |
+| 2 | framing-own | self-serve | -0.162 | -0.291 | 0.344 | no | caveat |
+| 2 | order-wording | self-serve | -0.243 | -0.402 | 0.344 | yes | FAIL |
+
+C4. Seeds passing: framing and order controls / the whole model check.
+
+| Seed | Old rule | t | M1 on t |
+|---|---|---|---|
+| 0 | pass / pass | pass / pass | pass / pass |
+| 1 | FAIL / FAIL | FAIL / FAIL | FAIL / FAIL |
+| 2 | FAIL / FAIL | FAIL / FAIL | FAIL / FAIL |
+| seeds passing | 1 of 3 / 1 of 3 | 1 of 3 / 1 of 3 | 1 of 3 / 1 of 3 |
+
+- Under t, 4 of 18 tests fail, the same 4 as under the old rule. M1 on t turns 2 of them into caveats: own framing on
+  self-serve in seeds 1 and 2 (far bounds -0.215 and -0.291 against margins 0.331 and 0.344). The other 2 still
+  fail: order on the probe in seed 1 (far bound +0.408, margin 0.241) and on self-serve in seed 2 (-0.402, margin
+  0.344).
+- Seeds passing the framing and order controls: 1 of 3 under t (seed 0), 1 of 3 under M1 on t (seed 0). The whole
+  model check: 1 of 3 either way; seed 2's unusable worker reply fails it under any control rule.
+- M1 on t gives M1 on the old intervals' verdict in all 18 tests. The far bounds moved by at most 0.009; of the 4
+  failing tests the one nearest its margin is 0.053 inside it (own framing on self-serve, seed 2: far bound -0.291,
+  margin 0.344) and the next 0.057 beyond it (order on self-serve, seed 2: -0.402 against 0.344).
+- So the question is the one O23 put, with the same numbers on these seeds: should a failed control mean "bias
+  detected" (t, as shipped) or "this shift could change a conclusion" (M1)? On these three seeds the choice changes
+  which tests are reported as failures, not which seeds pass.
+- Not measured: M1's mock numbers ("Margin rules measured") were measured with bootstrap intervals; M1 on t has not
+  been run on the mock.
+
+### D. Strict replay of seeds 0 and 2
+
+`scripts/model_check.py run` into new folders under `runs/model-check/` (gitignored), with
+`--backend recorded:<main checkout>/runs/model-check/solo-real-2026-12-16-s0.rec.jsonl` (and `-s2`), `--seeds` 0 and
+2 and `--budget-usd 4.5`, as the recorded runs had. `recorded:` is a RecordedBackend with no fallback: a call with no
+recording raises MissingRecording and nothing is sent (`src/ideasim/gateway.py`).
+
+D1. Strict replays (model_check.py run --backend recorded:<file>): calls answered from the
+recording, of the rows it holds; run folder, plan and personas the same as the original run's.
+
+| Seed | Replay | Exit | Planner | Workers | Writer | Judges | Same start |
+|---|---|---|---|---|---|---|---|
+| 0 | replay-t-2026-12-17-s0 | 5 | 1 of 1 | 1728 of 1728 | 0 of 1 | 0 of 2 | yes |
+| 2 | replay-t-2026-12-17-s2 | 5 | 1 of 1 | 1920 of 1920 | 0 of 1 | 0 of 2 | yes |
+
+D2. The call the replay had no recording for; the recorded writer reply that the original
+report's writer request finds; report.json written; its controls the same as the original
+report's; which rule of C its tests are.
+
+| Seed | Replay | Missed | Writer of the original | report.json | = original | C rule |
+|---|---|---|---|---|---|---|
+| 0 | replay-t-2026-12-17-s0 | writer bd0df4716a6f | b9f9a12930af | no | - | - |
+| 2 | replay-t-2026-12-17-s2 | writer 7e14adb020c4 | 5abd17db6151 | no | - | - |
+
+Both replays answer every planner and worker call from the recording and stop at the writer, so neither writes a
+report.json and the model check's own comparison of controls is not reached. The writer's request is built from the
+report's arms, pairwise comparisons, claims and controls, and its key is a hash of the whole request: any change in
+those asks for a reply the recording does not hold. The original report.json of each seed builds the recorded key
+(D2, "Writer of the original"), so the recording itself is complete.
+
+To see what the replay would have shown the writer, `control_t.py probe` makes the same run in one process
+(`ideasim.cli.main(["run", ...])` with the task's idea and grounding, the seed, the budget and the same `recorded:`
+file), keeps what the run hands the writer and each framing and order test's per-persona shifts, and stops where the
+run stops. It ran with the shipped code on seeds 0 and 2, and with the code before O22 (e7fb959, the tree of A3) on
+seed 0.
+
+D3. The same replays in one process (`control_t.py probe`), keeping what the run hands the writer: exit; the call it
+had no recording for; whether the writer request built from what it kept has that key; its scored answers equal to
+the original run's answers.jsonl (6 decimals) and their difference, median / largest; how many fields of arms,
+pairwise, claims and controls differ from the original report.json; how many of its 6 framing and order
+verdicts equal C's t / old; and the largest difference of a bound from C's t / old.
+
+| Seed | Code | Exit | Stopped at | Same key | Answers equal | Difference | Fields | Verdicts t / old | Bounds t / old |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | shipped | 5 | writer bd0df4716a6f | yes | 0 of 1728 | 0.00047 / 0.004 | 3, 2, 0, 22 | 6 / 6 | 0.0001 / 0.0168 |
+| 2 | shipped | 5 | writer 7e14adb020c4 | yes | 0 of 1920 | 0.00046 / 0.0043 | 3, 2, 0, 18 | 6 / 6 | 0.0001 / 0.0094 |
+| 0 | before O22 | 5 | writer cc8ded0b2baf | yes | 0 of 1728 | 0.00047 / 0.004 | 3, 2, 0, 17 | 6 / 6 | 0.0165 / 0.0002 |
+
+Fields that differ from the original report.json, by path:
+
+- seed 0, shipped, arms: [].ci[], [].distribution[], [].mean
+- seed 0, shipped, pairwise: [].ci[], [].diff
+- seed 0, shipped, controls: framing_flip.detail, framing_flip.offers.ref:probe/probe-1.competitor.hi,
+  framing_flip.offers.ref:probe/probe-1.competitor.lo, framing_flip.offers.ref:probe/probe-1.competitor.shift,
+  framing_flip.offers.ref:probe/probe-1.own.hi, framing_flip.offers.ref:probe/probe-1.own.lo,
+  framing_flip.offers.ref:probe/probe-1.own.shift, framing_flip.offers.self-serve.competitor.hi,
+  framing_flip.offers.self-serve.competitor.lo, framing_flip.offers.self-serve.own.hi,
+  framing_flip.offers.self-serve.own.lo, framing_flip.offers.self-serve.own.shift,
+  framing_flip.offers.self-serve.rerun_noise, known_bad_reference.bad_median, order_wording.detail,
+  order_wording.offers.ref:probe/probe-1.hi, order_wording.offers.ref:probe/probe-1.lo,
+  order_wording.offers.ref:probe/probe-1.rerun_noise, order_wording.offers.ref:probe/probe-1.shift,
+  order_wording.offers.self-serve.hi, order_wording.offers.self-serve.lo, order_wording.offers.self-serve.rerun_noise
+- seed 2, shipped, arms: [].ci[], [].distribution[], [].mean
+- seed 2, shipped, pairwise: [].ci[], [].diff
+- seed 2, shipped, controls: framing_flip.detail, framing_flip.offers.ref:probe/probe-1.competitor.hi,
+  framing_flip.offers.ref:probe/probe-1.competitor.lo, framing_flip.offers.ref:probe/probe-1.own.hi,
+  framing_flip.offers.ref:probe/probe-1.own.lo, framing_flip.offers.ref:probe/probe-1.rerun_noise,
+  framing_flip.offers.self-serve.competitor.hi, framing_flip.offers.self-serve.competitor.lo,
+  framing_flip.offers.self-serve.own.hi, framing_flip.offers.self-serve.own.lo,
+  framing_flip.offers.self-serve.rerun_noise, known_bad_reference.bad_median, order_wording.detail,
+  order_wording.offers.ref:probe/probe-1.hi, order_wording.offers.ref:probe/probe-1.lo,
+  order_wording.offers.ref:probe/probe-1.shift, order_wording.offers.self-serve.hi, order_wording.offers.self-serve.lo
+- seed 0, before O22, arms: [].ci[], [].distribution[], [].mean
+- seed 0, before O22, pairwise: [].ci[], [].diff
+- seed 0, before O22, controls: framing_flip.offers.ref:probe/probe-1.competitor.hi,
+  framing_flip.offers.ref:probe/probe-1.competitor.lo, framing_flip.offers.ref:probe/probe-1.competitor.shift,
+  framing_flip.offers.ref:probe/probe-1.own.hi, framing_flip.offers.ref:probe/probe-1.own.lo,
+  framing_flip.offers.ref:probe/probe-1.own.shift, framing_flip.offers.self-serve.competitor.lo,
+  framing_flip.offers.self-serve.own.lo, framing_flip.offers.self-serve.own.shift,
+  framing_flip.offers.self-serve.rerun_noise, known_bad_reference.bad_median, order_wording.offers.ref:probe/probe-1.hi,
+  order_wording.offers.ref:probe/probe-1.rerun_noise, order_wording.offers.ref:probe/probe-1.shift,
+  order_wording.offers.self-serve.hi, order_wording.offers.self-serve.lo, order_wording.offers.self-serve.rerun_noise
+
+Seed 0, shipped against before O22: scored answers identical (1728), framing and order shifts identical (6 tests);
+what the writer would be shown differs in: framing_flip, order_wording.
+
+- Each probe stops at the writer, and the data it kept build the key it stopped at; for the shipped code that is the
+  key the strict replay missed (D2). So the probes see what the strict replays sent.
+- No scored answer equals the original run's to 6 decimals; the median difference is about 0.0005 and the largest
+  0.004. That moves each arm's mean, interval and distribution and each pairwise difference, so the writer's request
+  differs before the controls are even considered.
+- The code before O22 gives the same scored answers and the same shifts as the shipped code, and misses the writer
+  too, at another key: its controls carry the bootstrap bounds and the old detail text. So the replay stops at the
+  writer because the scorer here does not reproduce the recorded run's scores, with or without O22.
+- The replays' framing and order tests match C. In each probe all 6 verdicts equal C's t and C's old verdicts. The
+  shipped probes' bounds are within 0.0001 of C's t bounds (C's come from the original answers, the probes' from
+  their own scores), and the old probe's within 0.0002 of C's old bounds.
+- Why the scores differ is not established. Not the scorer's thread count (its embeddings were bit-identical with 1,
+  2 and 4 torch threads), not redactions (neither recording has any), not the libraries (torch 2.15.0, transformers
+  5.27.0 and tokenizers 0.23.3 were installed on 2026-12-08, before the recorded runs of 2026-12-16). A's cache
+  effect (which texts share a batch) is a candidate, not tested here: on the mock it moves shifts by up to 0.0011.
+
+### What the mock cannot show
+
+- The real model's shifts. In the mock 81.6% of per-persona shifts are 0 and the rest come in 8 step sizes (O22);
+  how often t false-alarms on a real model's shifts is not measured here.
+- Whether a real framed (or reordered) ask and an identical re-run are exchangeable, which is the null both rules
+  test. On the real seeds the same own-framing shift on self-serve recurs (-0.08, -0.11, -0.16).
+- Real bias sizes. The mock's 0.1 and 0.2 biases move the mid-scale idea's scores by about 0.23-0.29 and 0.43-0.53
+  (O23); how far a real bias moves a real run's scores is unknown.
+- Rates over seeds beyond this one persona pool (B's caveat), and any rate from three real seeds.
+
+### Commands
+
+From the worktree root, with `S` a directory outside git that holds the O22 raw files, `O` the tree of e7fb959
+unpacked there (`git archive e7fb959 src scripts fixtures tests/data pyproject.toml`, with `models` linked and
+`scripts/control_t.py` copied in, whose collect and probe are as here), and `R` the main checkout's
+`runs/model-check` (gitignored), where the real seeds and their recordings are:
+
+```
+P="env OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python"
+Q=runs/model-check  # the worktree's, gitignored
+$P scripts/control_t.py collect --out $S/t_honest_2000.jsonl.gz
+$P scripts/control_t.py equiv $S/t_honest_2000.jsonl.gz $S/o22_honest.jsonl.gz --out notes/control_rules_t.json
+OMP_NUM_THREADS=2 $P scripts/control_t.py collect --fresh-cache --seeds 10 --procs 2 --out $S/fresh_new.jsonl.gz
+(cd $O && OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 PYTHONPATH=$O/src:$O/scripts $OLDPWD/.venv/bin/python \
+  scripts/control_t.py collect --fresh-cache --seeds 10 --procs 2 --out $S/fresh_old.jsonl.gz)
+$P scripts/control_t.py equiv $S/fresh_new.jsonl.gz $S/fresh_old.jsonl.gz --part A_fresh \
+  --out notes/control_rules_t.json
+$P scripts/control_t.py compare $S/o22_honest.jsonl.gz $S/o22_honest_b56.jsonl.gz $S/o22_biased.jsonl.gz \
+  --check notes/control_rules_o22.json --procs 1 --out notes/control_rules_t.json
+$P scripts/control_t.py real $R/solo-real-2026-12-16-s0/seed-0 $R/solo-real-2026-12-15b/seed-1 \
+  $R/solo-real-2026-12-16-s2/seed-2 --old notes/control_rules_margins_real.json --out notes/control_rules_t.json
+for s in 0 2; do
+  $P scripts/model_check.py run $Q/replay-t-2026-12-17-s$s --seeds $s \
+    --backend recorded:$R/solo-real-2026-12-16-s$s.rec.jsonl --budget-usd 4.5
+  $P scripts/control_t.py probe $Q/probe-t-2026-12-17-s$s --seed $s \
+    --recording $R/solo-real-2026-12-16-s$s.rec.jsonl --budget-usd 4.5
+done
+(cd $O && OPENBLAS_NUM_THREADS=1 PYTHONPATH=$O/src:$O/scripts $OLDPWD/.venv/bin/python scripts/control_t.py probe \
+  $O/runs/model-check/probe-o21code-2026-12-17-s0 --seed 0 --recording $R/solo-real-2026-12-16-s0.rec.jsonl \
+  --budget-usd 4.5)
+$P scripts/control_t.py replay \
+  $Q/replay-t-2026-12-17-s0/seed-0=$R/solo-real-2026-12-16-s0.rec.jsonl=$R/solo-real-2026-12-16-s0/seed-0 \
+  $Q/replay-t-2026-12-17-s2/seed-2=$R/solo-real-2026-12-16-s2.rec.jsonl=$R/solo-real-2026-12-16-s2/seed-2 \
+  --probe "$Q/probe-t-2026-12-17-s0=$R/solo-real-2026-12-16-s0.rec.jsonl=$R/solo-real-2026-12-16-s0/seed-0=shipped" \
+  "$Q/probe-t-2026-12-17-s2=$R/solo-real-2026-12-16-s2.rec.jsonl=$R/solo-real-2026-12-16-s2/seed-2=shipped" \
+  "$O/runs/model-check/probe-o21code-2026-12-17-s0=$R/solo-real-2026-12-16-s0.rec.jsonl=$R/solo-real-2026-12-16-s0/\
+seed-0=before O22" --out notes/control_rules_t.json
+$P scripts/control_t.py render notes/control_rules_t.json
+```
+
+Times on this machine (4 cores, shared with other jobs, load 10 to 20): A's collect 6 minutes on 4 processes; the
+empty-cache collects 41 (shipped code) and 56 (before O22) minutes on 2 processes; `compare` 3 minutes on 1 process;
+each strict replay about 17 minutes; each probe 23 to 46 minutes.
+
+### Not done
+
+- A new measurement of M1 (or M2) on the mock with t intervals.
+- Biased runs end to end with the shipped code (A covers honest runs; B judges the recorded biased runs offline).
+- A fix for the scorer cache's effect on the last bits, or for `control_o22.py collect`: both are outside this task.
+- Real model calls of any kind.
