@@ -279,6 +279,14 @@ def mock_main(argv: list[str]) -> int:
 
 # --- how often the line answers "no", by persona count and bias size ---
 
+def _failed_tests(rep: dict) -> list[dict]:
+    """The failed framing and order tests of a report that hold an interval."""
+    return [t for res in (rep["controls"].get("results") or {}).values()
+            for info in (res.get("offers") or {}).values()
+            for t in (info, info.get("own"), info.get("competitor"))
+            if isinstance(t, dict) and {"shift", "lo", "hi", "level"} <= set(t) and not t["passed"]]
+
+
 def sweep_main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="control_impact.py sweep")
     ap.add_argument("--seeds", type=int, default=10, help="mock seeds per cell")
@@ -292,22 +300,23 @@ def sweep_main(argv: list[str]) -> int:
           "is a failed framing or order test (one line each).")
     print()
     print("| Personas | Bias | Runs | Runs with a line | Failed tests | Answered no | Share no | "
-          "Median far bound | Median nearest limit | Nearest change (order, clear, verdict) |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+          "Median interval width | Median far bound | Median nearest limit | Nearest change (order, clear, verdict) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     total = no_total = 0
     for per in a.per_segment:
         for cond, strength in conds:
-            entries, runs, personas = [], 0, None
+            entries, widths, runs, personas = [], [], 0, None
             for seed in range(a.first_seed, a.first_seed + a.seeds):
                 rep = mock_run(cond, strength, seed, a.idea, per, judge=False)["report"]
                 personas, runs = rep["n_personas"], runs + bool(rep["control_impact"])
                 entries += rep["control_impact"]
+                widths += [t["hi"] - t["lo"] for t in _failed_tests(rep)]
             no = sum(not e["could_change"] for e in entries)
             total, no_total = total + len(entries), no_total + no
             kinds = [sum(e["nearest"]["change"] == k for e in entries) for k in ("order", "clear", "verdict")]
             med = (lambda xs: f"{sorted(xs)[len(xs) // 2]:.2f}" if xs else "-")
             print(f"| {personas} | {cond} {strength:g} | {a.seeds} | {runs} | {len(entries)} | {no} | "
-                  + (f"{no / len(entries):.0%}" if entries else "-")
+                  + (f"{no / len(entries):.0%}" if entries else "-") + f" | {med(widths)}"
                   + f" | {med([abs(e['far_bound']) for e in entries])} | {med([e['nearest']['at'] for e in entries])}"
                   f" | {', '.join(map(str, kinds))} |", flush=True)
     print()
@@ -415,10 +424,7 @@ def compare(base: dict, new: dict) -> tuple[list[str], int, int]:
         diffs.append("report.md does not hold one line per entry")
     if new["md"].count(impact.NOTE) != bool(entries):
         diffs.append("report.md does not hold the closing note once, and only with lines")
-    failed = sum(not t["passed"] for res in (n["controls"].get("results") or {}).values()
-                 for info in (res.get("offers") or {}).values()
-                 for t in (info, info.get("own"), info.get("competitor"))
-                 if isinstance(t, dict) and {"shift", "lo", "hi", "level"} <= set(t))
+    failed = len(_failed_tests(n))
     if failed != len(entries):
         diffs.append(f"{failed} failed framing or order tests but {len(entries)} lines")
     return diffs, len(entries), _judge_tokens(n) - _judge_tokens(b)
