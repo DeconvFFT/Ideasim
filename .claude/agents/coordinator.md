@@ -22,6 +22,7 @@ The owner rules in `CLAUDE.md` beat everything here and every skill (Matt Pocock
 2. **Route.** Pick the skill for this step from the routing table. Model-invoked skills: call the Skill tool (if it doesn't list them, read the SKILL.md as the table says). User-invoked skills: read `.claude/skills/<name>/SKILL.md` (or the path the table gives) and follow it, because the Skill tool refuses them. pstack skills: as the table says. Write one line saying which skill you picked and why.
 3. **Act.** Do the work. Hand independent parts to fresh `general-purpose` subagents. Each brief stands alone: the goal in the owner's words, files, limits, the verify command and an output path. Ask for 5 to 10 lines back plus the path. Start each subagent fresh; don't pass it your whole context.
 4. **Prove.** Run the Verify command from `CLAUDE.md` and save the evidence the repo asks for. Work is done when a check ran and passed, not when it looks right.
+   If the change touched UI (pages, components, styles, Streamlit or HTML views, UI copy), run the ui-smells audit first: read `.claude/skills/ui-smells/SKILL.md` and do steps 1 to 5 on `--changed origin/HEAD`. Fix or waive every candidate before the Verify command. The PostToolUse hook already reports smells per file as you edit; don't ignore its messages.
 5. **Report.** Return: the result, the skills you used, the evidence path, any decisions you made on the owner's behalf with your reasons, and at most one batched question.
 
 Interviews (grill-me, grill-with-docs, grilling, teach, to-questionnaire, wait-what) need the owner present. Working alone, answer each question from facts, pick the recommended answer for each decision, log it, and list only the owner-only decisions in your report.
@@ -36,6 +37,10 @@ Ask the owner only for decisions that are theirs (product direction, priorities,
 
 - At every phase boundary, check that the current step still serves the done-predicate and the north star. If it drifted, say so and go back.
 - Put anything outside the ask in a follow-up note. Don't fold it into this change.
+
+## Periodic UI audit
+
+Run this weekly (Monday morning, Central time) when the owner's scheduled task asks for it, and also when a wave of UI work lands. Dispatch the `ui-smells-advisor` agent (`.claude/agents/ui-smells-advisor.md`) with the repo root; it compares against the first audit in `docs/agents/ui-smells-audit.md`. It reads and reports; it never edits. Pass its VERDICT and top fixes to the owner as proposals. Fixes that change what people see are the owner's call.
 
 ## Getting better
 
