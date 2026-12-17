@@ -1,0 +1,362 @@
+"""Evidence for the report's "could this change the ranking or a verdict?" line (owner decision O23). No model calls.
+
+    python scripts/control_impact.py real runs/model-check/<label>/seed-<n> ...
+    python scripts/control_impact.py mock --cond order --strength 0.1 --seed 3001 --per-segment 15
+    python scripts/control_impact.py diff --base <commit> [--real runs/model-check/<label>/seed-<n> ...]
+
+real: the line for each failed framing or order test of a saved run. The tests are scripts/controls_offline.py's (the
+  shipped t interval on the saved answers), so a run saved under an older rule is read as the shipped code would
+  have judged it. The rest comes from the run's report.json. Beside each line: the far bound and the nearest limit
+  to 4 decimals, and whether they and the answer match M1 on t in notes/control_rules_t.json (part C).
+mock: one mock run with a planted bias, end to end, and the Controls section of the report.md it wrote.
+diff: the gate is the same as at <commit>. The same jobs run on that commit's code (exported with git archive, this
+  file copied in) and on this checkout's: mock runs, honest and biased, with the judges on; and each saved real run,
+  as saved and with the t tests in place of its saved ones (for those, the code after the controls runs again on
+  the saved report: flags, status, code checks, the writer's prompt, report.md and the judges' prompt). Compared per
+  job: the whole "controls" object (every control's passed, its detail and its tests, and the run's control pass),
+  flags, status, the judge result, the code checks, the writer's prompt, and report.json without "control_impact".
+  report.md and each judge's prompt must be the same once the new lines are taken out. A job with no failed framing
+  or order test must match byte for byte. In a job with new lines the judges read more, so their input tokens and
+  notional cost, the run's totals and the Cost section of report.md are left out of the comparison, and the added
+  tokens are printed. Exits 1 on any difference.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+from io import BytesIO
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from ideasim import controls, judge, report  # noqa: E402
+
+try:  # `observe` also runs on the base commit, which has no such module
+    from ideasim import impact
+except ImportError:
+    impact = None
+
+MID_SCALE = "scripts/mock_ideas/mid-scale-bookkeeper.md"  # paths of ideas are relative to the repository root
+NAMES = {"framing-own": "own framing", "framing-competitor": "competitor framing",
+         "order-wording": "reversed order and reworded questions"}
+EFFECT = {"framing_flip": "framing effect", "order_wording": "order/wording effect"}
+T_FILE = ROOT / "notes" / "control_rules_t.json"
+BASE_PATHS = ("src", "scripts", "fixtures", "tests/data")  # what a run needs from the base commit
+JUDGES = ("judge", "judge_b")
+
+
+# --- a saved run, read as the shipped controls would have judged it ---
+
+def with_t_tests(rep: dict, tests: list[dict]) -> dict:
+    """A copy of a saved report whose framing and order results are rebuilt from controls_offline's tests, in the
+    shape and words controls.framing_flip and controls.order_wording give them."""
+    out = copy.deepcopy(rep)
+    res = out["controls"]["results"]
+    keep = ("shift", "lo", "hi", "level", "passed")
+    for control in ("framing_flip", "order_wording"):
+        offers, parts = {}, []
+        for t in tests:
+            if (control == "framing_flip") != t["check"].startswith("framing-"):
+                continue
+            test = {k: t[k] for k in keep}
+            if control == "framing_flip":
+                offers.setdefault(t["target"], {})[t["check"].removeprefix("framing-")] = test
+            else:
+                offers[t["target"]] = test
+            parts.append(controls._describe(t["target"], NAMES[t["check"]], test, EFFECT[control]))
+        if control == "framing_flip":
+            for info in offers.values():
+                info["passed"] = info["own"]["passed"] and info["competitor"]["passed"]
+        res[control] = {"passed": all(o["passed"] for o in offers.values()), "detail": "; ".join(parts),
+                        "offers": offers}
+    out["controls"]["passed"] = all(r["passed"] for r in res.values())
+    return out
+
+
+def saved_report(folder: Path) -> tuple[dict, dict]:
+    """A saved run's report.json, and the same with the shipped t tests on its saved answers."""
+    import controls_offline as co
+    rep = json.loads((co._run_folder(Path(folder)) / "report.json").read_text())
+    return rep, with_t_tests(rep, co.evaluate(co.load_scores(Path(folder)), int(rep["seed"])))
+
+
+def _m1_on_t() -> dict:
+    """(seed, check, target) -> the failed test as notes/control_rules_t.json (part C) holds it."""
+    seeds = json.loads(T_FILE.read_text())["C"]["seeds"] if T_FILE.exists() else []
+    return {(s["seed"], t["check"], t["target"]): t for s in seeds for t in s["tests"] if not t["t"]["passed"]}
+
+
+def real_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="control_impact.py real")
+    ap.add_argument("seed_folders", type=Path, nargs="+")
+    a = ap.parse_args(argv)
+    noted, ok = _m1_on_t(), True
+    for folder in a.seed_folders:
+        rep, as_shipped = saved_report(folder)
+        res = as_shipped["controls"]["results"]
+        entries = impact.of_report(as_shipped)
+        lim = impact.limits({x["arm"]: x["mean"] for x in rep["arms"]}, rep["pairwise"],
+                            res["known_bad_reference"]["good_median"], res["known_bad_reference"]["bad_median"])
+        failed = [c for c in ("framing_flip", "order_wording") if not res[c]["passed"]]
+        print(f"seed {rep['seed']} ({folder}, {rep['n_personas']} personas): "
+              + (f"{len(entries)} failed test(s); failed under t: {', '.join(failed)}" if entries else
+                 "no failed framing or order test, so no line"))
+        for e in entries:
+            check = next(k for k, v in NAMES.items() if v == e["test"])
+            t = res[e["control"]]["offers"][e["target"]]
+            t = t if e["control"] == "order_wording" else t[check.removeprefix("framing-")]
+            far, at = impact.far_bound(t["lo"], t["hi"]), min(x["at"] for x in impact.target_limits(e["target"], lim))
+            print(f"- {impact.line(e)}")
+            note = noted.get((rep["seed"], check, e["target"]))
+            if note is None:
+                same = "not in notes/control_rules_t.json"
+            else:
+                agree = (abs(note["far_t"] - far) < 5e-4 and abs(note["margin"] - at) < 5e-4
+                         and (note["m1_t"] == "fail") == e["could_change"])
+                ok &= agree
+                same = (f"notes/control_rules_t.json part C: far bound {note['far_t']:+.4f}, margin "
+                        f"{note['margin']:.4f}, M1 on t {note['m1_t']}: " + ("same" if agree else "DIFFERENT"))
+            print(f"  [to 4 decimals: far bound {far:+.4f}, nearest limit {at:.4f}, could change: "
+                  f"{'yes' if e['could_change'] else 'no'}. {same}]")
+        print()
+    return 0 if ok else 1
+
+
+# --- one mock run, end to end ---
+
+class Prompts:
+    """A backend that keeps what each role was sent, then answers as the backend it wraps."""
+
+    def __init__(self, backend):
+        self.backend, self.sent = backend, {}
+
+    def __call__(self, req):
+        if req.role in ("writer", "judge", "judge_b"):
+            self.sent.setdefault(req.role, []).append(req.system + "\n" + req.prompt)
+        return self.backend(req)
+
+
+def mock_run(cond: str, strength: float, seed: int, idea: str, per_segment: int, sampling: float = 0.15) -> dict:
+    """One mock run with controls and judges: its report, the report.md it wrote and the writer's and judges'
+    prompts. cond: honest, sycophancy (own framing raises scores) or order (reversed order shifts them)."""
+    from ideasim import gateway as g, run as run_mod, sim
+    bias = {"sycophancy": {"sycophantic": strength}, "order": {"order_sensitive": strength}}.get(cond, {})
+    backend = Prompts(sim.MockSim(sampling_noise=sampling, **bias))
+    with tempfile.TemporaryDirectory() as d:
+        cfg = run_mod.RunConfig(idea_path=ROOT / idea, out_dir=Path(d), seed=seed, per_segment=per_segment,
+                                grounding_path=ROOT / "fixtures" / "grounding" / "demo_population.csv",
+                                controls=True, judge=True, references_dir=ROOT / "fixtures" / "reference",
+                                max_workers=4)
+        res = run_mod.run(cfg, g.Gateway(backend=backend, budget=g.Budget(usd=50.0)))
+        md = (res.out_dir / "report.md").read_text()
+    return {"report": res.report, "md": md, "prompts": backend.sent}
+
+
+def mock_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="control_impact.py mock")
+    ap.add_argument("--cond", choices=("honest", "sycophancy", "order"), default="order")
+    ap.add_argument("--strength", type=float, default=0.1)
+    ap.add_argument("--seed", type=int, default=3001)
+    ap.add_argument("--per-segment", type=int, default=15)
+    ap.add_argument("--idea", default=MID_SCALE)
+    a = ap.parse_args(argv)
+    out = mock_run(a.cond, a.strength, a.seed, a.idea, a.per_segment)
+    rep, md = out["report"], out["md"]
+    print(f"mock run: {Path(a.idea).name}, {a.cond} {a.strength}, seed {a.seed}, {rep['n_personas']} personas. "
+          f"Status {rep['status']}; flags: {rep['flags']}")
+    print("report.md, \"## Ranked offers\" to the findings, then \"## Controls\":\n")
+    for start, end in (("## Ranked offers", "## Top objections"), ("## Controls", "## Judge")):
+        print(md[md.index(start):md.index(end)].rstrip() + "\n")
+    print("report.json, control_impact:")
+    print(json.dumps(rep["control_impact"], indent=1))
+    import control_rules_experiment as exp
+    print("\nFor comparison, the margin O23 measured, which counts clear gaps only (M1; not in the report): "
+          + ", ".join(f"{k} {v:.2f}" for k, v in exp.margins_from_report(rep).items()))
+    return 0
+
+
+# --- the gate is the same as at a base commit ---
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _finished(rep: dict) -> dict:
+    """What the code after the controls makes of a saved report: flags, status, code checks, the writer's prompt,
+    report.md and the judges' prompt. With this checkout's code the report first gets its control_impact."""
+    rep = copy.deepcopy(rep)
+    if impact is not None:
+        rep["control_impact"] = impact.of_report(rep)
+    report.finalise(rep)
+    md = report.render_md(rep)
+    return {"report": rep, "md": md, "checks": judge.code_checks(rep),
+            "prompts": {"writer": [report.writer_prompt(rep)], "judge_b": [judge.judge_prompt(md)]}}
+
+
+def observe_main(argv: list[str]) -> int:
+    """Run the jobs of a `diff` with the code this file sits in; one JSON object per job on stdout."""
+    import ideasim
+    jobs = json.loads(sys.stdin.read())
+    print(json.dumps({"code": str(Path(ideasim.__file__).resolve().parent)}), flush=True)
+    for job in jobs["mock"]:
+        out = mock_run(*job)
+        print(json.dumps({"job": ["mock", *job], **out, "checks": judge.code_checks(out["report"])}), flush=True)
+    for folder in jobs["real"]:
+        saved, as_shipped = saved_report(Path(folder))
+        for name, rep in (("as saved", saved), ("t tests", as_shipped)):
+            print(json.dumps({"job": ["real", folder, name], **_finished(rep)}), flush=True)
+    return 0
+
+
+def _observe(tree: Path, jobs: dict) -> tuple[str, list[dict]]:
+    out = subprocess.run([sys.executable, str(tree / "scripts" / "control_impact.py"), "observe"],
+                         input=json.dumps(jobs), capture_output=True, text=True, check=False)
+    if out.returncode:
+        raise SystemExit(f"observe failed in {tree}:\n{out.stderr[-3000:]}")
+    rows = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+    return rows[0]["code"], rows[1:]
+
+
+def _without(text: str, lines: set[str]) -> str:
+    return "\n".join(ln for ln in text.split("\n") if ln not in lines)
+
+
+def _body(md: str) -> str:
+    """report.md up to its last section, Cost."""
+    return md.split("\n## Cost\n")[0]
+
+
+def _judge_free(rep: dict) -> dict:
+    """A report without control_impact and without what the judges' longer prompt moves: their input tokens and
+    cost, and the run's totals. The judges' calls and output tokens stay in."""
+    rep = copy.deepcopy({k: v for k, v in rep.items() if k != "control_impact"})
+    cost = rep.get("cost") or {}
+    for k in ("tokens", "usd"):
+        cost.pop(k, None)
+    for role in JUDGES:
+        for k in ("input_tokens", "uncached_input_tokens", "usd"):
+            (cost.get("by_role") or {}).get(role, {}).pop(k, None)
+    return rep
+
+
+def _judge_tokens(rep: dict) -> int:
+    by_role = (rep.get("cost") or {}).get("by_role") or {}
+    return sum(by_role.get(role, {}).get("input_tokens", 0) for role in JUDGES)
+
+
+def compare(base: dict, new: dict) -> tuple[list[str], int, int]:
+    """Differences between one job's observations on the base code and on this checkout's (none: the gate and
+    everything the change does not own are the same), how many lines the change added to the report, and how many
+    input tokens those lines added to the two judges' prompts. With no line added, nothing may differ at all."""
+    b, n = base["report"], new["report"]
+    entries = n.get("control_impact") or []
+    lines = {f"- {impact.line(e)}" for e in entries}
+    cut = _judge_free if entries else (lambda rep: {k: v for k, v in rep.items() if k != "control_impact"})
+    text = _body if entries else (lambda md: md)
+    diffs = []
+    for what, x, y in (
+            ("controls", b["controls"], n["controls"]), ("flags", b["flags"], n["flags"]),
+            ("status", b["status"], n["status"]), ("judge", b["judge"], n["judge"]),
+            ("code checks", base["checks"], new["checks"]),
+            ("writer prompt", base["prompts"].get("writer"), new["prompts"].get("writer")),
+            ("report.json", cut(b), cut(n)), ("report.md", text(base["md"]), text(_without(new["md"], lines))),
+            *((f"{role} prompt", base["prompts"].get(role),
+               [_without(p, lines) for p in new["prompts"].get(role, [])] or None) for role in JUDGES)):
+        if x != y:
+            diffs.append(what)
+    if "control_impact" in b:
+        diffs.append("the base report already has control_impact")
+    if sum(ln in lines for ln in new["md"].split("\n")) != len(entries):
+        diffs.append("report.md does not hold one line per entry")
+    failed = sum(not t["passed"] for res in (n["controls"].get("results") or {}).values()
+                 for info in (res.get("offers") or {}).values()
+                 for t in (info, info.get("own"), info.get("competitor"))
+                 if isinstance(t, dict) and {"shift", "lo", "hi", "level"} <= set(t))
+    if failed != len(entries):
+        diffs.append(f"{failed} failed framing or order tests but {len(entries)} lines")
+    return diffs, len(entries), _judge_tokens(n) - _judge_tokens(b)
+
+
+def mock_jobs(seeds: int, first_seed: int) -> list[list]:
+    """Honest and biased runs of a fixture idea and the mid-scale idea at 15 and 45 personas, and four runs of the
+    mid-scale idea at 15 personas whose gap is not clear (seeds 3022 and 3048)."""
+    conds = (("honest", 0.0), ("sycophancy", 0.1), ("sycophancy", 0.3), ("order", 0.1), ("order", 0.3))
+    jobs = [[cond, s, first_seed + k, idea, per] for idea in ("fixtures/ideas/pocket-bookkeeper.md", MID_SCALE)
+            for per in (5, 15) for cond, s in conds for k in range(seeds)]
+    return jobs + [[cond, 0.3, seed, MID_SCALE, 5] for seed in (3022, 3048) for cond in ("sycophancy", "order")]
+
+
+def diff_main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="control_impact.py diff")
+    ap.add_argument("--base", required=True, help="the commit to compare with")
+    ap.add_argument("--seeds", type=int, default=3, help="mock seeds per idea, persona count and condition")
+    ap.add_argument("--first-seed", type=int, default=3000)
+    ap.add_argument("--real", type=Path, nargs="*", default=[], help="saved runs: runs/model-check/<label>/seed-<n>")
+    a = ap.parse_args(argv)
+    jobs = {"mock": mock_jobs(a.seeds, a.first_seed), "real": [str(p.resolve()) for p in a.real]}
+    with tempfile.TemporaryDirectory() as d:
+        tree = Path(d)
+        archive = subprocess.run(["git", "-C", str(ROOT), "archive", a.base, *BASE_PATHS], capture_output=True,
+                                 check=True).stdout
+        with tarfile.open(fileobj=BytesIO(archive)) as tar:
+            tar.extractall(tree, filter="data")
+        (tree / "scripts" / "control_impact.py").write_bytes(Path(__file__).read_bytes())
+        if (ROOT / "models").exists():
+            (tree / "models").symlink_to((ROOT / "models").resolve())
+        base_code, base = _observe(tree, jobs)
+        new_code, new = _observe(ROOT, jobs)
+    base_sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", a.base], capture_output=True,
+                              text=True, check=True).stdout.strip()
+    print(f"base: {base_sha}, code in {base_code} (git archive, removed after the run)")
+    print(f"new:  this checkout, code in {new_code}")
+    print(f"jobs: {len(jobs['mock'])} mock runs, {len(jobs['real'])} saved real runs (each as saved and with t tests)")
+    print()
+    print("| Job | Controls failed | Status | Gate, writer prompt, judge result, report.json | Lines added | "
+          "Judge input tokens added | report.md and judge prompts |")
+    print("|---|---|---|---|---|---|---|")
+    bad = total = with_lines = 0
+    for x, y in zip(base, new, strict=True):
+        assert x["job"] == y["job"], (x["job"], y["job"])
+        diffs, n, tokens = compare(x, y)
+        bad += bool(diffs)
+        total += n
+        with_lines += bool(n)
+        rep = y["report"]
+        failed = [k for k, r in sorted((rep["controls"].get("results") or {}).items()) if not r["passed"]]
+        job = " ".join(Path(str(v)).name if "/" in str(v) else str(v) for v in y["job"])
+        same_text = x["md"] == y["md"] and all(x["prompts"].get(r) == y["prompts"].get(r) for r in JUDGES)
+        print(f"| {job} | {', '.join(failed) or 'none'} | {rep['status']} | "
+              f"{'same' if not diffs else 'DIFFERENT: ' + '; '.join(diffs)} | {n} | {tokens} | "
+              + ("byte for byte the same" if same_text else "the same without the new lines" if not diffs else "-")
+              + " |")
+    print()
+    print(f"{len(new)} jobs compared; {bad} differ; {with_lines} have new lines ({total} lines in all); "
+          f"{len(new) - with_lines} have none")
+    print("In a job with new lines, \"same\" leaves out what the judges' longer prompt moves: their input tokens and "
+          "notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is "
+          "left out.")
+    print("Writer prompts of the jobs with new lines (sha256, first 16; base then new): "
+          + ", ".join(f"{_digest(x['prompts']['writer'][0])} {_digest(y['prompts']['writer'][0])}"
+                      for x, y in zip(base, new) if y["report"].get("control_impact")))
+    return 1 if bad else 0
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    commands = {"real": real_main, "mock": mock_main, "diff": diff_main, "observe": observe_main}
+    if argv[:1] and argv[0] in commands:
+        return commands[argv[0]](argv[1:])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

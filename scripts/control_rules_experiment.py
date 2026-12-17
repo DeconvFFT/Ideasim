@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from ideasim import controls as _controls  # noqa: E402
+from ideasim import controls as _controls, impact  # noqa: E402
 
 SHIPPED = {"framing": _controls.framing_flip, "order": _controls.order_wording}  # as imported, before any swap
 
@@ -130,23 +130,19 @@ def offer_margins(means: dict[str, float], pairwise: list[dict], good_median: fl
                   bad_median: float) -> dict[str, float]:
     """Per offer, the smallest shift that could change a conclusion about it: half of each clear pairwise gap it is
     in (opposite biases on two offers flip a gap at half its size), and the distance of its mean from the known-good
-    median and from the known-bad median (the verdict thresholds)."""
-    out = {}
-    for k, mean in means.items():
-        half_gaps = [abs(p["diff"]) / 2 for p in pairwise if p["clear"] and k in (p["a"], p["b"])]
-        out[k] = min([abs(mean - good_median), abs(mean - bad_median), *half_gaps])
-    return out
+    median and from the known-bad median (the verdict thresholds). This is the margin as O23 measured it: a gap that
+    is not clear sets nothing. The report's line counts those gaps too (ideasim.impact, which holds the arithmetic)."""
+    clear = [p for p in pairwise if p["clear"]]
+    return {k: min(x["at"] for x in xs) for k, xs in impact.limits(means, clear, good_median, bad_median).items()}
 
 
 def target_margin(target: str, margins: dict[str, float]) -> float:
     """A tested offer's own margin. The reference probe stands in for every offer, so it gets the run's smallest. Any
     other target must be one of the run's offers: a misspelled name raises KeyError."""
-    return min(margins.values()) if target.startswith("ref:probe/") else margins[target]
+    return min(impact.target_limits(target, {k: [m] for k, m in margins.items()}))
 
 
-def far_bound(lo: float, hi: float) -> float:
-    """The end of the interval farther from 0."""
-    return lo if abs(lo) > abs(hi) else hi
+far_bound = impact.far_bound  # the end of the interval farther from 0
 
 
 def margin_verdict(test: dict, margin: float, by: str) -> str:
@@ -155,8 +151,8 @@ def margin_verdict(test: dict, margin: float, by: str) -> str:
     the margin, and "caveat" when it stays under."""
     if test["passed"]:
         return "pass"
-    size = abs(far_bound(test["lo"], test["hi"])) if by == "far" else abs(test["shift"])
-    return "fail" if size >= margin else "caveat"
+    size = far_bound(test["lo"], test["hi"]) if by == "far" else test["shift"]
+    return "fail" if impact.reaches(size, margin) else "caveat"
 
 
 def outcome(verdicts) -> str:
