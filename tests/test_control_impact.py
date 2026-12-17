@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -104,3 +105,41 @@ def test_a_saved_run_is_read_with_the_results_its_own_controls_gave(tmp_path):
         assert as_shipped["controls"]["results"][control] == own
     assert as_shipped["controls"]["passed"] is rep["controls"]["passed"] is False
     assert impact.of_report(as_shipped) == rep["control_impact"]
+
+
+def _scores(means, n=40, seed=0):
+    """Per-persona scores with exactly these means."""
+    rng = np.random.default_rng(seed)
+    out = {}
+    for k, m in means.items():
+        noise = rng.normal(0, 0.2, n)
+        out[k] = m + noise - noise.mean()
+    return out
+
+
+def _saved(arms, good=2.4065, bad=2.117):
+    return {"arms": [{"arm": k} for k in arms], "seed": 1,
+            "controls": {"results": {"known_bad_reference": {"good_median": good, "bad_median": bad}}}}
+
+
+def test_the_check_on_saved_answers_reads_the_other_offer_s_verdict_when_it_moves_the_other_way():
+    """Real seed 1's means and medians: done-for-you is 0.2406 above the known-good median. Self-serve tested at
+    0.2153 changes nothing; at 0.255, done-for-you moved as far the other way turns NO."""
+    arms = _scores({"self-serve": 3.3081, "done-for-you": 2.6471})
+    rep, held = _saved(arms), {"self-serve"}
+    before = ci.saved_statements(rep, arms, held, 0.0)
+    assert "done-for-you's verdict" in before
+    assert ci._changed(before, ci.saved_statements(rep, arms, held, 0.2153)) == []
+    changed = ci._changed(before, ci.saved_statements(rep, arms, held, 0.255))
+    assert any(c.startswith("done-for-you's verdict, done-for-you down: LEAN YES -> NO") for c in changed), changed
+
+
+def test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_one_of_them_moves():
+    """b and c are 0.05 apart (95% interval about -0.04 to +0.14) and a is far above both: a tested at 0.1, with b or
+    c moving as far the other way, swaps b and c; at 0.01 nothing changes."""
+    arms = _scores({"a": 3.0, "b": 2.4, "c": 2.35})
+    rep = _saved(arms, good=10.0, bad=-10.0)
+    before = ci.saved_statements(rep, arms, {"a"}, 0.0)
+    assert ci._changed(before, ci.saved_statements(rep, arms, {"a"}, 0.01)) == []
+    changed = ci._changed(before, ci.saved_statements(rep, arms, {"a"}, 0.1))
+    assert any(c.startswith("b over c") and "-> c ranks first" in c for c in changed), changed
