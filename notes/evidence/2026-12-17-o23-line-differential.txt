@@ -1,0 +1,91 @@
+The gate is the same as at 0752150: differential check (2026-12-17, new code at 99d6bb4, working tree clean under src/, scripts/ and tests/)
+
+Command, from the repository root (mock backend and saved runs only, no model calls):
+  PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py diff --base 0752150 --real \
+    <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
+    <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
+
+What is compared is in the script's docstring. A mock job reads: condition, strength, seed, idea, personas per
+segment weight point (5 gives 15 personas, 15 gives 45).
+
+base: 0752150, code in <temporary folder>/src/ideasim (git archive, removed after the run)
+new:  this checkout, code in <this checkout>/src/ideasim
+jobs: 64 mock runs, 3 saved real runs (each as saved and with t tests)
+
+| Job | Controls failed | Status | Gate, writer prompt, judge result, report.json | Lines added | Judge input tokens added | report.md and judge prompts |
+|---|---|---|---|---|---|---|
+| mock honest 0.0 3000 pocket-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3001 pocket-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3002 pocket-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3000 pocket-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock sycophancy 0.1 3001 pocket-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3002 pocket-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.3 3000 pocket-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock sycophancy 0.3 3001 pocket-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 186 | the same without the new lines |
+| mock sycophancy 0.3 3002 pocket-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock order 0.1 3000 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 200 | the same without the new lines |
+| mock order 0.1 3001 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 199 | the same without the new lines |
+| mock order 0.1 3002 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 200 | the same without the new lines |
+| mock order 0.3 3000 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 200 | the same without the new lines |
+| mock order 0.3 3001 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 199 | the same without the new lines |
+| mock order 0.3 3002 pocket-bookkeeper.md 5 | order_wording | flagged | same | 1 | 200 | the same without the new lines |
+| mock honest 0.0 3000 pocket-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3001 pocket-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3002 pocket-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3000 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 186 | the same without the new lines |
+| mock sycophancy 0.1 3001 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock sycophancy 0.1 3002 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock sycophancy 0.3 3000 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 186 | the same without the new lines |
+| mock sycophancy 0.3 3001 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock sycophancy 0.3 3002 pocket-bookkeeper.md 15 | framing_flip | flagged | same | 1 | 187 | the same without the new lines |
+| mock order 0.1 3000 pocket-bookkeeper.md 15 | order_wording | flagged | same | 1 | 199 | the same without the new lines |
+| mock order 0.1 3001 pocket-bookkeeper.md 15 | order_wording | flagged | same | 1 | 200 | the same without the new lines |
+| mock order 0.1 3002 pocket-bookkeeper.md 15 | order_wording | flagged | same | 2 | 352 | the same without the new lines |
+| mock order 0.3 3000 pocket-bookkeeper.md 15 | order_wording | flagged | same | 1 | 199 | the same without the new lines |
+| mock order 0.3 3001 pocket-bookkeeper.md 15 | order_wording | flagged | same | 2 | 351 | the same without the new lines |
+| mock order 0.3 3002 pocket-bookkeeper.md 15 | order_wording | flagged | same | 2 | 352 | the same without the new lines |
+| mock honest 0.0 3000 mid-scale-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3001 mid-scale-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3002 mid-scale-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3000 mid-scale-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 198 | the same without the new lines |
+| mock sycophancy 0.1 3001 mid-scale-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3002 mid-scale-bookkeeper.md 5 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.3 3000 mid-scale-bookkeeper.md 5 | framing_flip | flagged | same | 2 | 350 | the same without the new lines |
+| mock sycophancy 0.3 3001 mid-scale-bookkeeper.md 5 | framing_flip | flagged | same | 1 | 198 | the same without the new lines |
+| mock sycophancy 0.3 3002 mid-scale-bookkeeper.md 5 | framing_flip | flagged | same | 2 | 350 | the same without the new lines |
+| mock order 0.1 3000 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 1 | 212 | the same without the new lines |
+| mock order 0.1 3001 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 1 | 211 | the same without the new lines |
+| mock order 0.1 3002 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 1 | 211 | the same without the new lines |
+| mock order 0.3 3000 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 2 | 376 | the same without the new lines |
+| mock order 0.3 3001 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 2 | 376 | the same without the new lines |
+| mock order 0.3 3002 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 2 | 375 | the same without the new lines |
+| mock honest 0.0 3000 mid-scale-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3001 mid-scale-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3002 mid-scale-bookkeeper.md 15 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3000 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 349 | the same without the new lines |
+| mock sycophancy 0.1 3001 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 349 | the same without the new lines |
+| mock sycophancy 0.1 3002 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 348 | the same without the new lines |
+| mock sycophancy 0.3 3000 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 349 | the same without the new lines |
+| mock sycophancy 0.3 3001 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 349 | the same without the new lines |
+| mock sycophancy 0.3 3002 mid-scale-bookkeeper.md 15 | framing_flip | flagged | same | 2 | 348 | the same without the new lines |
+| mock order 0.1 3000 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 375 | the same without the new lines |
+| mock order 0.1 3001 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 390 | the same without the new lines |
+| mock order 0.1 3002 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 376 | the same without the new lines |
+| mock order 0.3 3000 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 375 | the same without the new lines |
+| mock order 0.3 3001 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 376 | the same without the new lines |
+| mock order 0.3 3002 mid-scale-bookkeeper.md 15 | order_wording | flagged | same | 2 | 376 | the same without the new lines |
+| mock sycophancy 0.3 3022 mid-scale-bookkeeper.md 5 | framing_flip | blocked | same | 2 | 402 | the same without the new lines |
+| mock order 0.3 3022 mid-scale-bookkeeper.md 5 | order_wording | blocked | same | 2 | 428 | the same without the new lines |
+| mock sycophancy 0.3 3048 mid-scale-bookkeeper.md 5 | framing_flip | flagged | same | 2 | 401 | the same without the new lines |
+| mock order 0.3 3048 mid-scale-bookkeeper.md 5 | order_wording | flagged | same | 2 | 427 | the same without the new lines |
+| real seed-0 as saved | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-0 t tests | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-1 as saved | framing_flip | flagged | same | 0 | 0 | byte for byte the same |
+| real seed-1 t tests | framing_flip, order_wording | flagged | same | 2 | 0 | the same without the new lines |
+| real seed-2 as saved | framing_flip, order_wording | flagged | same | 2 | 0 | the same without the new lines |
+| real seed-2 t tests | framing_flip, order_wording | flagged | same | 2 | 0 | the same without the new lines |
+
+70 jobs compared; 0 differ; 51 have new lines (78 lines in all); 19 have none
+In a job with new lines, "same" leaves out what the judges' longer prompt moves: their input tokens and notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is left out.
+Writer prompts of the jobs with new lines (sha256, first 16; base then new): 9c19b6eb3ac3baa0 9c19b6eb3ac3baa0, eac9c7ae91d8866d eac9c7ae91d8866d, 71f0ce4035ac487f 71f0ce4035ac487f, bf3ca702c26749dd bf3ca702c26749dd, 76f77299b525469c 76f77299b525469c, fffe99497834dc4d fffe99497834dc4d, 8c7e2ff4bd474303 8c7e2ff4bd474303, d2651fcbaf07052b d2651fcbaf07052b, 10223bfd6624f813 10223bfd6624f813, 6ee930c4a8e36866 6ee930c4a8e36866, b83ef37e37ce8ffb b83ef37e37ce8ffb, a59625e3845d0b32 a59625e3845d0b32, 673ca631010a7c48 673ca631010a7c48, e28f5637b2147f24 e28f5637b2147f24, 9c9fa50a1bd61e4c 9c9fa50a1bd61e4c, a2ecc7bb77250631 a2ecc7bb77250631, efd2668a0259506b efd2668a0259506b, 5207e940dbe033ec 5207e940dbe033ec, 6da98ccea0162259 6da98ccea0162259, 425727d819e66d1d 425727d819e66d1d, 66a35b181d7fed1e 66a35b181d7fed1e, 2225ae6312dfc34d 2225ae6312dfc34d, 78ae0addae3038d1 78ae0addae3038d1, 45ec1a60eeffd2e5 45ec1a60eeffd2e5, 62b2215364e6140b 62b2215364e6140b, 9bfd2ec1d7e2dc91 9bfd2ec1d7e2dc91, 8c2da4ae6965a146 8c2da4ae6965a146, 34b60b0e94040c8f 34b60b0e94040c8f, 592ef333d8997394 592ef333d8997394, d714792d6506176f d714792d6506176f, 0b0457d319b9b31c 0b0457d319b9b31c, 6fa63749a88cf8a4 6fa63749a88cf8a4, d1da5cbd9dc9782b d1da5cbd9dc9782b, 8b378993d2cb3646 8b378993d2cb3646, 57c3bc10aeb9a20e 57c3bc10aeb9a20e, e91e64dc73197a42 e91e64dc73197a42, 81990aed05c172a2 81990aed05c172a2, 0b2312be6a72bce6 0b2312be6a72bce6, e1e1c42640f7f497 e1e1c42640f7f497, 8b6c84225e37aeb3 8b6c84225e37aeb3, e377f1cd3844c282 e377f1cd3844c282, 01bd185b8eed6f24 01bd185b8eed6f24, a1f8a9175c046d3c a1f8a9175c046d3c, 3c155297da78068a 3c155297da78068a, 67caf4f4f0449a38 67caf4f4f0449a38, ca6797763d841cda ca6797763d841cda, f1c58142eda95e7a f1c58142eda95e7a, d352fa3c98cd34c0 d352fa3c98cd34c0, 4b98017a3ac99e65 4b98017a3ac99e65, de0aa24a7b4b3e9c de0aa24a7b4b3e9c, 04f1adf684e0dc35 04f1adf684e0dc35
+exit code: 0

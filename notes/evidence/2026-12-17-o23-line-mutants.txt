@@ -1,0 +1,94 @@
+O23 line: mutants of src/ideasim/impact.py against the new tests
+Commit 99d6bb4, 2026-12-17. Each mutant is one text replacement in impact.py. A mutant is
+killed when pytest exits non-zero on tests/test_impact.py (then tests/test_report_impact.py if that passed).
+For the six mutants of the rule itself, the exhaustive grid test is also run alone.
+Control, no mutant: tests/test_impact.py -> 24 passed in 1.51s
+
+Result: 16 of 16 killed; the grid test alone kills 6 of 6.
+
+KILLED by tests/test_impact.py  |  order limit only for clear gaps  |  1 failed, 1 passed in 0.14s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.17s
+KILLED by tests/test_impact.py  |  no clear limit  |  1 failed, 2 passed in 0.15s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.61s
+KILLED by tests/test_impact.py  |  clear limit uses the lower end only  |  1 failed, 3 passed in 0.15s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.60s
+KILLED by tests/test_impact.py  |  O23 as measured: gaps that are not clear set nothing  |  1 failed, 1 passed in 0.15s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.15s
+KILLED by tests/test_impact.py  |  always yes  |  1 failed, 14 passed in 0.15s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.32s
+KILLED by tests/test_impact.py  |  probe held to the first offer only  |  1 failed, 11 passed in 0.15s
+    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.49s
+KILLED by tests/test_impact.py  |  clear limit not halved  |  1 failed, 2 passed in 0.17s
+KILLED by tests/test_impact.py  |  order limit not halved  |  1 failed, 2 passed in 0.14s
+KILLED by tests/test_impact.py  |  strict reach  |  1 failed, 15 passed in 0.16s
+KILLED by tests/test_impact.py  |  point shift instead of far bound  |  1 failed, 14 passed in 0.15s
+KILLED by tests/test_impact.py  |  near bound instead of far bound  |  1 failed, 14 passed in 0.16s
+KILLED by tests/test_impact.py  |  verdict: known-good median only  |  1 failed, 8 passed in 0.15s
+KILLED by tests/test_impact.py  |  farthest limit instead of nearest  |  1 failed, 14 passed in 0.16s
+KILLED by tests/test_impact.py  |  passed tests get a line too  |  1 failed, 13 passed in 0.16s
+KILLED by tests/test_impact.py  |  answer decided on unrounded numbers  |  1 failed, 16 passed in 0.16s
+KILLED by tests/test_impact.py  |  always no  |  1 failed, 14 passed in 0.16s
+impact.py restored: same as HEAD
+
+---- the script (run from the worktree root) ----
+# Mutants of src/ideasim/impact.py against the new tests. Each mutant is one text replacement; the file is
+# restored after every run and compared with its copy at the end. Run from the worktree root.
+set -u
+F=src/ideasim/impact.py
+ORIG=$(mktemp)
+cp $F $ORIG
+trap 'cp $ORIG $F' EXIT
+PYT="env OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python -m pytest -p no:cacheprovider"
+GRID=test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+mutate() {
+  .venv/bin/python - "$1" "$2" "$3" <<'PY'
+import sys
+from pathlib import Path
+name, a, b = sys.argv[1:]
+p = Path("src/ideasim/impact.py"); s = p.read_text()
+assert s.count(a) == 1, (name, s.count(a))
+p.write_text(s.replace(a, b))
+PY
+}
+tests() {  # runs pytest, prints its last line, returns its exit status
+  local out; out=$($PYT "$@" 2>&1); local rc=$?; LAST=$(echo "$out" | grep -v "Loading weights" | tail -1); return $rc
+}
+run() {  # name, text, replacement, "grid" to also run the grid test alone
+  mutate "$1" "$2" "$3" || { echo "NOT APPLIED $1"; cp $ORIG $F; return; }
+  if tests tests/test_impact.py -x; then
+    if tests tests/test_report_impact.py -x; then v=SURVIVED; else v="KILLED by tests/test_report_impact.py"; fi
+  else v="KILLED by tests/test_impact.py"; fi
+  echo "$v  |  $1  |  $LAST"
+  if [ "${4:-}" = grid ]; then
+    if tests tests/test_impact.py -k $GRID; then g=SURVIVED; else g=KILLED; fi
+    echo "    the grid test alone: $g  |  $LAST"
+  fi
+  cp $ORIG $F
+}
+ORDER='steps = [{"at": abs(p["diff"]) / 2, "change": "order", **pair}]'
+CLEAR='max(0.0, min(-lo, hi)) / 2'
+PROBE_A='return [x for xs in limits.values() for x in xs] if target.startswith(PROBE) else list(limits[target])'
+PROBE_B='return list(next(iter(limits.values()))) if target.startswith(PROBE) else list(limits[target])'
+ANS='"could_change": reaches(far, near["at"])'
+run "order limit only for clear gaps" "$ORDER" "$ORDER if p[\"clear\"] else []" grid
+run "no clear limit" 'if not p["clear"]:' 'if False:' grid
+run "clear limit uses the lower end only" "$CLEAR" 'max(0.0, -lo) / 2' grid
+run "O23 as measured: gaps that are not clear set nothing" 'for p in pairwise:' \
+    'for p in [q for q in pairwise if q["clear"]]:' grid
+run "always yes" "$ANS" '"could_change": True' grid
+run "probe held to the first offer only" "$PROBE_A" "$PROBE_B" grid
+run "clear limit not halved" "$CLEAR" 'max(0.0, min(-lo, hi))'
+run "order limit not halved" '{"at": abs(p["diff"]) / 2, "change": "order"' '{"at": abs(p["diff"]), "change": "order"'
+run "strict reach" 'return abs(size) >= limit' 'return abs(size) > limit'
+run "point shift instead of far bound" 'far = r2(far_bound(t["lo"], t["hi"]))' 'far = r2(t["shift"])'
+run "near bound instead of far bound" 'return lo if abs(lo) > abs(hi) else hi' 'return lo if abs(lo) < abs(hi) else hi'
+run "verdict: known-good median only" 'for name, v in zip(MEDIANS, (good_median, bad_median))]' \
+    'for name, v in zip(MEDIANS[:1], (good_median, bad_median))]'
+run "farthest limit instead of nearest" 'near = _shown(min(target_limits(target, lim), key=lambda x: x["at"]))' \
+    'near = _shown(max(target_limits(target, lim), key=lambda x: x["at"]))'
+run "passed tests get a line too" 't.get("passed") is False and' 't.get("passed") is not None and'
+run "answer decided on unrounded numbers" "$ANS" \
+    '"could_change": reaches(far_bound(t["lo"], t["hi"]), min(x["at"] for x in target_limits(target, lim)))'
+run "always no" "$ANS" '"could_change": False'
+cp $ORIG $F
+cmp $F $ORIG && git diff --quiet HEAD -- $F && echo "impact.py restored: same as HEAD"

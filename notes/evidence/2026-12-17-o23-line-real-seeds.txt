@@ -1,0 +1,26 @@
+The new line for each failed framing or order test of the three real seeds (2026-12-17, code at 99d6bb4, no model calls)
+
+Command, from the repository root (the saved runs are in the main checkout's runs/, outside git):
+  PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py real \
+    <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
+    <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
+
+The tests are the shipped t interval on each run's saved answers (scripts/controls_offline.py): seed 1 was saved
+under the SPEC rules and seeds 0 and 2 under the bootstrap, so none of their report.json files holds a t test.
+Each line is the text report.md would show. The bracket under it is not part of the report.
+
+seed 0 (<main>/runs/model-check/solo-real-2026-12-16-s0/seed-0, 72 personas): no failed framing or order test, so no line
+
+seed 1 (<main>/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this change the ranking or a verdict? No. The shift is -0.11, and -0.22 at the far end of its 98.75% interval. That is short of 0.33, where self-serve and done-for-you swap ranks if their scores move that far in opposite directions (half of their 0.66 gap). The control still fails.
+  [to 4 decimals: far bound -0.2153, nearest limit 0.3305, could change: no. notes/control_rules_t.json part C: far bound -0.2153, margin 0.3305, M1 on t caveat: same]
+- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this change the ranking or a verdict? Yes. The shift is +0.29, and +0.41 at the far end of its 97.5% interval. That reaches 0.24, where done-for-you's verdict changes if its score moves that far (mean 2.65, known-good median 2.41). A reference probe stands in for every offer, so the nearest change of any offer counts.
+  [to 4 decimals: far bound +0.4078, nearest limit 0.2406, could change: yes. notes/control_rules_t.json part C: far bound +0.4078, margin 0.2406, M1 on t fail: same]
+
+seed 2 (<main>/runs/model-check/solo-real-2026-12-16-s2/seed-2, 80 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this change the ranking or a verdict? No. The shift is -0.16, and -0.29 at the far end of its 98.75% interval. That is short of 0.34, where self-serve and done-for-you swap ranks if their scores move that far in opposite directions (half of their 0.69 gap). The control still fails.
+  [to 4 decimals: far bound -0.2911, nearest limit 0.3444, could change: no. notes/control_rules_t.json part C: far bound -0.2911, margin 0.3444, M1 on t caveat: same]
+- order_wording, self-serve, reversed order and reworded questions: could this change the ranking or a verdict? Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.34, where self-serve and done-for-you swap ranks if their scores move that far in opposite directions (half of their 0.69 gap).
+  [to 4 decimals: far bound -0.4016, nearest limit 0.3444, could change: yes. notes/control_rules_t.json part C: far bound -0.4016, margin 0.3444, M1 on t fail: same]
+
+The command exited 0: every far bound, limit and answer matches M1 on t in notes/control_rules_t.json (part C).

@@ -1,0 +1,31 @@
+Red: the new tests on the base commit 0752150, before the change (2026-12-17)
+
+How: `git archive 0752150` unpacked into an empty folder, the three new test files copied into its tests/, then
+  PYTHONPATH=<folder>/src:<folder>/scripts python -m pytest tests/test_impact.py tests/test_report_impact.py \
+    tests/test_control_impact.py --continue-on-collection-errors -rA
+The test files are the ones committed in 99d6bb4.
+
+Result: 2 files cannot be imported, 7 tests fail, 1 passes.
+- tests/test_impact.py and tests/test_control_impact.py test code that does not exist at 0752150
+  (src/ideasim/impact.py, scripts/control_impact.py), so they stop at the import.
+- tests/test_report_impact.py runs the mock end to end. 7 of its 8 tests fail: the report has no "control_impact" and
+  report.md has no line.
+- The 1 test that passes holds something that must not change: what the writer is sent.
+
+Outcome of each test or file:
+ERROR tests/test_control_impact.py
+ERROR tests/test_impact.py
+FAILED tests/test_report_impact.py::test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_have_said_no
+FAILED tests/test_report_impact.py::test_a_report_saved_before_this_line_existed_renders_as_it_did
+FAILED tests/test_report_impact.py::test_a_run_whose_tests_all_pass_has_no_such_line
+FAILED tests/test_report_impact.py::test_both_judges_read_the_lines_the_owner_reads
+FAILED tests/test_report_impact.py::test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_its_numbers
+FAILED tests/test_report_impact.py::test_the_gate_does_not_read_the_answer
+FAILED tests/test_report_impact.py::test_the_line_is_a_list_item_on_the_local_page
+PASSED tests/test_report_impact.py::test_the_writer_is_sent_what_it_was_sent_before
+
+The errors (count, message):
+      2 E       AssertionError: assert 0 == 2
+      5 E       KeyError: 'control_impact'
+      1 E   ImportError: cannot import name 'impact' from 'ideasim' 
+      1 E   ModuleNotFoundError: No module named 'control_impact'

@@ -1570,3 +1570,58 @@ each strict replay about 17 minutes; each probe 23 to 46 minutes.
 - Biased runs end to end with the shipped code (A covers honest runs; B judges the recorded biased runs offline).
 - A fix for the scorer cache's effect on the last bits, or for `control_o22.py collect`: both are outside this task.
 - Real model calls of any kind.
+
+## Shipped: a "could this change the ranking or a verdict?" line (owner decision O23, 2026-12-17)
+
+The owner's answer to O23: keep t as the gate, and say under each failed framing or order test whether its shift
+could change the ranking or a verdict. So nothing about pass or fail changed. A test still fails when its t interval
+leaves out 0, the control still fails, and the run is still flagged.
+
+What a report now holds:
+
+- report.md: one line per failed test, right under its control in "## Controls". It gives the answer, the shift,
+  the far end of its interval, and the nearest shift at which something the report states would change.
+- report.json: the same answers as `control_impact`, one entry per failed test, with numbers to 2 decimals as the
+  line prints them. The answer is decided on those 2 decimals, so it always agrees with the printed numbers.
+
+The rule is `src/ideasim/impact.py`. It is M1's margin from "Margin rules measured" above, used as a reading aid and
+not as a gate, with one change: a gap that is not clear now counts.
+
+- A clear gap sets half its size, as measured.
+- A gap that is not clear sets half its size too. The report ranks the two offers by mean either way: the "Ranked
+  offers" table numbers them, and claim C1 names the top one.
+- It also sets half the distance from the nearer end of its 95% interval to 0. The report says "No clear difference
+  between a and b"; opposite shifts that size move the interval off 0, and the same data would then read as a clear
+  difference.
+- The distances from the known-good and known-bad medians are as measured, and the probe takes the nearest limit of
+  any offer.
+
+Why: with clear gaps only, a run whose gap was not clear was left with the verdict limits alone. On the mock that
+was about 1.6 (seed 3022 at 15 personas: 1.61), and tests with far bounds of +0.99 and +1.03 would have read as unable
+to change anything. With the two new limits the nearest change in that run is 0.01 away, and both lines say yes.
+
+On the three real seeds every gap is clear, so the answers are M1 on t's (C3 above): no for own framing on self-serve
+in seeds 1 and 2, yes for order on the probe in seed 1 and on self-serve in seed 2, and no line for seed 0.
+
+Who is sent what:
+
+- The writer: what it was sent before, byte for byte. `control_impact` sits outside `controls`, which the writer is
+  sent. The summary may only use numbers that are in a claim, and these are in none.
+- Both judges: the lines, when a framing or order test failed, because they read report.md. That is about 100 input
+  tokens per line and judge. A run with no failed framing or order test sends them what it did before.
+- Replays (C24): a recording made before this change replays as before unless the run has a failed framing or order
+  test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at
+  the judge. The saved real seeds were recorded before O22 and already stop at the writer.
+
+Not covered: a shift under half of a clear gap can still leave that gap not clear (seed 2: far bound 0.29, and the
+gap's interval starts at 0.55, so 0.27 each way would do it). The line says "No" there, because the report would
+still rank self-serve first. Counting it would turn seed 2's own-framing answer into a yes. That is a choice for the
+owner, not made here.
+
+Evidence, in `notes/evidence/`: `2026-12-17-o23-line-red.txt` (the new tests fail on 0752150),
+`2026-12-17-o23-line-real-seeds.txt` (the lines of the three real seeds), `2026-12-17-o23-line-mock.txt` (two mock
+runs that fail a control, one with a gap that is not clear), `2026-12-17-o23-line-differential.txt` (70 jobs on
+0752150 and on the new code: controls, flags, status, judge result and writer prompt the same in all),
+`2026-12-17-o23-line-mutants.txt` (16 one-line mutants of `impact.py`, each failed by the new tests) and
+`2026-12-17-o23-line-gate.txt` (the full gate). `scripts/control_impact.py` makes the real-seeds, mock and
+differential files.
