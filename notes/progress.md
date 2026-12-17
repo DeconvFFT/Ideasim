@@ -163,3 +163,16 @@
   `tests/test_redefinition.py` refuses a function or class name defined twice in one module or class body; it failed
   on this file first and found nothing else in `src/`, `scripts/` or `tests/`. Gate: 1,296 passed, exit 0. PR #4
   (C22) had a conflict in `notes/open-items.md` with the new rows; merged the base into it, gate 1,297 passed.
+- 2026-12-17, O23 shipped as a line, not a gate (branch o23-line): under each failed framing or order test, report.md
+  asks "could this shift change a conclusion?" and answers yes or no from the test's far interval bound against the
+  nearest limit: an offer's verdict, half a gap (the ranks swap), or half the gap's nearer interval end (a clear gap
+  stops being clear, an unclear one becomes clear). One closing sentence says what a conclusion is. The answer sits
+  in report.json outside `controls`, so pass or fail and the writer's input are unchanged (`src/ideasim/impact.py`,
+  `report.py`; `notes/control_rules.md`, "The line under each failed test"). Built from the arena's candidate 1 with
+  the judge's grafts; the clarity limit for every gap moves seed 2's own-framing answer from no to yes, and the
+  saved answers bear it out (at 0.2911 the lead is no longer clear: 0.1066, CI -0.0368 to +0.2468). Proof, all on
+  5c2d71e: red 9 failed, 1 passed (the writer test), 2 import errors on 0752150; mutants 26 of 26 killed; the
+  differential on fresh seeds and the 3 real seeds, 70 jobs, 0 differ, writer prompts byte-identical; real seeds as
+  spec 9 says, each line agreeing with the check on the saved answers. The mock never says no: 0 of 358 failed tests
+  (C29). New items C26 (judge.trace blocks a negative bound, reproduced on base, not fixed) to C30. Gate on 4dd45e7:
+  1,388 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-*.txt`, `2026-12-17-c26-repro.txt`).
