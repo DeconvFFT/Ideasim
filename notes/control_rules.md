@@ -1571,57 +1571,122 @@ each strict replay about 17 minutes; each probe 23 to 46 minutes.
 - A fix for the scorer cache's effect on the last bits, or for `control_o22.py collect`: both are outside this task.
 - Real model calls of any kind.
 
-## Shipped: a "could this change the ranking or a verdict?" line (owner decision O23, 2026-12-17)
+## The line under each failed test (owner decision O23, shipped 2026-12-17)
 
-The owner's answer to O23: keep t as the gate, and say under each failed framing or order test whether its shift
-could change the ranking or a verdict. So nothing about pass or fail changed. A test still fails when its t interval
-leaves out 0, the control still fails, and the run is still flagged.
+The owner's answer to O23 ("yes, go with both"): keep t as the gate, and say under each failed framing or order test
+whether its shift could change a conclusion of the report. Nothing about pass or fail changed. A test still fails when
+its t interval leaves out 0, the control still fails, and the run is still flagged.
 
 What a report now holds:
 
-- report.md: one line per failed test, right under its control in "## Controls". It gives the answer, the shift,
-  the far end of its interval, and the nearest shift at which something the report states would change.
-- report.json: the same answers as `control_impact`, one entry per failed test, with numbers to 2 decimals as the
-  line prints them. The answer is decided on those 2 decimals, so it always agrees with the printed numbers.
+- report.md, "## Controls": one line per failed test, right under its control. It names the control, the test and its
+  target, and gives the shift, the far end of its interval with the interval's level, the size at which the nearest
+  conclusion changes, which conclusion that is, and the answer. A "no" ends with "The control still fails." The line
+  is a sibling bullet, not a nested one, because `web.render_markdown` flattens nested bullets on the owner's page.
+- One sentence under the controls, once, when any line is there: a conclusion is the ranking of the offers, whether a
+  gap between two offers is clear, or an offer's verdict, and a failed control fails either way.
+- report.json: the same answers as `control_impact`, one entry per failed test, outside `controls`. Its `nearest` is a
+  record (`change` is order, clear or verdict, with the offers and the numbers as the line prints them).
 
-The rule is `src/ideasim/impact.py`. It is M1's margin from "Margin rules measured" above, used as a reading aid and
-not as a gate, with one change: a gap that is not clear now counts.
+The rule is `src/ideasim/impact.py`. A limit is the smallest shift of an offer's score at which one statement of the
+report changes:
 
-- A clear gap sets half its size, as measured.
-- A gap that is not clear sets half its size too. The report ranks the two offers by mean either way: the "Ranked
-  offers" table numbers them, and claim C1 names the top one.
-- It also sets half the distance from the nearer end of its 95% interval to 0. The report says "No clear difference
-  between a and b"; opposite shifts that size move the interval off 0, and the same data would then read as a clear
-  difference.
-- The distances from the known-good and known-bad medians are as measured, and the probe takes the nearest limit of
-  any offer.
+- Ranks: two offers swap at half their gap. Every gap sets this, clear or not: the report ranks offers by mean either
+  way ("Ranked offers", claim C1).
+- Clarity: opposite shifts move a gap's 95% interval by twice their size, so at half the distance from the nearer end
+  of the interval to 0 a clear gap stops being clear ("a scores higher than b") and a gap that is not clear becomes
+  clear ("No clear difference between a and b"). Every gap sets this too. Which way it goes is read from the report's
+  `clear`, never from the rounded bounds.
+- Verdict: an offer's distance from the known-good median (LEAN YES or NO) and from the known-bad median.
 
-Why: with clear gaps only, a run whose gap was not clear was left with the verdict limits alone. On the mock that
-was about 1.6 (seed 3022 at 15 personas: 1.61), and tests with far bounds of +0.99 and +1.03 would have read as unable
-to change anything. With the two new limits the nearest change in that run is 0.01 away, and both lines say yes.
+So a pair sets min(|diff|, |lo|, |hi|) / 2. The reference probe stands in for every offer and takes the nearest limit
+of any offer. The answer is yes when the far bound reaches the nearest limit. When the nearest conclusion is a gap's
+clarity and the far bound is short of half the gap, the line also says the ranks would still hold, and at what size
+they would swap.
 
-On the three real seeds every gap is clear, so the answers are M1 on t's (C3 above): no for own framing on self-serve
-in seeds 1 and 2, yes for order on the probe in seed 1 and on self-serve in seed 2, and no line for seed 0.
+Never a false "no" is tested two ways. `tests/test_impact.py` checks 31,104 combinations of gap, interval, pair order,
+medians, far bound and target, and random reports of up to three offers, against a brute-force reading that moves
+each offer up, down or not at all and asks whether any statement changed: the ranks, a gap that is not clear staying
+so, a clear gap staying clear, and each verdict. It shares no arithmetic with `impact.limits`. A second test checks
+each pair's limit against `stats.paired_diff`, report.build's own comparison, on 40 random pairs. On the real seeds,
+`control_impact.py real` redoes that comparison and the verdicts on the saved answers (below).
+
+Why opposite shifts are the worst case under "never a false no". A framing or order test measures the bias on one
+offer: its scores under the framing or the reversed order against an identical re-run. A statement about a pair
+depends on how the two offers move against each other. If the tested offer moves by s and the other by t, the gap and
+its interval move by s - t. The one-sided reading (t = 0) would answer "no" up to the full distance, but the same
+framing or order can move the other offer too, either way, and then that "no" would be false. With the other offer's
+shift no larger than the tested one's (|t| <= |s|), the largest move is 2|s|, at t = -s. So half the distance is the
+smallest shift that could change the statement, whatever t is, and a "no" below it is never false. The bound rests on
+|t| <= |s|: a run tests the top offer and the probe, and the probe stands in for offers that are not tested. An
+untested offer with a larger opposite shift is not covered (open item C28).
+
+The answer is decided on the numbers the line prints, the far bound and the limit at 2 decimals. Rounding keeps
+order, so this can turn a near miss into "yes" but never a reach into "no", and the line never prints "no" beside two
+equal numbers. The same holds for the ranks sentence: it is left out when the two numbers print equal.
+
+The three real seeds (`notes/evidence/2026-12-17-o23-line-real-seeds.txt`; the t tests are controls_offline's on the
+saved answers, so seed 1, saved under the SPEC rules, is read as the shipped controls would judge it):
+
+| Seed | Failed test | Far bound | Nearest limit, and what changes there | Line | O23 as measured |
+|---|---|---|---|---|---|
+| 0 | none | - | - | no line | - |
+| 1 | own framing, self-serve | -0.2153 | 0.2675, the self-serve lead stops being clear | no | 0.3305, no |
+| 1 | order, probe | +0.4078 | 0.2406, done-for-you's verdict | yes | 0.2406, yes |
+| 2 | own framing, self-serve | -0.2911 | 0.2727, the self-serve lead stops being clear | yes | 0.3444, no |
+| 2 | order, self-serve | -0.4016 | 0.2727, the self-serve lead stops being clear | yes | 0.3444, yes |
+
+Seed 2's own-framing answer is the one that departs from O23's table, and on purpose. Redone on the saved answers
+with report.build's paired comparison (same seed), self-serve down and done-for-you up by 0.2911 each gives a lead of
+0.1066 with a 95% CI of -0.0368 to +0.2468: self-serve still first, but finding C2 would read "No clear difference".
+O23 counted only the ranks, which swap at 0.3444. The line says both: "yes", and the ranks would still hold at 0.29
+and swap only at 0.34. The same check agrees with every other line: at seed 1's -0.2153 nothing the report states
+changes; at the probe's +0.4078 done-for-you's verdict turns to NO (and the ranks swap); at seed 2's order -0.4016 the
+ranks swap.
+
+On the mock the line never said no (`notes/evidence/2026-12-17-o23-line-no-share.txt`, from `scripts/control_impact.py
+sweep`): 0 of 358 failed tests, over 270 runs at 15, 45 and 81 personas, honest and with framing or order biases of
+0.05 to 0.3, 10 seeds a cell. The reason is arithmetic. A failed test's interval leaves out 0, so its far bound is at
+least the interval's width, and "no" needs that width to be under the nearest limit. On this mock idea the nearest
+limit is where the lead stops being clear, about 0.22 at 45 and 81 personas, and the median failed interval there is
+0.25 to 0.41 wide (0.67 to 0.81 at 15 personas, against limits of 0.10 to 0.19). The real seeds' failed intervals
+were 0.20 to 0.32 wide against limits of 0.24 to 0.27 (their leads' intervals start higher, at 0.53 to 0.55), so one
+of their four lines says no. Whether "no" turns up at real scale depends on how wide real failed intervals are against
+real gaps; three seeds cannot say (C29).
 
 Who is sent what:
 
 - The writer: what it was sent before, byte for byte. `control_impact` sits outside `controls`, which the writer is
   sent. The summary may only use numbers that are in a claim, and these are in none.
-- Both judges: the lines, when a framing or order test failed, because they read report.md. That is about 100 input
-  tokens per line and judge. A run with no failed framing or order test sends them what it did before.
+- Both judges: the lines and the closing sentence, because they read report.md. On the mock (the differential's 47
+  jobs with lines) that is 286 to 334 more input tokens across the two judges for one line, and 457 to 596 for two. A
+  run with no failed framing or order test sends them what it did before, byte for byte.
 - Replays (C24): a recording made before this change replays as before unless the run has a failed framing or order
-  test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at
-  the judge. The saved real seeds were recorded before O22 and already stop at the writer.
+  test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at the
+  judge. The saved real seeds were recorded before O22 and already stop at the writer.
 
-Not covered: a shift under half of a clear gap can still leave that gap not clear (seed 2: far bound 0.29, and the
-gap's interval starts at 0.55, so 0.27 each way would do it). The line says "No" there, because the report would
-still rank self-serve first. Counting it would turn seed 2's own-framing answer into a yes. That is a choice for the
-owner, not made here.
+One source of truth: `scripts/control_rules_experiment.py` holds no margin arithmetic. It calls `impact.limits` with
+`o23=True`, which keeps O23's measured rule (a clear gap at half its size, a gap that is not clear not at all), and
+`impact.target_limits`, `far_bound` and `reaches`. Its tests pass unedited.
 
-Evidence, in `notes/evidence/`: `2026-12-17-o23-line-red.txt` (the new tests fail on 0752150),
-`2026-12-17-o23-line-real-seeds.txt` (the lines of the three real seeds), `2026-12-17-o23-line-mock.txt` (two mock
-runs that fail a control, one with a gap that is not clear), `2026-12-17-o23-line-differential.txt` (70 jobs on
-0752150 and on the new code: controls, flags, status, judge result and writer prompt the same in all),
-`2026-12-17-o23-line-mutants.txt` (16 one-line mutants of `impact.py`, each failed by the new tests) and
-`2026-12-17-o23-line-gate.txt` (the full gate). `scripts/control_impact.py` makes the real-seeds, mock and
-differential files.
+Not covered by the line (open items C27 to C30 in `notes/open-items.md`): a shift that varies by persona; the one-sided
+reading; how often "no" appears at real scale; and the arm-level and segment statements. Found on the way, not fixed:
+C26, `judge.trace` blocks a report whose finding has a negative interval bound (on the base too).
+
+Evidence, in `notes/evidence/` (each made on the commit it names):
+
+- `2026-12-17-o23-line-red.txt`: the new tests on 0752150. Two files stop at the import (the code does not exist);
+  9 of the 10 end-to-end tests fail, and the one that passes holds the writer's input.
+- `2026-12-17-o23-line-differential.txt`: 0752150 against the new code, on 64 mock runs at fresh seeds (honest,
+  biased, four with a gap that is not clear) and the three real seeds as saved and with t tests: 70 jobs, 0 differ in
+  controls, flags, status, judge result, code checks, writer prompt or report.json, and report.md and the judges'
+  prompts differ only by the lines and the closing sentence. The command exits 1 on any difference.
+- `2026-12-17-o23-line-real-seeds.txt`: the lines of the three real seeds, O23's answer beside each, and the check on
+  the saved answers. The command exits 1 if any of them disagrees.
+- `2026-12-17-o23-line-mock.txt`: two mock runs that fail a control, one of them with a gap that is not clear: the
+  ranked offers, the findings, the Controls section and `control_impact`.
+- `2026-12-17-o23-line-mutants.txt`: 26 one-line mutants (spec 8's five, candidate 1's 16 and five for the
+  grafts), each killed by the new tests, with the script that makes them.
+- `2026-12-17-o23-line-no-share.txt`: the sweep above.
+- `2026-12-17-c26-repro.txt`: C26 on 0752150.
+- `2026-12-17-o23-line-gate.txt`: the full gate.

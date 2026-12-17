@@ -70,7 +70,7 @@ through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
 | O20 | **A careful real planner nearly always names some problem.** Done 2026-12-16 (owner approved option (d)): the planner returns `blockers`, which flag the run, and `caveats`, which report.md shows under Caveats without flagging it. A reply in the old shape fails closed: each `problems` item becomes a blocker. The model check fails a seed on any blocker (`src/ideasim/plan.py`, `report.py`, `scripts/model_check.py`, `notes/slices/planner-blockers.md`). Measured on real calls the same day, with the rule fixed in advance: the old fixture gave a blocker on all 3 seeds and the model check's task none on any seed (5 to 7 caveats each), $0.40 (`notes/model-check.md`, `scripts/planner_probe.py`). | Done. | Loosens what fails a run, by your decision. |
 | O21 | **Which rule decides the framing and order controls.** Done 2026-12-16 (owner approved): both controls use paired tests against an identical re-run (framing: own and competitor, alpha 0.05 split over targets x 2; order: alpha split over targets), as measured in `scripts/control_rules_experiment.py`. This departs from SPEC 4.1 item 6, whose rules are kept in that script for comparison. The run no longer asks five persona resamples (8 fewer worker calls per persona). On the mock: a 0.2 bias is caught 92-100% of the time; honest runs false-alarmed 5-12% over 100 seeds (`notes/control_rules.md`, "Shipped"); over 1,000 seeds a cell it is 5.1-9.7% per control at every persona count, 8.3-9.1% (framing) and 5.6-6.4% (order) at 81 (O22). The "2% at 81" first written here was a low draw. The calibrated flip test was not shipped: it caught a 0.2 order bias only 3-17% of the time. | Done. Open: false alarms above the nominal 5% at every persona count; see O22. | Changing what fails a control changed a gate, by your decision. |
 | O22 | **Paired control tests false-alarm above 5%** (O21). Done 2026-12-16; see "O22 in full". | Done. | A gate. |
-| O23 | **Should a control fail a run for a shift far smaller than the answer?** On the new task the shipped paired rules (O21) failed 2 of 3 real seeds (`notes/model-check.md`, "The new task after O18 to O21"). One effect repeats: framed as a friend's product, self-serve scores 0.08 to 0.16 lower in all three seeds. In every seed the self-serve lead is 2.3 to 4.5 times the largest shift, and the ranking never changes. At about 80 personas the test sees shifts near 0.1, and it would see smaller ones with more personas. | Measured 2026-12-16 on the mock and the three saved seeds, nothing shipped (`notes/control_rules.md`, "Margin rules measured"). An offer's margin is the smallest of half of each clear gap it is in and its distance from the known-good and known-bad medians; the probe takes the run's smallest. M1 fails a test only if its interval excludes 0 and its far bound reaches the margin, else it is a caveat; M2 uses the point shift. On a mock idea with real-run spacing (200 seeds a cell): M1 still caught biases of 0.2 and more in all 200 runs at 45 and 81 personas, and a 0.1 bias in 191 to 198 (shipped 194 to 200); honest false alarms at 81 personas fell from 21 to 11 (framing) and 11 to 1 (order) in 200. M2 caught a 0.1 bias in only 59 to 84. Real seeds: M1 passes seed 0 only, as the shipped rule does, and turns own framing on self-serve (seeds 1 and 2) into caveats; the order test still fails seed 1 (probe +0.29 against a margin of 0.24) and seed 2 (self-serve, interval to -0.40 against 0.34). M2 passes 2 of 3 but lets through a shift whose interval reaches the margin. Recommended: M1 if a failed control should mean "this shift could change a conclusion"; keep the shipped rule if it should mean "bias detected". Shipping M1 needs a caveat field in report.json and report.md, a margin for a gap that is not clear (today the margin can jump to 1.6), and a new mock measurement. Measured again with the t interval shipped (2026-12-17, `notes/control_rules.md`, "The t interval on the mock and the real seeds"): the same 4 real-seed tests fail as before, M1 on t equals M1 on the old intervals in all 18, and 1 of 3 seeds passes under every rule. M1 is not yet measured on the mock with t. | Either way the rule is a gate, so it is your call. |
+| O23 | **Should a control fail a run for a shift far smaller than the answer?** Answered 2026-12-17 ("yes, go with both"): t stays the gate, and each failed framing or order test gets a line saying whether its shift could change a conclusion. See "O23 in full". | Done. | Not a gate: pass or fail is unchanged. |
 
 ### O22 in full (its row is short so that no line here is over 120 characters)
 
@@ -92,6 +92,53 @@ through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
   small biases matter. Optional: give MockSim a run-seeded draw (off by default) so false-alarm counts over seeds are
   not conditional on one persona pool.
 - **Why it was your call.** It changes what fails a control, a gate. Independent of O23.
+
+### O23 in full (its row is short so that no line here is over 120 characters)
+
+**The question.** On the new task the shipped paired rules (O21) failed 2 of 3 real seeds (`notes/model-check.md`, "The
+new task after O18 to O21"). One effect repeats: framed as a friend's product, self-serve scores 0.08 to 0.16 lower in
+all three seeds. In every seed the self-serve lead is 2.3 to 4.5 times the largest shift, and the ranking never changes.
+At about 80 personas the test sees shifts near 0.1, and it would see smaller ones with more personas.
+
+**Measured, 2026-12-16 and 2026-12-17.** Measured 2026-12-16 on the mock and the three saved seeds, nothing shipped
+(`notes/control_rules.md`, "Margin rules measured"). An offer's margin is the smallest of half of each clear gap it is
+in and its distance from the known-good and known-bad medians; the probe takes the run's smallest. M1 fails a test only
+if its interval excludes 0 and its far bound reaches the margin, else it is a caveat; M2 uses the point shift. On a mock
+idea with real-run spacing (200 seeds a cell): M1 still caught biases of 0.2 and more in all 200 runs at 45 and 81
+personas, and a 0.1 bias in 191 to 198 (shipped 194 to 200); honest false alarms at 81 personas fell from 21 to 11
+(framing) and 11 to 1 (order) in 200. M2 caught a 0.1 bias in only 59 to 84. Real seeds: M1 passes seed 0 only, as the
+shipped rule does, and turns own framing on self-serve (seeds 1 and 2) into caveats; the order test still fails seed 1
+(probe +0.29 against a margin of 0.24) and seed 2 (self-serve, interval to -0.40 against 0.34). M2 passes 2 of 3 but
+lets through a shift whose interval reaches the margin. Recommended: M1 if a failed control should mean "this shift
+could change a conclusion"; keep the shipped rule if it should mean "bias detected". Shipping M1 needs a caveat field in
+report.json and report.md, a margin for a gap that is not clear (today the margin can jump to 1.6), and a new mock
+measurement. Measured again with the t interval shipped (2026-12-17, `notes/control_rules.md`, "The t interval on the
+mock and the real seeds"): the same 4 real-seed tests fail as before, M1 on t equals M1 on the old intervals in all 18,
+and 1 of 3 seeds passes under every rule. M1 is not yet measured on the mock with t.
+
+**Answered 2026-12-17.** The owner said "yes, go with both" to: add a "could this change the ranking" line to each
+failed control in the report and keep t as the gate. Shipped on branch o23-line (`notes/control_rules.md`, "The line
+under each failed test"; `src/ideasim/impact.py`):
+
+- report.md has one line under each failed framing or order test: the shift, the far end of its interval with the
+  level, the size at which the nearest conclusion changes, which conclusion that is, and yes or no. A "no" says the
+  control still fails. One sentence under the controls says what a conclusion is. report.json keeps the same answers
+  as `control_impact`, outside `controls`.
+- A conclusion is what the report states: the ranking (two offers swap at half their gap), whether a gap is clear
+  (either way, at half the distance from the nearer end of its 95% interval to 0), and each offer's verdict (its
+  distance from the known-good and known-bad medians). So every gap counts, clear or not, at min(|diff|, |lo|, |hi|)
+  / 2. This is M1's margin with the two gaps O23 left open: a gap that is not clear, and a clear gap that stops being
+  clear.
+- The gate is the same as at 0752150 on 64 fresh mock runs and the three real seeds, as saved and with t tests
+  (`notes/evidence/2026-12-17-o23-line-differential.txt`, 0 of 70 jobs differ). The writer is sent what it was before;
+  the judges read the lines. C24: a strict replay of a run with a failed framing or order test now also stops at the
+  judge.
+- Real seeds: seed 0 has no line; seed 1 own framing on self-serve "no"; seed 1 order on the probe "yes"; seed 2 own
+  framing on self-serve "yes" and seed 2 order on self-serve "yes". Seed 2 own framing differs from O23's measured
+  "no": the lead stops being clear at 0.27 and its far bound is 0.29 (redone on the saved answers: 95% CI -0.04 to
+  0.25), while the ranks swap only at 0.34.
+- On the mock the line said "no" for 0 of 358 failed tests over 270 runs (15 to 81 personas, biases 0 to 0.3), and on
+  the real seeds for 1 of 4 (C29). Open: C26 to C30.
 
 ## Decisions left to code (the next coding unit can take these; none blocks M4 or M5)
 
@@ -122,6 +169,11 @@ through `cli.main` in `tests/test_integration.py` and `tests/test_cli.py`.
 | C23 | **The scorer's embedding cache makes a run's scores depend on what the process embedded before.** `ssr.py` embeds in padded batches of 32, and which texts share a batch moves the last bits: on the mock, shifts between an empty and a warm cache differ by up to 0.0011 to 0.0018 (found by the O22 measurement, 2026-12-17). Verdicts and signs agreed in all 10,800 tests. It touches multi-run harnesses and perhaps `ideasim serve`, not one `ideasim run`. | Add a test that embeds the same text cold and warm and wants equal bits; then time embedding each text alone (or in a fixed batch) against the batch of 32 and pick. | ssr.py |
 | C24 | **A strict replay of real seeds 0 and 2 stops at the writer** (`no recording for role=writer`): replayed scores differ from the recorded run's by up to 0.004, so the writer is shown other numbers and its request key changes. Not O22: the code before O22 misses too. Ruled out: torch threads, redactions, library versions. Until fixed, the model check's own comparison of controls cannot run on a replay. | Test C23 as the cause first (it is the only candidate left); if it is, the C23 fix closes this. | ssr.py, gateway.py |
 | C25 | **`scripts/control_o22.py collect` could not run**: `_ideas` was defined twice and the second shadowed the first. Done 2026-12-17: the renderer's is `_ideas_in`, and `tests/test_redefinition.py` refuses a function or class name defined twice in one module or class body in `src/`, `scripts/` or `tests/` (it failed on this file first; nothing else had one). A 3-job `collect` that failed with a TypeError before now writes its 3 rows. | Done. | scripts |
+| C26 | **`judge.trace` blocks a report whose finding has a negative interval bound** ("claim C2 number 0.02 is not in its evidence"): `_nums` reads numbers without their sign and `_evidence_numbers` gives a pairwise interval's bounds only with theirs. It blocks runs whose gap is not clear (mock seed 3022 at 15 personas: status blocked on 0752150, and the same after O23). Repro and output: `notes/evidence/2026-12-17-c26-repro.txt`. | Let `_evidence_numbers` also give each bound's absolute value, as it does for the difference, with a test on a negative bound. Its own change: it moves the judge's result. | judge.py |
+| C27 | **The O23 line treats a test's shift as the same for every persona.** Opposite shifts of s then move a gap's 95% interval by exactly 2s. A real framing or order effect varies by persona, which also widens the paired interval, so a clear gap could stop being clear at a smaller mean shift than \|lo\|/2. | Measure: on the mock, give each persona its own shift (mean s, spread 0 to 2s), redo report.build's paired comparison and record the smallest mean shift that changes the clear call against \|lo\|/2; on the real seeds, use each persona's own measured shift (framing or order minus re-run). | impact.py |
+| C28 | **The O23 line takes the two-sided reading**: it halves each pair's distance, as if the other offer could move as far as the tested one the other way (why: `notes/control_rules.md`, "The line under each failed test"). The one-sided reading (only the tested offer moves) doubles each pair limit and would turn some "yes" into "no". An untested offer with a larger opposite shift than the tested one is covered by neither. | Measure: on the mock, plant a bias on one offer only and on two offers in opposite directions; for each reading count how often its answer matches whether a statement changed when report.build is redone on the shifted scores. Print the one-sided answer beside each line in `control_impact.py real`. | scripts |
+| C29 | **How often the O23 line says "no".** Mock, 2026-12-17 (`notes/evidence/2026-12-17-o23-line-no-share.txt`): 0 of 358 failed tests, over 270 runs at 15, 45 and 81 personas, honest and with framing or order biases of 0.05 to 0.3: a failed interval (median 0.25 to 0.81 wide) is wider than the nearest limit (about 0.22, where the lead stops being clear), and its far bound is at least its width. On the real seeds, 1 of 4. | Measure at real scale: rerun `control_impact.py sweep` on a mock idea whose failed intervals and gaps match the real seeds', and count "no" over real runs as they come in (`control_impact.py real`). | scripts |
+| C30 | **The O23 line does not count arm-level or segment statements.** report.md also states each offer's mean and 95% CI (claim C1) and the segment leads (low confidence); a shift moves those too. | Measure: extend the saved-answer check in `control_impact.py real` to redo the arm intervals and segment means with the shift, and count how often one of them changes before the line's nearest limit. | impact.py |
 
 ### C19 in full (its row is short so that no line here is over 120 characters)
 
