@@ -1,94 +1,165 @@
-O23 line: mutants of src/ideasim/impact.py against the new tests
-Commit 99d6bb4, 2026-12-17. Each mutant is one text replacement in impact.py. A mutant is
-killed when pytest exits non-zero on tests/test_impact.py (then tests/test_report_impact.py if that passed).
-For the six mutants of the rule itself, the exhaustive grid test is also run alone.
-Control, no mutant: tests/test_impact.py -> 24 passed in 1.51s
+O23 line: mutants against the new tests (2026-12-17, code at 5c2d71e)
 
-Result: 16 of 16 killed; the grid test alone kills 6 of 6.
+Each mutant is one text replacement in src/ideasim/impact.py or src/ideasim/report.py. It is killed when pytest fails
+on tests/test_impact.py (run whole, its failures counted and named), else on tests/test_report_impact.py and
+tests/test_control_impact.py. For the rule mutants the brute-force grid test (and, where named, the seed-2 test and
+the stats.paired_diff test) is also run alone. The script is below; run it from the worktree root:
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python mutants.py
+Result: exit 0, 69 s.
 
-KILLED by tests/test_impact.py  |  order limit only for clear gaps  |  1 failed, 1 passed in 0.14s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.17s
-KILLED by tests/test_impact.py  |  no clear limit  |  1 failed, 2 passed in 0.15s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.61s
-KILLED by tests/test_impact.py  |  clear limit uses the lower end only  |  1 failed, 3 passed in 0.15s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.60s
-KILLED by tests/test_impact.py  |  O23 as measured: gaps that are not clear set nothing  |  1 failed, 1 passed in 0.15s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.15s
-KILLED by tests/test_impact.py  |  always yes  |  1 failed, 14 passed in 0.15s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.32s
-KILLED by tests/test_impact.py  |  probe held to the first offer only  |  1 failed, 11 passed in 0.15s
-    the grid test alone: KILLED  |  1 failed, 23 deselected in 0.49s
-KILLED by tests/test_impact.py  |  clear limit not halved  |  1 failed, 2 passed in 0.17s
-KILLED by tests/test_impact.py  |  order limit not halved  |  1 failed, 2 passed in 0.14s
-KILLED by tests/test_impact.py  |  strict reach  |  1 failed, 15 passed in 0.16s
-KILLED by tests/test_impact.py  |  point shift instead of far bound  |  1 failed, 14 passed in 0.15s
-KILLED by tests/test_impact.py  |  near bound instead of far bound  |  1 failed, 14 passed in 0.16s
-KILLED by tests/test_impact.py  |  verdict: known-good median only  |  1 failed, 8 passed in 0.15s
-KILLED by tests/test_impact.py  |  farthest limit instead of nearest  |  1 failed, 14 passed in 0.16s
-KILLED by tests/test_impact.py  |  passed tests get a line too  |  1 failed, 13 passed in 0.16s
-KILLED by tests/test_impact.py  |  answer decided on unrounded numbers  |  1 failed, 16 passed in 0.16s
-KILLED by tests/test_impact.py  |  always no  |  1 failed, 14 passed in 0.16s
-impact.py restored: same as HEAD
+Groups: "spec 8" are the five mutants spec 8 names. "candidate 1" are the arena's candidate 1's 16, adapted to the
+new code ("strict reach", "near bound instead of far bound" and "O23 as measured" are spec 8's first, third and
+fourth again). "graft" are five more for what the grafts added: the ranks sentence, the report's `clear` for which way
+clarity changes, the `o23` argument the experiment uses, and the closing note.
 
----- the script (run from the worktree root) ----
-# Mutants of src/ideasim/impact.py against the new tests. Each mutant is one text replacement; the file is
-# restored after every run and compared with its copy at the end. Run from the worktree root.
-set -u
-F=src/ideasim/impact.py
-ORIG=$(mktemp)
-cp $F $ORIG
-trap 'cp $ORIG $F' EXIT
-PYT="env OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python -m pytest -p no:cacheprovider"
-GRID=test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
-mutate() {
-  .venv/bin/python - "$1" "$2" "$3" <<'PY'
+Control, no mutant: tests/test_impact.py -> 67 passed in 2.02s
+KILLED | spec 8 | >= changed to > | tests/test_impact.py: 6 failed, 61 passed in 1.00s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_yes_names_the_change_the_shift_reaches, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | spec 8 | the probe no longer takes the smallest limit (it takes the offer whose nearest limit is largest) | tests/test_impact.py: 4 failed, 63 passed in 1.78s; failing: test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.58s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | spec 8 | the far bound taken from the wrong end | tests/test_impact.py: 11 failed, 56 passed in 1.44s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | spec 8 | a gap that is not clear ignored | tests/test_impact.py: 21 failed, 46 passed in 0.82s; failing: test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_also_sets_half_the_distance_from_its_interval_to_zero, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_gap_that_is_not_clear_still_sets_half_its_size, test_a_gap_whose_interval_ends_at_zero_can_be_changed_by_any_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_nearer_end_of_the_interval_counts_whichever_offer_the_pair_lists_first, test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.20s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | spec 8 | a clear gap becoming not clear ignored (candidate 1 before the graft) | tests/test_impact.py: 41 failed, 26 passed in 1.69s; failing: test_a_clear_gap_swaps_ranks_at_half_its_size_and_stops_being_clear_at_half_its_lower_end, test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own, test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.38s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+    test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_wo... alone: KILLED (1 failed, 66 deselected in 0.18s; failing: test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold)
+    test_a_gap_s_limit_is_the_smallest_opposite_shift_that_chang... alone: KILLED (28 failed, 12 passed, 27 deselected in 0.41s; failing: test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair)
+KILLED | candidate 1 | order limit only for clear gaps | tests/test_impact.py: 12 failed, 55 passed in 1.09s; failing: test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_gap_that_is_not_clear_still_sets_half_its_size, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.22s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | candidate 1 | no clear limit | tests/test_impact.py: 48 failed, 19 passed in 1.23s; failing: test_a_clear_gap_swaps_ranks_at_half_its_size_and_stops_being_clear_at_half_its_lower_end, test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_also_sets_half_the_distance_from_its_interval_to_zero, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_gap_whose_interval_ends_at_zero_can_be_changed_by_any_shift, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_nearer_end_of_the_interval_counts_whichever_offer_the_pair_lists_first, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own, test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.37s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+    test_a_gap_s_limit_is_the_smallest_opposite_shift_that_chang... alone: KILLED (32 failed, 8 passed, 27 deselected in 0.42s; failing: test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair)
+KILLED | candidate 1 | clear limit uses the lower end only | tests/test_impact.py: 3 failed, 64 passed in 2.06s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_nearer_end_of_the_interval_counts_whichever_offer_the_pair_lists_first, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.38s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | candidate 1 | O23 as measured: gaps that are not clear set nothing | tests/test_impact.py: 21 failed, 46 passed in 0.42s; failing: test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_also_sets_half_the_distance_from_its_interval_to_zero, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_gap_that_is_not_clear_still_sets_half_its_size, test_a_gap_whose_interval_ends_at_zero_can_be_changed_by_any_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_nearer_end_of_the_interval_counts_whichever_offer_the_pair_lists_first, test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.20s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | candidate 1 | always yes | tests/test_impact.py: 4 failed, 63 passed in 0.96s; failing: test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_same_holds_for_random_reports_of_up_to_three_offers
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.36s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | candidate 1 | probe held to the first offer only | tests/test_impact.py: 3 failed, 64 passed in 1.56s; failing: test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own
+    test_the_line_never_says_no_when_a_shift_that_size_could_cha... alone: KILLED (1 failed, 66 deselected in 0.56s; failing: test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states)
+KILLED | candidate 1 | clear limit not halved | tests/test_impact.py: 47 failed, 20 passed in 1.78s; failing: test_a_clear_gap_swaps_ranks_at_half_its_size_and_stops_being_clear_at_half_its_lower_end, test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_also_sets_half_the_distance_from_its_interval_to_zero, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_nearer_end_of_the_interval_counts_whichever_offer_the_pair_lists_first, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | order limit not halved | tests/test_impact.py: 14 failed, 53 passed in 1.28s; failing: test_a_clear_gap_swaps_ranks_at_half_its_size_and_stops_being_clear_at_half_its_lower_end, test_a_gap_between_two_other_offers_sets_nothing_for_a_third, test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_gap_that_is_not_clear_still_sets_half_its_size, test_measured_by_o23_a_clear_gap_sets_half_its_size_and_a_gap_that_is_not_clear_sets_nothing, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+KILLED | candidate 1 | strict reach | tests/test_impact.py: 6 failed, 61 passed in 0.89s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_yes_names_the_change_the_shift_reaches, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | point shift instead of far bound | tests/test_impact.py: 11 failed, 56 passed in 0.63s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | near bound instead of far bound | tests/test_impact.py: 11 failed, 56 passed in 0.58s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | verdict: known-good median only | tests/test_impact.py: 5 failed, 62 passed in 1.59s; failing: test_an_offer_s_verdict_changes_where_its_mean_crosses_a_reference_median, test_measured_by_o23_a_clear_gap_sets_half_its_size_and_a_gap_that_is_not_clear_sets_nothing, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | farthest limit instead of nearest | tests/test_impact.py: 12 failed, 55 passed in 0.40s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails, test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints, test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | candidate 1 | passed tests get a line too | tests/test_impact.py: 1 failed, 66 passed in 1.87s; failing: test_only_failed_framing_and_order_tests_get_an_entry
+KILLED | candidate 1 | answer decided on unrounded numbers | tests/test_impact.py: 2 failed, 65 passed in 1.62s; failing: test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+KILLED | candidate 1 | always no | tests/test_impact.py: 9 failed, 58 passed in 0.85s; failing: test_a_far_bound_equal_to_the_limit_reaches_it, test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it, test_a_yes_names_the_change_the_shift_reaches, test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_the_answer_follows_from_the_two_numbers_the_line_prints, test_the_answer_is_decided_at_the_far_end_of_the_interval_not_at_the_point_shift, test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states, test_the_same_holds_for_random_reports_of_up_to_three_offers
+KILLED | graft | ranks sentence even when the far bound swaps the ranks | tests/test_impact.py: 3 failed, 64 passed in 2.06s; failing: test_a_gap_that_is_not_clear_is_named_as_such_in_the_line, test_a_yes_names_the_change_the_shift_reaches, test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints
+KILLED | graft | ranks sentence decided on unrounded numbers | tests/test_impact.py: 1 failed, 66 passed in 2.11s; failing: test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints
+KILLED | graft | which way clarity changes read from the rounded interval, not the report's clear | tests/test_impact.py: 1 failed, 66 passed in 2.07s; failing: test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds
+KILLED | graft | the o23 argument ignored: the experiment gets the report's rule | tests/test_impact.py: 2 failed, 65 passed in 1.97s; failing: test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold, test_measured_by_o23_a_clear_gap_sets_half_its_size_and_a_gap_that_is_not_clear_sets_nothing
+KILLED | graft | no closing note under the controls | tests/test_report_impact.py and tests/test_control_impact.py: 3 failed, 22 passed in 9.19s; failing: test_a_run_that_differs_only_by_the_new_lines_compares_as_the_same, test_both_judges_read_the_lines_the_owner_reads, test_one_closing_sentence_under_the_controls_says_what_a_conclusion_is_and_that_the_control_fails
+Result: 26 of 26 killed
+impact.py and report.py restored: same as HEAD
+
+---- mutants.py ----
+"""Mutants of the O23 line against the new tests. Run from the worktree root:
+    OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python mutants.py
+Each mutant is one text replacement in one file, restored after its run. A mutant is killed when pytest fails on
+tests/test_impact.py (all of it, counted), else on tests/test_report_impact.py and tests/test_control_impact.py."""
+import re
+import subprocess
 import sys
 from pathlib import Path
-name, a, b = sys.argv[1:]
-p = Path("src/ideasim/impact.py"); s = p.read_text()
-assert s.count(a) == 1, (name, s.count(a))
-p.write_text(s.replace(a, b))
-PY
-}
-tests() {  # runs pytest, prints its last line, returns its exit status
-  local out; out=$($PYT "$@" 2>&1); local rc=$?; LAST=$(echo "$out" | grep -v "Loading weights" | tail -1); return $rc
-}
-run() {  # name, text, replacement, "grid" to also run the grid test alone
-  mutate "$1" "$2" "$3" || { echo "NOT APPLIED $1"; cp $ORIG $F; return; }
-  if tests tests/test_impact.py -x; then
-    if tests tests/test_report_impact.py -x; then v=SURVIVED; else v="KILLED by tests/test_report_impact.py"; fi
-  else v="KILLED by tests/test_impact.py"; fi
-  echo "$v  |  $1  |  $LAST"
-  if [ "${4:-}" = grid ]; then
-    if tests tests/test_impact.py -k $GRID; then g=SURVIVED; else g=KILLED; fi
-    echo "    the grid test alone: $g  |  $LAST"
-  fi
-  cp $ORIG $F
-}
-ORDER='steps = [{"at": abs(p["diff"]) / 2, "change": "order", **pair}]'
-CLEAR='max(0.0, min(-lo, hi)) / 2'
-PROBE_A='return [x for xs in limits.values() for x in xs] if target.startswith(PROBE) else list(limits[target])'
-PROBE_B='return list(next(iter(limits.values()))) if target.startswith(PROBE) else list(limits[target])'
-ANS='"could_change": reaches(far, near["at"])'
-run "order limit only for clear gaps" "$ORDER" "$ORDER if p[\"clear\"] else []" grid
-run "no clear limit" 'if not p["clear"]:' 'if False:' grid
-run "clear limit uses the lower end only" "$CLEAR" 'max(0.0, -lo) / 2' grid
-run "O23 as measured: gaps that are not clear set nothing" 'for p in pairwise:' \
-    'for p in [q for q in pairwise if q["clear"]]:' grid
-run "always yes" "$ANS" '"could_change": True' grid
-run "probe held to the first offer only" "$PROBE_A" "$PROBE_B" grid
-run "clear limit not halved" "$CLEAR" 'max(0.0, min(-lo, hi))'
-run "order limit not halved" '{"at": abs(p["diff"]) / 2, "change": "order"' '{"at": abs(p["diff"]), "change": "order"'
-run "strict reach" 'return abs(size) >= limit' 'return abs(size) > limit'
-run "point shift instead of far bound" 'far = r2(far_bound(t["lo"], t["hi"]))' 'far = r2(t["shift"])'
-run "near bound instead of far bound" 'return lo if abs(lo) > abs(hi) else hi' 'return lo if abs(lo) < abs(hi) else hi'
-run "verdict: known-good median only" 'for name, v in zip(MEDIANS, (good_median, bad_median))]' \
-    'for name, v in zip(MEDIANS[:1], (good_median, bad_median))]'
-run "farthest limit instead of nearest" 'near = _shown(min(target_limits(target, lim), key=lambda x: x["at"]))' \
-    'near = _shown(max(target_limits(target, lim), key=lambda x: x["at"]))'
-run "passed tests get a line too" 't.get("passed") is False and' 't.get("passed") is not None and'
-run "answer decided on unrounded numbers" "$ANS" \
-    '"could_change": reaches(far_bound(t["lo"], t["hi"]), min(x["at"] for x in target_limits(target, lim)))'
-run "always no" "$ANS" '"could_change": False'
-cp $ORIG $F
-cmp $F $ORIG && git diff --quiet HEAD -- $F && echo "impact.py restored: same as HEAD"
+
+IMPACT, REPORT = Path("src/ideasim/impact.py"), Path("src/ideasim/report.py")
+PROBE_ALL = 'return [x for xs in limits.values() for x in xs] if target.startswith(PROBE) else list(limits[target])'
+ANS = '"could_change": reaches(far, near["at"])'
+CLEAR = 'min(abs(lo), abs(hi)) / 2'
+ORDER = 'steps = [{"at": abs(p["diff"]) / 2, "change": "order", **pair}]'
+GRID = "test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states"
+SEED2 = "test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold"
+PAIRED = "test_a_gap_s_limit_is_the_smallest_opposite_shift_that_changes_what_report_build_says_about_the_pair"
+M = [  # (group, name, file, text, replacement, extra tests run alone)
+    ("spec 8", ">= changed to >", IMPACT, "return abs(size) >= limit", "return abs(size) > limit", []),
+    ("spec 8", "the probe no longer takes the smallest limit (it takes the offer whose nearest limit is largest)",
+     IMPACT, PROBE_ALL, 'return list(max(limits.values(), key=lambda xs: min(x["at"] for x in xs))) '
+     'if target.startswith(PROBE) else list(limits[target])', [GRID]),
+    ("spec 8", "the far bound taken from the wrong end", IMPACT, "return lo if abs(lo) > abs(hi) else hi",
+     "return lo if abs(lo) < abs(hi) else hi", []),
+    ("spec 8", "a gap that is not clear ignored", IMPACT, '        if o23 and not p["clear"]:\n            continue',
+     '        if not p["clear"]:\n            continue', [GRID]),
+    ("spec 8", "a clear gap becoming not clear ignored (candidate 1 before the graft)", IMPACT,
+     '        if not o23:\n            lo, hi = p["ci"]', '        if not o23 and not p["clear"]:\n            lo, hi = p["ci"]',
+     [GRID, SEED2, PAIRED]),
+    ("candidate 1", "order limit only for clear gaps", IMPACT, ORDER, ORDER + ' if p["clear"] else []', [GRID]),
+    ("candidate 1", "no clear limit", IMPACT, '        if not o23:\n            lo, hi = p["ci"]',
+     '        if False:\n            lo, hi = p["ci"]', [GRID, PAIRED]),
+    ("candidate 1", "clear limit uses the lower end only", IMPACT, CLEAR, "abs(lo) / 2", [GRID]),
+    ("candidate 1", "O23 as measured: gaps that are not clear set nothing", IMPACT,
+     '        if o23 and not p["clear"]:\n            continue', '        if not p["clear"]:\n            continue', [GRID]),
+    ("candidate 1", "always yes", IMPACT, ANS, '"could_change": True', [GRID]),
+    ("candidate 1", "probe held to the first offer only", IMPACT, PROBE_ALL,
+     "return list(next(iter(limits.values()))) if target.startswith(PROBE) else list(limits[target])", [GRID]),
+    ("candidate 1", "clear limit not halved", IMPACT, CLEAR, "min(abs(lo), abs(hi))", []),
+    ("candidate 1", "order limit not halved", IMPACT, '{"at": abs(p["diff"]) / 2, "change": "order"',
+     '{"at": abs(p["diff"]), "change": "order"', []),
+    ("candidate 1", "strict reach", IMPACT, "return abs(size) >= limit", "return abs(size) > limit", []),
+    ("candidate 1", "point shift instead of far bound", IMPACT, 'far = r2(far_bound(t["lo"], t["hi"]))',
+     'far = r2(t["shift"])', []),
+    ("candidate 1", "near bound instead of far bound", IMPACT, "return lo if abs(lo) > abs(hi) else hi",
+     "return lo if abs(lo) < abs(hi) else hi", []),
+    ("candidate 1", "verdict: known-good median only", IMPACT,
+     "for name, v in zip(MEDIANS, (good_median, bad_median))]",
+     "for name, v in zip(MEDIANS[:1], (good_median, bad_median))]", []),
+    ("candidate 1", "farthest limit instead of nearest", IMPACT,
+     'near = _shown(min(target_limits(target, lim), key=lambda x: x["at"]))',
+     'near = _shown(max(target_limits(target, lim), key=lambda x: x["at"]))', []),
+    ("candidate 1", "passed tests get a line too", IMPACT, 't.get("passed") is False and',
+     't.get("passed") is not None and', []),
+    ("candidate 1", "answer decided on unrounded numbers", IMPACT, ANS,
+     '"could_change": reaches(far_bound(t["lo"], t["hi"]), min(x["at"] for x in target_limits(target, lim)))', []),
+    ("candidate 1", "always no", IMPACT, ANS, '"could_change": False', []),
+    ("graft", "ranks sentence even when the far bound swaps the ranks", IMPACT,
+     'if n["change"] == "clear" and not reaches(e["far_bound"], n["swap_at"]) else ""',
+     'if n["change"] == "clear" else ""', []),
+    ("graft", "ranks sentence decided on unrounded numbers", IMPACT,
+     'not reaches(e["far_bound"], n["swap_at"])', 'abs(e["far_bound"]) < n["gap"] / 2 - 0.004', []),
+    ("graft", "which way clarity changes read from the rounded interval, not the report's clear", IMPACT,
+     'if n["clear"] else ("not clear now", "becomes clear")', 'if n["ci"][0] > 0 else ("not clear now", "becomes clear")',
+     []),
+    ("graft", "the o23 argument ignored: the experiment gets the report's rule", IMPACT,
+     '        if not o23:\n            lo, hi = p["ci"]', '        if True:\n            lo, hi = p["ci"]', []),
+    ("graft", "no closing note under the controls", REPORT, '            L += ["", impact.NOTE]\n',
+     '            L += []\n', []),
+]
+PY = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--tb=no", "-rf"]  # pyproject adds -q
+
+
+def pytest(*args):
+    """pytest's exit status, and its count line with the names of the tests that failed (parameters dropped)."""
+    out = subprocess.run([*PY, *args], capture_output=True, text=True)
+    count = [ln for ln in out.stdout.splitlines() if re.match(r"^\d+ (passed|failed)", ln)]
+    names = sorted({m.group(1) for m in re.finditer(r"^FAILED \S+::(\w+)", out.stdout, re.M)})
+    return out.returncode, (count[-1] if count else out.stdout[-200:]) + (f"; failing: {', '.join(names)}" if names
+                                                                         else "")
+
+
+orig = {f: f.read_text() for f in (IMPACT, REPORT)}
+ok, total = pytest("tests/test_impact.py")
+print(f"Control, no mutant: tests/test_impact.py -> {total}")
+killed = 0
+try:
+    for group, name, f, a, b, alone in M:
+        s = orig[f]
+        assert s.count(a) == 1, (name, s.count(a))
+        f.write_text(s.replace(a, b))
+        rc, got = pytest("tests/test_impact.py")
+        where = "tests/test_impact.py"
+        if rc == 0:
+            rc, got = pytest("tests/test_report_impact.py", "tests/test_control_impact.py")
+            where = "tests/test_report_impact.py and tests/test_control_impact.py"
+        killed += rc != 0
+        print(f"{'KILLED' if rc else 'SURVIVED'} | {group} | {name} | {where}: {got}")
+        for t in alone:
+            rc2, got2 = pytest("tests/test_impact.py", "-k", t)
+            print(f"    {t[:60]}... alone: {'KILLED' if rc2 else 'SURVIVED'} ({got2})")
+        f.write_text(s)
+finally:
+    for f, s in orig.items():
+        f.write_text(s)
+print(f"Result: {killed} of {len(M)} killed")
+unchanged = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", str(IMPACT), str(REPORT)]).returncode == 0
+print("impact.py and report.py restored: " + ("same as HEAD" if unchanged else "DIFFERENT from HEAD"))

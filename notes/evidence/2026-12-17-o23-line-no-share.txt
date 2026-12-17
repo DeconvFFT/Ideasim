@@ -1,0 +1,49 @@
+How often the O23 line answers "no", by persona count and bias size, on the mock (2026-12-17, code at 5c2d71e)
+
+Command, from the worktree root (mock backend only, no model calls; judges off, which does not touch the line):
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py sweep
+which is 10 seeds a cell from 5000, personas per segment 5, 15 and 27 (15, 45 and 81 personas), honest runs and
+framing (sycophancy) and order biases of 0.05, 0.1, 0.2 and 0.3, on scripts/mock_ideas/mid-scale-bookkeeper.md.
+Result: exit 0, 93 s. The same command, run once before on the same code, printed the same table.
+
+Mock runs of mid-scale-bookkeeper.md, 10 seeds a cell from 5000, judges off. A failed test is a failed framing or order test (one line each).
+
+| Personas | Bias | Runs | Runs with a line | Failed tests | Answered no | Share no | Median interval width | Median far bound | Median nearest limit | Nearest change (order, clear, verdict) |
+|---|---|---|---|---|---|---|---|---|---|---|
+
+| 15 | honest 0 | 10 | 0 | 0 | 0 | - | - | - | - | 0, 0, 0 |
+| 15 | sycophancy 0.05 | 10 | 0 | 0 | 0 | - | - | - | - | 0, 0, 0 |
+| 15 | sycophancy 0.1 | 10 | 2 | 2 | 0 | 0% | 0.81 | 0.83 | 0.16 | 0, 2, 0 |
+| 15 | sycophancy 0.2 | 10 | 10 | 18 | 0 | 0% | 0.78 | 0.93 | 0.10 | 0, 18, 0 |
+| 15 | sycophancy 0.3 | 10 | 10 | 20 | 0 | 0% | 0.75 | 1.09 | 0.15 | 0, 20, 0 |
+| 15 | order 0.05 | 10 | 2 | 2 | 0 | 0% | 0.67 | 0.69 | 0.19 | 0, 2, 0 |
+| 15 | order 0.1 | 10 | 3 | 4 | 0 | 0% | 0.76 | 0.89 | 0.19 | 0, 4, 0 |
+| 15 | order 0.2 | 10 | 9 | 17 | 0 | 0% | 0.68 | 0.81 | 0.10 | 0, 17, 0 |
+| 15 | order 0.3 | 10 | 10 | 20 | 0 | 0% | 0.71 | 1.04 | 0.15 | 0, 20, 0 |
+| 45 | honest 0 | 10 | 2 | 2 | 0 | 0% | 0.31 | 0.34 | 0.23 | 0, 2, 0 |
+| 45 | sycophancy 0.05 | 10 | 4 | 6 | 0 | 0% | 0.40 | 0.42 | 0.21 | 0, 6, 0 |
+| 45 | sycophancy 0.1 | 10 | 9 | 13 | 0 | 0% | 0.39 | 0.48 | 0.21 | 0, 13, 0 |
+| 45 | sycophancy 0.2 | 10 | 10 | 22 | 0 | 0% | 0.40 | 0.65 | 0.22 | 0, 22, 0 |
+| 45 | sycophancy 0.3 | 10 | 10 | 22 | 0 | 0% | 0.41 | 0.85 | 0.22 | 0, 22, 0 |
+| 45 | order 0.05 | 10 | 4 | 6 | 0 | 0% | 0.35 | 0.39 | 0.23 | 0, 6, 0 |
+| 45 | order 0.1 | 10 | 10 | 19 | 0 | 0% | 0.37 | 0.47 | 0.22 | 0, 19, 0 |
+| 45 | order 0.2 | 10 | 10 | 20 | 0 | 0% | 0.36 | 0.69 | 0.22 | 0, 20, 0 |
+| 45 | order 0.3 | 10 | 10 | 20 | 0 | 0% | 0.37 | 0.95 | 0.22 | 0, 20, 0 |
+| 81 | honest 0 | 10 | 1 | 1 | 0 | 0% | 0.25 | 0.26 | 0.23 | 0, 1, 0 |
+| 81 | sycophancy 0.05 | 10 | 6 | 8 | 0 | 0% | 0.29 | 0.32 | 0.22 | 0, 8, 0 |
+| 81 | sycophancy 0.1 | 10 | 10 | 21 | 0 | 0% | 0.28 | 0.38 | 0.22 | 0, 21, 0 |
+| 81 | sycophancy 0.2 | 10 | 10 | 21 | 0 | 0% | 0.28 | 0.58 | 0.22 | 0, 21, 0 |
+| 81 | sycophancy 0.3 | 10 | 10 | 21 | 0 | 0% | 0.30 | 0.83 | 0.22 | 0, 21, 0 |
+| 81 | order 0.05 | 10 | 9 | 13 | 0 | 0% | 0.27 | 0.30 | 0.22 | 0, 13, 0 |
+| 81 | order 0.1 | 10 | 10 | 20 | 0 | 0% | 0.26 | 0.38 | 0.22 | 0, 20, 0 |
+| 81 | order 0.2 | 10 | 10 | 20 | 0 | 0% | 0.26 | 0.60 | 0.22 | 0, 20, 0 |
+| 81 | order 0.3 | 10 | 10 | 20 | 0 | 0% | 0.27 | 0.80 | 0.22 | 0, 20, 0 |
+
+In all: 358 failed tests, 0 answered no (0.0%).
+
+Reading it: a failed test's interval leaves out 0, so its far bound is at least the interval's width, and the line can
+answer no only when that width is under the nearest limit. On this idea the nearest limit is where the lead stops
+being clear: about 0.22 at 45 and 81 personas (the lead's interval starts near 0.45), and 0.10 to 0.19 at 15. The
+median width of a failed interval is 0.25 to 0.30 at 81 personas, 0.31 to 0.41 at 45 and 0.67 to 0.81 at 15, above
+the limit in every cell, so every failed test reaches it. The real seeds' failed intervals were 0.20 to 0.32 wide
+against limits of 0.24 to 0.27 (the leads' intervals start at 0.53 to 0.55), and one of their four lines says no.

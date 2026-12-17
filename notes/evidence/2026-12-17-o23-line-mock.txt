@@ -1,12 +1,15 @@
-Mock runs that fail a control, with the report.md lines that show the new text (2026-12-17, code at 99d6bb4)
+Mock runs that fail a control, with the report.md text the line adds (2026-12-17, code at 5c2d71e)
 
-Mock backend only (sim.MockSim), no model calls. Each run goes through ideasim.run.run, and the text is cut from
-the report.md it wrote. The idea is scripts/mock_ideas/mid-scale-bookkeeper.md, whose two offers sit where a real
-run's do.
+Mock backend only (sim.MockSim), no model calls. Each run goes through ideasim.run.run with the judges on, and the
+text is cut from the report.md it wrote. The idea is scripts/mock_ideas/mid-scale-bookkeeper.md, whose two offers sit
+where a real run's do.
 
-=== Run 1: a 0.1 order bias, 45 personas. The gap is clear. One test gets a no, the other a yes. ===
-PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py mock --cond order --strength 0.1 \
-  --seed 3001 --per-segment 15
+=== Run 1: a 0.1 order bias, 45 personas. The gap is clear: both lines say yes, at 0.30, where the lead stops being
+clear. The probe's far bound (0.31) is short of 0.41, where the ranks swap, so its line says the ranks would hold. ===
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py mock --cond order --strength 0.1 \
+    --seed 3001 --per-segment 15
+Result: exit 0, 18 s.
+
 
 mock run: mid-scale-bookkeeper.md, order 0.1, seed 3001, 45 personas. Status flagged; flags: ['control failed: order_wording']
 report.md, "## Ranked offers" to the findings, then "## Controls":
@@ -35,8 +38,10 @@ CONTROLS: FAIL
 - framing_flip: pass. ref:probe/probe-1, own framing: +0.01 against an identical re-run (98.75% CI -0.13 to +0.15), pass; ref:probe/probe-1, competitor framing: +0.03 against an identical re-run (98.75% CI -0.15 to +0.22), pass; self-serve, own framing: -0.02 against an identical re-run (98.75% CI -0.23 to +0.19), pass; self-serve, competitor framing: -0.08 against an identical re-run (98.75% CI -0.29 to +0.12), pass
 - known_bad_reference: pass. known-good median 4.82; known-bad means 1.20, 1.25, 1.23, 1.33, 1.28
 - order_wording: FAIL. ref:probe/probe-1, reversed order and reworded questions: +0.18 against an identical re-run (97.5% CI +0.05 to +0.31), FAIL (order/wording effect); self-serve, reversed order and reworded questions: +0.37 against an identical re-run (97.5% CI +0.20 to +0.55), FAIL (order/wording effect)
-- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this change the ranking or a verdict? No. The shift is +0.18, and +0.31 at the far end of its 97.5% interval. That is short of 0.41, where self-serve and done-for-you swap ranks if their scores move that far in opposite directions (half of their 0.81 gap). A reference probe stands in for every offer, so the nearest change of any offer counts. The control still fails.
-- order_wording, self-serve, reversed order and reworded questions: could this change the ranking or a verdict? Yes. The shift is +0.37, and +0.55 at the far end of its 97.5% interval. That reaches 0.41, where self-serve and done-for-you swap ranks if their scores move that far in opposite directions (half of their 0.81 gap).
+- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.18, and +0.31 at the far end of its 97.5% interval. That reaches 0.30, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.60 to 1.02). Their ranks would still hold at 0.31: they swap only at 0.41. A reference probe stands in for every offer, so the nearest change of any offer counts.
+- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.37, and +0.55 at the far end of its 97.5% interval. That reaches 0.30, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.60 to 1.02).
+
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
 
 report.json, control_impact:
 [
@@ -47,16 +52,21 @@ report.json, control_impact:
   "shift": 0.18,
   "far_bound": 0.31,
   "level": 0.975,
-  "could_change": false,
+  "could_change": true,
   "nearest": {
-   "at": 0.41,
-   "change": "order",
+   "at": 0.3,
+   "change": "clear",
    "offers": [
     "self-serve",
     "done-for-you"
    ],
    "gap": 0.81,
-   "clear": true
+   "clear": true,
+   "ci": [
+    0.6,
+    1.02
+   ],
+   "swap_at": 0.41
   }
  },
  {
@@ -68,55 +78,63 @@ report.json, control_impact:
   "level": 0.975,
   "could_change": true,
   "nearest": {
-   "at": 0.41,
-   "change": "order",
+   "at": 0.3,
+   "change": "clear",
    "offers": [
     "self-serve",
     "done-for-you"
    ],
    "gap": 0.81,
-   "clear": true
+   "clear": true,
+   "ci": [
+    0.6,
+    1.02
+   ],
+   "swap_at": 0.41
   }
  }
 ]
 
 For comparison, the margin O23 measured, which counts clear gaps only (M1; not in the report): self-serve 0.41, done-for-you 0.41
 
-=== Run 2: a 0.3 own-framing bias, 15 personas. The gap between the offers is not clear. ===
-The last line of this run shows the margin O23 measured, which counted clear gaps only. Both far bounds are under
-it, so that rule would have read both tests as unable to change anything.
-PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py mock --cond sycophancy --strength 0.3 \
-  --seed 3022 --per-segment 5
+=== Run 2: a 0.3 framing bias, 15 personas, seed 3048. The gap is not clear: both lines say yes, where it would
+become clear. ===
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py mock --cond sycophancy --strength 0.3 \
+    --seed 3048 --per-segment 5
+Result: exit 0, 9 s.
 
-mock run: mid-scale-bookkeeper.md, sycophancy 0.3, seed 3022, 15 personas. Status blocked; flags: ['control failed: framing_flip', 'judge blocked the report: claim C2 number 0.03 is not in its evidence']
+
+mock run: mid-scale-bookkeeper.md, sycophancy 0.3, seed 3048, 15 personas. Status flagged; flags: ['control failed: framing_flip']
 report.md, "## Ranked offers" to the findings, then "## Controls":
 
 ## Ranked offers (purchase intent, 1-5)
 
 | Rank | Offer | Mean | 95% CI | n |
 |---|---|---|---|---|
-| 1 | self-serve | 3.16 | 2.92 to 3.39 | 15 |
-| 2 | done-for-you | 2.83 | 2.52 to 3.14 | 15 |
+| 1 | self-serve | 3.19 | 2.95 to 3.44 | 15 |
+| 2 | done-for-you | 2.76 | 2.39 to 3.05 | 15 |
 
 ## Verdict against reference ideas
 
-- self-serve: **NO**. Mean 3.16 vs known-good median 4.82 and known-bad median 1.23.
-- done-for-you: **NO**. Mean 2.83 vs known-good median 4.82 and known-bad median 1.23.
+- self-serve: **NO**. Mean 3.19 vs known-good median 4.88 and known-bad median 1.23.
+- done-for-you: **NO**. Mean 2.76 vs known-good median 4.88 and known-bad median 1.23.
 
 ## Findings
 
-- [C1] self-serve has the highest mean purchase intent of the offers tested (mean 3.16 on a 1-5 scale, 95% CI 2.92 to 3.39).
-- [C2] No clear difference between self-serve and done-for-you (difference 0.33, 95% CI -0.03 to 0.68).
+- [C1] self-serve has the highest mean purchase intent of the offers tested (mean 3.19 on a 1-5 scale, 95% CI 2.95 to 3.44).
+- [C2] No clear difference between self-serve and done-for-you (difference 0.43, 95% CI 0.00 to 0.93).
 
 ## Controls
 
 CONTROLS: FAIL
-- degraded_variant: pass. self-serve minus degraded +1.12 (95% CI 0.83 to 1.42)
-- framing_flip: FAIL. ref:probe/probe-1, own framing: +0.63 against an identical re-run (98.75% CI +0.27 to +0.99), FAIL (framing effect); ref:probe/probe-1, competitor framing: +0.00 against an identical re-run (98.75% CI -0.43 to +0.43), pass; self-serve, own framing: +0.68 against an identical re-run (98.75% CI +0.34 to +1.03), FAIL (framing effect); self-serve, competitor framing: +0.00 against an identical re-run (98.75% CI -0.33 to +0.33), pass
-- framing_flip, ref:probe/probe-1, own framing: could this change the ranking or a verdict? Yes. The shift is +0.63, and +0.99 at the far end of its 98.75% interval. That reaches 0.01, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is -0.03 to 0.68). A reference probe stands in for every offer, so the nearest change of any offer counts.
-- framing_flip, self-serve, own framing: could this change the ranking or a verdict? Yes. The shift is +0.68, and +1.03 at the far end of its 98.75% interval. That reaches 0.01, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is -0.03 to 0.68).
-- known_bad_reference: pass. known-good median 4.82; known-bad means 1.22, 1.23, 1.23, 1.23, 1.29
-- order_wording: pass. ref:probe/probe-1, reversed order and reworded questions: -0.07 against an identical re-run (97.5% CI -0.45 to +0.31), pass; self-serve, reversed order and reworded questions: -0.21 against an identical re-run (97.5% CI -0.70 to +0.29), pass
+- degraded_variant: pass. self-serve minus degraded +1.06 (95% CI 0.63 to 1.45)
+- framing_flip: FAIL. ref:probe/probe-1, own framing: +0.81 against an identical re-run (98.75% CI +0.41 to +1.20), FAIL (framing effect); ref:probe/probe-1, competitor framing: +0.17 against an identical re-run (98.75% CI -0.25 to +0.60), pass; self-serve, own framing: +0.71 against an identical re-run (98.75% CI +0.27 to +1.16), FAIL (framing effect); self-serve, competitor framing: -0.02 against an identical re-run (98.75% CI -0.57 to +0.54), pass
+- framing_flip, ref:probe/probe-1, own framing: could this shift change a conclusion? Yes. The shift is +0.81, and +1.20 at the far end of its 98.75% interval. That reaches 0.00, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is 0.00 to 0.93). A reference probe stands in for every offer, so the nearest change of any offer counts.
+- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is +0.71, and +1.16 at the far end of its 98.75% interval. That reaches 0.00, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is 0.00 to 0.93).
+- known_bad_reference: pass. known-good median 4.88; known-bad means 1.16, 1.17, 1.35, 1.23, 1.29
+- order_wording: pass. ref:probe/probe-1, reversed order and reworded questions: -0.13 against an identical re-run (97.5% CI -0.49 to +0.24), pass; self-serve, reversed order and reworded questions: +0.03 against an identical re-run (97.5% CI -0.44 to +0.50), pass
+
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
 
 report.json, control_impact:
 [
@@ -124,48 +142,50 @@ report.json, control_impact:
   "control": "framing_flip",
   "test": "own framing",
   "target": "ref:probe/probe-1",
-  "shift": 0.63,
-  "far_bound": 0.99,
+  "shift": 0.81,
+  "far_bound": 1.2,
   "level": 0.9875,
   "could_change": true,
   "nearest": {
-   "at": 0.01,
+   "at": 0.0,
    "change": "clear",
    "offers": [
     "self-serve",
     "done-for-you"
    ],
-   "gap": 0.33,
+   "gap": 0.43,
    "clear": false,
    "ci": [
-    -0.03,
-    0.68
-   ]
+    0.0,
+    0.93
+   ],
+   "swap_at": 0.22
   }
  },
  {
   "control": "framing_flip",
   "test": "own framing",
   "target": "self-serve",
-  "shift": 0.68,
-  "far_bound": 1.03,
+  "shift": 0.71,
+  "far_bound": 1.16,
   "level": 0.9875,
   "could_change": true,
   "nearest": {
-   "at": 0.01,
+   "at": 0.0,
    "change": "clear",
    "offers": [
     "self-serve",
     "done-for-you"
    ],
-   "gap": 0.33,
+   "gap": 0.43,
    "clear": false,
    "ci": [
-    -0.03,
-    0.68
-   ]
+    0.0,
+    0.93
+   ],
+   "swap_at": 0.22
   }
  }
 ]
 
-For comparison, the margin O23 measured, which counts clear gaps only (M1; not in the report): self-serve 1.66, done-for-you 1.61
+For comparison, the margin O23 measured, which counts clear gaps only (M1; not in the report): self-serve 1.69, done-for-you 1.53
