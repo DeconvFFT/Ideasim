@@ -38,7 +38,7 @@ PROBE = "ref:probe/"
 TESTS = {"framing_flip": (("own", "own framing"), ("competitor", "competitor framing")),
          "order_wording": ((None, "reversed order and reworded questions"),)}
 MEDIANS = ("known-good", "known-bad")
-SHOWN = ("at", "gap", "mean", "value", "swap_at")  # a limit's numbers, kept in the report as the line prints them
+SHOWN = ("at", "gap", "mean", "value", "swap_at")
 QUESTION = "could this shift change a conclusion?"
 NOTE = ("A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, "
         "or an offer's verdict. A failed control fails either way: the answer only says whether its shift could "

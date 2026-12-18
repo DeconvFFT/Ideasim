@@ -143,7 +143,7 @@ def target_margin(target: str, margins: dict[str, float]) -> float:
     return min(impact.target_limits(target, {k: [m] for k, m in margins.items()}))
 
 
-far_bound = impact.far_bound  # the end of the interval farther from 0
+far_bound = impact.far_bound
 
 
 def margin_verdict(test: dict, margin: float, by: str) -> str:
