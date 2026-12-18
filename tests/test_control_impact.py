@@ -174,8 +174,8 @@ def test_the_check_on_saved_answers_fails_a_line_that_states_another_move():
     arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
     rep = _saved(arms, good=2.3671, bad=1.8797)
     old = ("framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
-           "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its "
-           "score moves that far the other way (mean 2.50, known-good median 2.37).")
+           "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if "
+           "its score moves that far the other way (mean 2.50, known-good median 2.37).")
     ok, reads = ci.named_move(rep, arms, SEED2_NEAR, old, 0.1349)
     assert not ok and any("the line does not state this move" in r for r in reads), reads
 
