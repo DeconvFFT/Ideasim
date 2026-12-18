@@ -188,3 +188,16 @@
   32 of 32 mutants killed, differential 70 jobs 0 differ, sweep table unchanged, the verifier's reproduction now
   answers Yes. Gate on f0df775: 1,395 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-1.txt`, `-gate.txt`).
   Still open in C28: with three or more offers, two untested offers moving opposite ways at once.
+- 2026-12-17, O23 line, repair round 2 (branch o23-line). The verifier found the words of a limit held for the other
+  offer false for the real seeds' numbers: "done-for-you's verdict changes if its score moves that far the other way"
+  reads as up, against self-serve's negative shift, and up changes nothing; only down turns it. The limit holds no
+  direction (which way a report's score is off is not known from a shift's sign), so the line now names the move
+  without one: a verdict changes "if its score moves that far toward the known-good median", a gap between two other
+  offers "if b's score alone moves that far", and a line naming another offer's change says it counts because "an
+  offer compared with self-serve can carry a shift as large, in either direction". Sign-aware limits, the other fix
+  offered, were prototyped and bring back repair round 1's false "no". Answers and limits unchanged. New
+  `tests/test_impact_moves.py` reads the move from each line's words and redoes report.build; `control_impact.py
+  real` applies the named move on the saved answers and exits 1 if the line does not state it (it fails all four
+  real-seed lines of f6b61a2). Also fixed: that check read a swapped pair as "not clear" even when the new leader's
+  lead is clear. Proof: tests red on f6b61a2 (21 failed), 39 of 39 mutants killed, differential 70 jobs 0 differ.
+  Gate on a898889: 1,482 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-2.txt`, `-gate.txt`).
