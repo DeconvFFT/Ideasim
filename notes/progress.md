@@ -224,3 +224,20 @@
   below the far bound 0.2153, so that seed's only "no" holds under the constant reading only; on a 3-arm mock fixture
   6 of 7 "no" lines checked fall the same way (`notes/evidence/2026-12-18-o23-c27-persona-shift.txt`). The fix is
   the owner's call (C27).
+- 2026-12-18, O23 line, copy round 1 (branch o23-copy, from ef8ccbb). The owner's audit: the line put machinery before
+  the value. Each line now opens with its answer ("Yes, could change a result:" / "No, failed but too small to change
+  a result:"), then what is at risk in report.md's words with the size in points of the move that changes it (the
+  verdict label and the one it turns into, a clear lead, and the ranking on every line, first when it could change),
+  then "Worst-case shift 0.29 points (self-serve, own framing)". A 0.00 limit reads "on the edge of clear: a shift of
+  any size could tip it"; the probe is "probe offer"; a shared clause is said once ("..., as above", "the same as
+  above"); the method sentences, the internal id and the closing definition are gone. report.md nests each line
+  under its control and adds the answer to each failed control's flag; report.json's flags are unchanged;
+  `web.render_markdown` renders one level of nested list. Red first: tests-only cb43558 (the four O23-branch test
+  files that pinned the old words, plus `tests/test_impact_copy.py` and `tests/test_web_nested_list.py`) fails on
+  ef8ccbb's code, 187 failed and 20 errors of 281. Code 170a0fa. The new random test found a wording bug on the way:
+  without verdicts in the report, the verdict side came from rounded numbers (fixed; real reports carry verdicts).
+  Proof: control_impact identical to ef8ccbb's on 70 jobs (fresh seeds 3500 to 3502 and the three real seeds), gate
+  and writer input the same against ef8ccbb and 0752150; `control_impact.py real` exit 0 with every move and ranking
+  claim checked; 16 of 16 mutants of the new text code killed; at 390 px each answer opens its item and each flag
+  shows "(yes," or "(no," on its first line (the full No label wraps after "change a"). Gate on 8cea31d: 1,577
+  passed, exit 0 (`notes/evidence/2026-12-18-o23-line-copy*.txt`).
