@@ -224,3 +224,10 @@
   below the far bound 0.2153, so that seed's only "no" holds under the constant reading only; on a 3-arm mock fixture
   6 of 7 "no" lines checked fall the same way (`notes/evidence/2026-12-18-o23-c27-persona-shift.txt`). The fix is
   the owner's call (C27).
+- 2026-12-18, crates set: the leak probe and the final draw (owner's yes). Canary of 5 items ($0.096), then all 155
+  items at $2.20 a model at most: $3.163 in all, so this round has spent $6.73 of about $10.40. No model claims to
+  know any outcome (465 of 465 answers), so the probe drops nothing. `final --min-per-class 70`: 140 items, 70 cases
+  and 70 controls, none dropped by probe or licence; backed up (6a7ceef). The probe models raised 42 notes on 35
+  items, mostly the outcome question's dates and README self-contradictions; recorded in the frame, section 12. Not
+  frozen: `freeze` waits for the owner. Also `.ui-smells-ignore` (`private/`, `runs/`) at the owner's yes; the
+  whole-repo scan still times out on the 4 GB `models/` folder, proposed as a third line.

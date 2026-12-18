@@ -301,6 +301,24 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   do (70 to 140 output tokens a call on Opus and Sonnet in the real runs): about $0.05 Haiku, $1.9 to $2.2 Opus and
   $0.9 to $1.1 Sonnet, so $3.0 to $3.5 in all. At 1,500 output tokens a call it would be $8.9. Waiting on the owner,
   as section 11 says; `final` waits for the full probe.
+- **Leak probe, run (2026-12-18 03:15 to 03:29 UTC, owner's yes).** A 5-item canary first ($0.096, so about
+  $2.97 projected for 155), then all 155 items at $2.20 a model at most, recorded in `probe-record.jsonl` (the canary's
+  5 replayed free). Spend: $3.163 in all (canary $0.096; full run Haiku $0.064, Opus $2.006, Sonnet $0.998). All 465
+  answers say the model does not know the outcome (`knows` false, outcome unknown), so the probe drops nothing.
+  `leakage.jsonl` sha256 `100a6354…5cd02d71`.
+- **What the probe models flagged:** 42 reports on 35 items (29 in the final set), none naming an outcome.
+  - 20 on the question's dates: the label's measurement date (D0+59, shown "as of") comes before the line "Fixed
+    2026-12-15", and D0 is not in the brief.
+  - 5 read "organic" or "eligible label" as undefined.
+  - 16 on briefs whose README contradicts its own header (for example "not yet published on crates.io" in the README
+    of a first release). These READMEs are quoted as published, so they stay.
+  - 1 said there was no problem.
+  None changes an item or the draw. The question's wording is an open item for the owner before `freeze`.
+- **Final draw (2026-12-18 03:33 UTC).** `build.py final --min-per-class 70`: 140 items, 70 cases and 70 controls
+  (libraries 52 and 52, tools 18 and 18). Dropped by the probe: 0. Dropped by the licence check: 0, none
+  unrecognised. `set/items.jsonl` sha256 `2ba21019…afb5267c`, `final.json` sha256 `decd29dd…880cfcd7`.
+  Backed up to the owner's private repository (6a7ceef). Not frozen: `ideasim backtest freeze
+  private/backtest/crates-2026-12/set --seed 20261217` waits for the owner.
 - **SPDX texts** for packages without a licence file: npm spdx-license-list 6.12.0 (CC0-1.0), integrity checked,
   in `private/backtest/spdx-texts/` with its source note.
 - **Floor (owner, 2026-12-16):** the set is built at 70 per class, below answer 4's floor of 75, because the frozen
