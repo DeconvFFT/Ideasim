@@ -143,3 +143,50 @@ def test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_on
     assert ci._changed(before, ci.saved_statements(rep, arms, {"a"}, 0.01)) == []
     changed = ci._changed(before, ci.saved_statements(rep, arms, {"a"}, 0.1))
     assert any(c.startswith("b over c") and "-> c ranks first" in c for c in changed), changed
+
+
+SEED2_NEAR = {"at": 0.1347, "change": "verdict", "offers": ["done-for-you"], "mean": 2.5018, "median": "known-good",
+              "value": 2.3671, "other_way": "done-for-you"}
+
+
+def _seed2_line(near):
+    """Real seed 2's own-framing line on self-serve, with its nearest limit `near`."""
+    return impact.line({"control": "framing_flip", "test": "own framing", "target": "self-serve", "shift": -0.16,
+                        "far_bound": -0.29, "level": 0.9875, "could_change": True,
+                        "nearest": {k: impact.r2(v) if k in impact.SHOWN else v for k, v in near.items()}})
+
+
+def test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_line_states():
+    """Real seed 2's means and medians: self-serve's own-framing line names done-for-you's verdict at 0.1347. Moved
+    just past that toward the known-good median (down), done-for-you's LEAN YES turns NO, and the line states that
+    move. Short of it, nothing turns."""
+    arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
+    rep = _saved(arms, good=2.3671, bad=1.8797)
+    text = _seed2_line(SEED2_NEAR)
+    ok, reads = ci.named_move(rep, arms, SEED2_NEAR, text, 0.1349)
+    assert ok and any("done-for-you down" in r and "LEAN YES -> NO" in r for r in reads), reads
+    assert not ci.named_move(rep, arms, SEED2_NEAR, text, 0.13)[0]
+
+
+def test_the_check_on_saved_answers_fails_a_line_that_states_another_move():
+    """Repair round 1's words, done-for-you moving "the other way" (against self-serve's negative shift: up), state a
+    move that changes nothing, so the check disagrees with that line even where the statement does change."""
+    arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
+    rep = _saved(arms, good=2.3671, bad=1.8797)
+    old = ("framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
+           "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its "
+           "score moves that far the other way (mean 2.50, known-good median 2.37).")
+    ok, reads = ci.named_move(rep, arms, SEED2_NEAR, old, 0.1349)
+    assert not ok and any("the line does not state this move" in r for r in reads), reads
+
+
+def test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_between_two_others():
+    """b and c are 0.05 apart and a, tested, is far above both: the line names b alone moving 0.05, which swaps b and
+    c one way and not the other."""
+    arms = _scores({"a": 3.0, "b": 2.4, "c": 2.35})
+    rep = _saved(arms, good=10.0, bad=-10.0)
+    near = {"at": 0.05, "change": "order", "offers": ["b", "c"], "gap": 0.05, "clear": False, "other_way": "b"}
+    text = impact.line({"control": "order_wording", "test": "reversed order and reworded questions", "target": "a",
+                        "shift": 0.06, "far_bound": 0.1, "level": 0.975, "could_change": True, "nearest": near})
+    ok, reads = ci.named_move(rep, arms, near, text, 0.0502)
+    assert ok and any("c ranks first" in r for r in reads), reads

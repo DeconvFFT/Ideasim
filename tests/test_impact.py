@@ -120,7 +120,7 @@ def test_a_gap_between_two_other_offers_counts_for_a_third_at_its_full_size():
 
 
 def test_an_offer_is_held_to_its_partners_verdicts_and_the_probe_to_every_offer_s_limits():
-    """a's lead over b stops being clear at 0.2, but b's verdict changes at 0.1 if b's score moves the other way. With
+    """a's lead over b stops being clear at 0.2, but b's verdict changes at 0.1 if b's score moves that far down. With
     a third offer c just under b, a is held to b and c swapping at their full 0.05 gap (one of them moving the other
     way), and the probe, which stands in for every offer, to half of it."""
     limits = impact.limits({"a": 3.0, "b": 2.4}, CLEAR, good_median=2.3, bad_median=1.0)
@@ -157,7 +157,8 @@ def test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes(
     assert impact.line(e) == (
         "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.11, and "
         "-0.26 at the far end of its 98.75% interval. That reaches 0.24, where done-for-you's verdict changes if its "
-        "score moves that far the other way (mean 2.65, known-good median 2.41).")
+        "score moves that far toward the known-good median (mean 2.65, known-good median 2.41). The line counts "
+        "done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.")
     assert _changes(SEED1, SEED1_PAIR, 2.4065, 2.117, "self-serve", 0.255)
 
 
@@ -166,27 +167,31 @@ def test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_
     e = _seed1_own_framing(-0.2153)
     assert (e["far_bound"], e["nearest"]["at"], e["could_change"]) == (-0.22, 0.24, False)
     assert impact.line(e).endswith(
-        "That is short of 0.24, where done-for-you's verdict changes if its score moves that far the other way "
-        "(mean 2.65, known-good median 2.41). The control still fails.")
+        "That is short of 0.24, where done-for-you's verdict changes if its score moves that far toward the "
+        "known-good median (mean 2.65, known-good median 2.41). The line counts done-for-you because an offer "
+        "compared with self-serve can carry a shift as large, in either direction. The control still fails.")
     assert not _changes(SEED1, SEED1_PAIR, 2.4065, 2.117, "self-serve", 0.2153)
 
 
-def test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_the_other_way():
-    """a's own gaps are far; b moving alone the other way swaps b and c at their 0.05 gap, and makes their clear
-    0.5 gap unclear at 0.1, the low end of its interval."""
+def test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_alone():
+    """a's own gaps are far; b moving alone swaps b and c at their 0.05 gap, and makes their clear 0.5 gap unclear at
+    0.1, the low end of its interval."""
     order = [_pair("a", "b", 0.6, (0.4, 0.8), True), _pair("a", "c", 0.65, (0.45, 0.85), True),
              _pair("b", "c", 0.05, (-0.3, 0.4), False)]
     (e,) = impact.of_report(_report({"a": 3.0, "b": 2.4, "c": 2.35}, order, FAR, -FAR,
                                     order={"a": _failed(0.06, 0.02, 0.1)}))
-    assert impact.line(e).endswith("That reaches 0.05, where b and c swap ranks if b's score moves that far the "
-                                   "other way (their 0.05 gap, which is not clear).")
+    assert impact.line(e).endswith("That reaches 0.05, where b and c swap ranks if b's score alone moves that far "
+                                   "(their 0.05 gap, which is not clear). The line counts b because an offer "
+                                   "compared with a can carry a shift as large, in either direction.")
     clear = [_pair("a", "b", 0.6, (0.4, 0.8), True), _pair("a", "c", 1.1, (0.9, 1.3), True),
              _pair("b", "c", 0.5, (0.1, 0.9), True)]
     (e,) = impact.of_report(_report({"a": 3.0, "b": 2.4, "c": 1.9}, clear, FAR, -FAR,
                                     order={"a": _failed(0.1, 0.05, 0.15)}))
     assert impact.line(e).endswith("That reaches 0.10, where the difference between b and c, clear now, stops being "
-                                   "clear if b's score moves that far the other way (its 95% interval is 0.10 to "
-                                   "0.90). Their ranks would still hold at 0.15: they swap only at 0.50.")
+                                   "clear if b's score alone moves that far (its 95% interval is 0.10 to 0.90). "
+                                   "Their ranks would still hold at 0.15: they swap only at 0.50. The line counts b "
+                                   "because an offer compared with a can carry a shift as large, in either "
+                                   "direction.")
 
 
 def test_a_target_that_is_neither_an_offer_nor_a_probe_is_refused():
@@ -290,14 +295,15 @@ def test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold()
 
 def test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first():
     """With seed 2's own medians, done-for-you (2.5018) is 0.1347 above the known-good median (2.3671): done-for-you
-    moved that far the other way loses its LEAN YES before self-serve's lead stops being clear at 0.2727."""
+    moved that far down loses its LEAN YES before self-serve's lead stops being clear at 0.2727."""
     (e,) = impact.of_report(_report(SEED2, SEED2_PAIR, 2.3671, 1.8797, framing={"self-serve": SEED2_TEST}))
     assert (e["far_bound"], e["nearest"]["at"], e["nearest"]["change"], e["could_change"]) == (-0.29, 0.13,
                                                                                                "verdict", True)
     assert impact.line(e) == (
         "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
         "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its "
-        "score moves that far the other way (mean 2.50, known-good median 2.37).")
+        "score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts "
+        "done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.")
 
 
 def test_a_gap_that_is_not_clear_is_named_as_such_in_the_line():
@@ -321,7 +327,8 @@ def test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes
     assert impact.line(e) == (
         "framing_flip, ref:probe/probe-1, own framing: could this shift change a conclusion? Yes. The shift "
         "is +0.29, and +0.41 at the far end of its 98.75% interval. That reaches 0.10, where b's verdict changes if "
-        "its score moves that far (mean 2.40, known-good median 2.30). A reference probe stands in for every offer, "
+        "its score moves that far toward the known-good median (mean 2.40, known-good median 2.30). A reference "
+        "probe stands in for every offer, "
         "so the nearest change of any offer counts.")
 
 
