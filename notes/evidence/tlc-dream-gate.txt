@@ -1,0 +1,14 @@
+# python3 scripts/tlc_check.py (2026-12-15, TLC jar from github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar)
+# jar /root/tools/tla/tla2tools.jar sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+# TLC output under <scratch>/tlc174
+# TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+clean spec: no error | 200512 states generated, 42921 distinct states found, 0 states left on queue. | <scratch>/tlc174/clean/tlc.out
+DreamAppliesGated: expected NoApplyWithoutApproval; TLC reported NoApplyWithoutApproval -> caught | <scratch>/tlc174/DreamAppliesGated/tlc.out
+ApproveIgnoresPrecondition: expected NoStaleApply; TLC reported NoStaleApply -> caught | <scratch>/tlc174/ApproveIgnoresPrecondition/tlc.out
+ApproveTwice: expected TerminalStable; TLC reported TerminalStable -> caught | <scratch>/tlc174/ApproveTwice/tlc.out
+ApproveIgnoresPrecondition+ApproveTwice: expected ApplyAtMostOnce; TLC reported ApplyAtMostOnce, NoStaleApply -> caught | <scratch>/tlc174/ApproveIgnoresPrecondition+ApproveTwice/tlc.out
+RejectAfterApply: expected TerminalStable; TLC reported TerminalStable -> caught | <scratch>/tlc174/RejectAfterApply/tlc.out
+AutoTouchesGated: expected GatedChangesApproved; TLC reported GatedChangesApproved -> caught | <scratch>/tlc174/AutoTouchesGated/tlc.out
+ReopenStale: expected TerminalStable; TLC reported TerminalStable -> caught | <scratch>/tlc174/ReopenStale/tlc.out
+# result: every verdict as expected
+# exit 0

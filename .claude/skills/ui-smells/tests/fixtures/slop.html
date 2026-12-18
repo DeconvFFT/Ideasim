@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<body>
+<p class="note">// System overview</p> <!-- expect: slash-heading -->
+<span>01 / Overview</span> <!-- expect: numbered-eyebrow -->
+<footer>Built with Next.js and lots of coffee</footer> <!-- expect: leak-stack -->
+<p>Files are processed locally in your browser.</p> <!-- expect: leak-architecture -->
+<p>3 files in the queue</p> <!-- expect: leak-state -->
+<p>Loved by John Doe at Acme Inc</p> <!-- expect: placeholder-copy -->
+<span class="badge">Live</span> <!-- expect: fake-status -->
+<p>1.2M checks/min across every region</p> <!-- expect: fake-metric -->
+<p>★★★★★ from our users</p> <!-- expect: invented-proof -->
+<h2>🚀 Launch faster</h2> <!-- expect: emoji-ui -->
+<a class="cta">Read more →</a> <!-- expect: arrow-glyph -->
+<h1>Unleash your potential with seamless next-gen AI</h1> <!-- expect: buzzword -->
+<p class="hint">Click the number to type a new value</p> <!-- expect: explain-hint -->
+<button disabled>Select a file first</button> <!-- expect: disabled-instruction -->
+</body>
+</html>
