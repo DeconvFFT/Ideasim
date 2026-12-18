@@ -163,3 +163,7 @@
   `tests/test_redefinition.py` refuses a function or class name defined twice in one module or class body; it failed
   on this file first and found nothing else in `src/`, `scripts/` or `tests/`. Gate: 1,296 passed, exit 0. PR #4
   (C22) had a conflict in `notes/open-items.md` with the new rows; merged the base into it, gate 1,297 passed.
+- 2026-12-18, the scheduled crates task: the 2026-09-17 archive was out, so labels finished (252 crates) and briefs
+  built 155 probe items with split seed 20261217, backed up to the owner's private repository. No model was called.
+  The leak probe is estimated at $3.0 to $3.5 for 3 models (`notes/backtest/crates-frame.md`, "Build record") and
+  waits for the owner's yes, as the frame asks; `final` runs after it.

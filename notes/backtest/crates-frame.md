@@ -292,6 +292,15 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
 - **Briefs wait for the labels.** The briefs stage builds items only from `labels_complete.jsonl`, which the labels
   stage writes once the ten raw sensitivity labels above are in. So briefs and the leak probe run after
   2026-12-17 23:30 UTC.
+- **Labels and briefs (2026-12-18 00:07 UTC).** The labels stage found the 2026-09-17 archive and wrote
+  `labels_complete.jsonl` (252 crates). Briefs with split seed 20261217: 155 probe items (libraries 52 cases and 63
+  controls, tools 18 cases and 22 controls), 1 sentence scrubbed, `probe/items.jsonl` sha256 `a9bf1413…0cc81793`.
+  Backed up to the owner's private repository (38ed105).
+- **Leak probe cost, estimated, not yet run:** 155 items times 3 models (Haiku, Opus, Sonnet 5.5), prompts about
+  6,000 characters (931K in all, about 230K to 310K input tokens a model). The probe answers short JSON, as the judges
+  do (70 to 140 output tokens a call on Opus and Sonnet in the real runs): about $0.05 Haiku, $1.9 to $2.2 Opus and
+  $0.9 to $1.1 Sonnet, so $3.0 to $3.5 in all. At 1,500 output tokens a call it would be $8.9. Waiting on the owner,
+  as section 11 says; `final` waits for the full probe.
 - **SPDX texts** for packages without a licence file: npm spdx-license-list 6.12.0 (CC0-1.0), integrity checked,
   in `private/backtest/spdx-texts/` with its source note.
 - **Floor (owner, 2026-12-16):** the set is built at 70 per class, below answer 4's floor of 75, because the frozen
