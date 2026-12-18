@@ -261,3 +261,25 @@
   `ref:probe/probe-1` (a frozen test pins it); seed 2's own-framing answer names the verdict and the ranking but not
   that the clear lead could also end at 0.27 (exceeded by 0.02); seed 2's writer summary repeats a "## Summary"
   heading under ours. Gate: `notes/evidence/2026-12-18-o23-line-copy-r2-gate.txt`.
+- 2026-12-18, O23 line, copy round 3 (branch o23-copy). The verifier's three failures and the audit's findings: the
+  answer now opens with what the shift could change, in bold, as a sub-item under "- <control>: FAIL. Failed: ...
+  Passed: ..." ("**Could end a clear lead and change a verdict.** Worst-case shift 0.29 points (self-serve, own
+  framing). ..." or "**Too small to change a result.** ..."); each test names the ranking, every result its worst
+  case reaches and its nearest change (round 2 left out seed 2's clear lead at 0.27, exceeded by 0.02); a later test
+  of the same control speaks only for new results at risk; a result another control stated at the same size and
+  move is given by its margin only ("Against the sizes given for the framing shift: ..."), which ends seed 2's
+  restatement and seed 1's of done-for-you's verdict; flags are the answer in a few words plus "(control failed:
+  X)", ranked by what is at risk in their own slots; the summary names each result once, then "that lead", "that
+  verdict"; "ranking holds" and "Results hold" are gone from flags and summary; "order/wording" reads "order and
+  wording"; a 0.00 clear gap says which way ("... on the edge of clear: a shift of any size could tip it to clear if
+  they move in opposite directions"). Red first: tests-only e26e4b7 (the five O23-branch test files, each named)
+  fails on 476bb43's code, 229 of 331; code cab20ee; red 369da36 (3 fail on cab20ee: seed 1's order line restated a
+  verdict keyed by who moves) and fix fe24605. Proof: control_impact identical to ef8ccbb's on 70 jobs (fresh seeds
+  3700 to 3702 and the three real seeds), gate, report.json and writer input the same against ef8ccbb and 0752150;
+  `control_impact.py real` exit 0 with every move, margin, short form and ranking claim checked; 9 of 9 mutants
+  killed; no test that existed at 22ffaf6 is edited. At 390 px every flag's and answer's first wrapped line starts
+  with the answer. Not done here: the writer's own summary can contradict the flags (its input is frozen) and seed
+  2's repeats a "## Summary" heading under ours; the row keeps controls.py's results and `ref:probe/probe-1` (a
+  frozen test pins it); with three offers or more report.build's rank-seeded bootstrap can move a clear limit by a
+  hundredth or two when a move reorders the offers (the moves test reads those 7 clauses on the pair's own draws;
+  the decision layer is frozen). Evidence: `notes/evidence/2026-12-18-o23-line-copy-r3*.txt`.
