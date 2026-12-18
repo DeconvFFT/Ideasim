@@ -241,3 +241,23 @@
   claim checked; 16 of 16 mutants of the new text code killed; at 390 px each answer opens its item and each flag
   shows "(yes," or "(no," on its first line (the full No label wraps after "change a"). Gate on 8cea31d: 1,577
   passed, exit 0 (`notes/evidence/2026-12-18-o23-line-copy*.txt`).
+- 2026-12-18, O23 line, copy round 2 (branch o23-copy). The round 2 audit's six findings: flags lead with the result
+  at risk and its numbers, the control last ("Verdict could change: framing worst-case shift 0.29 points, past the
+  0.13-point move that turns done-for-you's LEAN YES to NO; ranking holds (control failed: framing_flip)", "Results
+  hold: ..." for a no; report.md only); the summary opens with "**Failed checks:**" built from control_impact in the
+  flags' numbers (the writer is sent what it was before); the answer sits right after "<control>: FAIL." with the
+  control's results after it, failed first (no nested list now); one fixed pattern, each size beside its margin
+  ("(0.02 to spare)", "(exceeded by 0.16)", "(reached exactly)"), ranking then clear gap then verdict; the probe is
+  "measured on reference offer probe-1, and assumed to apply to your offers"; one answer per control for its largest
+  worst case, no "as above". A 0.00 limit reads "on the edge ...: a shift of any size could ..." for the ranking and a
+  verdict too (a mock run in tests/test_controls.py, which existed at 22ffaf6 and is not edited, reached a verdict at
+  0.00). Red first: tests-only 78ece0a (the five O23-branch test files, each named) fails on 5f90d49's code, 220
+  failed. Code 765fdc0; 5771a80 adds a test for a margin of 0.00 on the flag, found by a surviving mutant. Proof:
+  control_impact identical to ef8ccbb's on 70 jobs (fresh seeds 3600 to 3602 and the three real seeds), gate and
+  writer input the same against ef8ccbb and 0752150; `control_impact.py real` exit 0 with every move, margin and
+  ranking claim checked; 25 of 25 mutants killed (one equivalent left out, named); no test that existed at 22ffaf6
+  is edited. At 390 px each flag's first line starts with its answer and each answered row's first line holds
+  "<control>: FAIL. Yes, could change a" or "... No, too small to change a". Not done here: the arm list keeps
+  `ref:probe/probe-1` (a frozen test pins it); seed 2's own-framing answer names the verdict and the ranking but not
+  that the clear lead could also end at 0.27 (exceeded by 0.02); seed 2's writer summary repeats a "## Summary"
+  heading under ours. Gate: `notes/evidence/2026-12-18-o23-line-copy-r2-gate.txt`.

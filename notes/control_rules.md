@@ -1579,20 +1579,36 @@ its t interval leaves out 0, the control still fails, and the run is still flagg
 
 What a report now holds:
 
-- report.md, "## Controls": one line per failed test, nested under its control (`impact.lines`). Since copy round 1
-  (2026-12-18) it opens with its answer, "Yes, could change a result:" or "No, failed but too small to change a
-  result:". Then what is at risk, in the report's words, each with the size in points of the move that changes it:
-  the verdict label report.md prints and the one it would turn into ("done-for-you's LEAN YES turns NO if its score
-  falls 0.13 points"), a clear lead or a difference ("self-serve's clear lead over done-for-you becomes no clear
-  difference if they move 0.30 points in opposite directions"), and the ranking, on every line of a report with two
-  offers or more and first when it could change ("the ranking holds (self-serve and done-for-you swap only if they
-  move 0.34 points in opposite directions)"). It ends with the worst case and whose test it was: "Worst-case shift
-  0.29 points (self-serve, own framing)". A 0.00 limit reads "... is on the edge of clear: a shift of any size could
-  tip it ...". The probe is "probe offer". A clause the line just above also holds is said in short ("done-for-you's
-  LEAN YES is at risk, as above"), and a line holding the same clauses as the line above says "the same as above".
-- report.md, "Flags:": each "control failed: X" flag of a control with a line carries its answer, "(yes, could change
-  a result)" or "(no, too small to change a result)"; yes when any of its lines says yes. report.json's flags are
-  unchanged.
+- report.md, "## Controls": since copy round 2 (2026-12-18) each control with a failed framing or order test carries
+  one answer, right after "<control>: FAIL." on the same bullet (`impact.answers`): "Yes, could change a result:" or
+  "No, too small to change a result:". It speaks for the control's largest worst case and says whose test it was:
+  "worst-case shift 0.29 points (self-serve, own framing)"; for the probe, "(measured on reference offer probe-1, and
+  assumed to apply to your offers)". Then what is at risk, in the report's words and one fixed order: the ranking (on
+  every answer of a report with two offers or more), then a clear gap, then a verdict label as report.md prints it.
+  Each gives the size in points of the move that changes it and how far the worst case falls short of it or goes past
+  it: "The ranking holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05
+  to spare). done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16)." A limit of 0.00
+  reads "... is on the edge of clear: a shift of any size could tip it ..." (the ranking: "The ranking is on the
+  edge: a shift of any size could swap a and b ..."; a verdict: "b's NO is on the edge: a shift of any size could
+  turn it LEAN YES ..."). The control's results follow, the failed ones first ("Failed: ...; ... Passed: ...", each
+  as controls.py wrote it, so the probe is still `ref:probe/probe-1` there: a test that existed at 22ffaf6 pins that
+  text). Another failed test of the same control gets a part of its own only when it states something the first
+  does not, which takes three offers or more; it restates its sizes, never "as above".
+- report.md, "Flags:": each "control failed: X" flag of a control with an answer leads with the result at risk and
+  its numbers and ends with the control: "Verdict could change: framing worst-case shift 0.29 points, past the
+  0.13-point move that turns done-for-you's LEAN YES to NO; ranking holds (control failed: framing_flip)"; for a no,
+  "Results hold: framing worst-case shift 0.22 points, short of the 0.24-point move that turns done-for-you's LEAN
+  YES to NO (control failed: framing_flip)". report.json's flags are unchanged.
+- report.md, "## Summary": opens with "**Failed checks:**", one sentence per failed control in its flag's numbers,
+  those that could change a result first, built from `control_impact` (`impact.summary`), never by the writer: "The
+  framing shift could turn done-for-you's LEAN YES to NO (worst case 0.29 points, past the 0.13-point move that does
+  it); the ranking holds." A failed control with no answer reads "The degraded variant check failed." The writer's
+  own summary follows unchanged.
+- Copy round 1 (2026-12-18, before round 2's audit) had nested one line per failed test under its control, the
+  answer first and the worst case last ("Worst-case shift 0.29 points (self-serve, own framing)"), named the probe
+  "probe offer", said a clause the line above held "as above" and a repeated line "the same as above", and put
+  "(yes, could change a result)" or "(no, too small to change a result)" after each flag. `web.render_markdown`
+  still renders one level of nested list (round 1, `tests/test_web_nested_list.py`); report.md no longer uses it.
 - Before copy round 1 (owner's audit, 2026-12-18), the line was a sibling bullet (the page flattened nested ones)
   that opened with the control, the test and its target and the question "could this shift change a conclusion?",
   gave the shift and "the far end of its 98.75% interval", said why another offer counted ("The line counts
@@ -1645,6 +1661,12 @@ below"). A pair: "if they move 0.30 points in opposite directions"; a gap betwee
 0.05 points". The sentence on why another offer counts is gone: the line names that offer and its move.
 `tests/test_impact_moves.py` reads these words, the ranking clause's and "as above" (from the line above), and
 `control_impact.py real` checks the ranking's move and its "holds" or "could change" on the saved answers too.
+
+Copy round 2 (2026-12-18) kept the moves and the decisions (`control_impact` is the same as ef8ccbb's, to the last
+number, on all 70 jobs of its differential) and moved the words: one answer per control, the ranking first, a margin
+beside every size, the flag and the summary's opening leading with the answer. `tests/test_impact_moves.py` reads
+these words, applies each move just past its size, and checks each margin against the worst case;
+`control_impact.py real` checks the same on the saved answers.
 
 Never a false "no" is tested two ways. `tests/test_impact.py` checks 31,104 combinations of gap, interval, pair order,
 medians, far bound and target, 720 of three offers, and random reports of up to three offers, against a brute-force
@@ -1714,11 +1736,11 @@ Who is sent what:
 
 - The writer: what it was sent before, byte for byte. `control_impact` sits outside `controls`, which the writer is
   sent. The summary may only use numbers that are in a claim, and these are in none.
-- Both judges: the lines and the flags' answers, because they read report.md. On the mock (copy round 1's
-  differential, 43 mock jobs with lines at seeds 3500 to 3502) that is 140 to 175 more input tokens across the two
-  judges than before the line (0752150) for one line, and 194 to 294 for two; against the first wording (ef8ccbb), 111
-  to 184 fewer for one line and 263 to 354 fewer for two. A run with no failed framing or order test sends them what
-  it did before, byte for byte.
+- Both judges: the answers, the flags' answers and the summary's opening, because they read report.md. On the mock
+  (copy round 2's differential, 43 mock jobs with answers at seeds 3600 to 3602) that is 312 to 370 more input tokens
+  across the two judges than before the line (0752150) for one failed control, and 623 to 627 for two; against the
+  first wording (ef8ccbb), 14 to 60 more for one failed test and 154 to 221 fewer for one control with two. A run
+  with no failed framing or order test sends them what it did before, byte for byte.
 - Replays (C24): a recording made before this change replays as before unless the run has a failed framing or order
   test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at the
   judge. The saved real seeds were recorded before O22 and already stop at the writer.
@@ -1758,6 +1780,10 @@ Evidence, in `notes/evidence/` (each made on the commit it names):
 - `2026-12-18-o23-line-copy.txt`: copy round 1, the owner's audit and what changed: before and after on the real seeds
   and two mock runs, the first wrapped line of each answer and flag at 390 px, and 16 mutants of the new text code,
   each killed.
+- `2026-12-18-o23-line-copy-r2.txt`: copy round 2, the audit's six findings and what changed for each: before and
+  after on the real seeds and two mock runs, the first wrapped line of each flag, summary opening and answered row at
+  390 and 1280 px, and 25 mutants of the new text code, each killed. With it: `-r2-red.txt` (220 of the tests fail
+  on 5f90d49's code), `-r2-differential.txt` (against ef8ccbb and 0752150), `-r2-real-seeds.txt` and `-r2-gate.txt`.
 - `2026-12-18-o23-line-copy-red.txt`: the new and changed tests on cb43558 (ef8ccbb's code): 187 fail, 20 error.
 - `2026-12-18-o23-line-copy-differential.txt`: 170a0fa against ef8ccbb and against 0752150, 70 jobs each:
   `control_impact` identical to the last number, the gate, writer prompt and judge results the same, 0 differ.
