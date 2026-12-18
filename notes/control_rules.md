@@ -1724,6 +1724,9 @@ Evidence, in `notes/evidence/` (each made on the commit it names):
   551d209, the verifier's reproduction rerun, and the tests this branch had added that changed.
 - `2026-12-17-o23-line-repair-2.txt`: repair round 2, the words of the move: the finding, the tests red on f6b61a2,
   the check on saved answers failing repair round 1's words and passing the new ones, and the tests that changed.
+- `2026-12-18-o23-line-repair-3.txt`: repair round 3, three comments that restated code deleted: the proof that the
+  change removes comments only (each edited file parses to the same AST, every mutant anchor still matches once),
+  and why the sweep stays.
 - `2026-12-17-o23-line-no-share.txt`: the sweep above.
 - `2026-12-17-c26-repro.txt`: C26 on 0752150.
 - `2026-12-17-o23-line-gate.txt`: the full gate.
