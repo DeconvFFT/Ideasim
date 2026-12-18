@@ -162,16 +162,26 @@ def _failed_first(detail: str) -> str:
     return f"Failed: {'; '.join(failed)}." + (f" Passed: {'; '.join(passed)}." if passed else "")
 
 
+def _flags(flags: list[str], said: dict[str, dict]) -> list[str]:
+    """report.json's flags as report.md lists them: a failed control's flag carries its answer (impact.answers), and
+    the failed controls' flags, which finalise lists together, come in impact.risk_rank order."""
+    at = [i for i, f in enumerate(flags) if f.startswith("control failed: ")]
+    ranked = sorted((flags[i] for i in at),
+                    key=lambda f: impact.risk_rank(said.get(f.removeprefix("control failed: "))))
+    out = list(flags)
+    for i, f in zip(at, ranked):
+        name = f.removeprefix("control failed: ")
+        out[i] = said[name]["flag"] if name in said else f
+    return out
+
+
 def render_md(rep: dict) -> str:
     L = [f"# Idea Sim report: {rep['idea']['title']}", ""]
     L.append(f"Run `{rep['run_id']}`, seed {rep['seed']}, {rep['n_personas']} personas, backend {rep['backend']}. "
              f"Status: **{rep['status'].upper()}**.")
     said = {a["control"]: a for a in impact.answers(rep)}
     if rep["flags"]:
-        L += ["", "Flags:"]
-        for f in rep["flags"]:
-            name = f.removeprefix("control failed: ")
-            L.append(f"- {said[name]['flag']}" if f != name and name in said else f"- {f}")
+        L += ["", "Flags:"] + [f"- {f}" for f in _flags(rep["flags"], said)]
     L += ["", "## Summary", ""] + ([impact.summary(rep), ""] if said else [])
     L += [rep.get("summary", ""), "", "## Ranked offers (purchase intent, 1-5)", "",
           "| Rank | Offer | Mean | 95% CI | n |", "|---|---|---|---|---|"]
@@ -201,8 +211,9 @@ def render_md(rep: dict) -> str:
     else:
         L.append("CONTROLS: " + ("PASS" if c.get("passed") else "FAIL"))
         for name, res in sorted(c["results"].items()):
-            said_here = [said[name]["line"], _failed_first(res["detail"])] if name in said else [res["detail"]]
-            L.append(f"- {name}: {'pass' if res['passed'] else 'FAIL'}. " + " ".join(x for x in said_here if x))
+            detail = _failed_first(res["detail"]) if name in said else res["detail"]
+            L.append(f"- {name}: {'pass' if res['passed'] else 'FAIL'}. {detail}")
+            L += [f"  - {said[name]['line']}"] if name in said else []
     j = rep["judge"]
     L += ["", "## Judge", "", f"Status: {j.get('status')}."]
     for r in j.get("reasons", []):
