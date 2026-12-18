@@ -1,6 +1,6 @@
 # Proposal: keep ui-smells out of private/ and runs/
 
-Status: for the owner. Nothing applied.
+Status: applied 2026-12-18 at the owner's yes (`private/` and `runs/`). One more line is proposed below.
 
 ## What happens now (2026-12-17, on 782b860)
 
@@ -33,3 +33,15 @@ by one, so the scan is correct, only slower. A fix: build the path with `os.path
 
 Make `scan.py` skip whatever git ignores (`git check-ignore` or `git ls-files` when the root is a git repo). That
 fixes every repo at once but changes the skill, so it belongs in the skill's own source.
+
+## After applying (2026-12-18)
+
+- With `.ui-smells-ignore` holding `private/` and `runs/`, the walk covers 811 files in 0.01 s, but
+  `check.py --repo .` still times out at 60 s.
+- The cause now is the gitignored `models/` folder: 4.0 GB of embedder weights. `scan()` reads every walked
+  file whole before it checks the extension, so it reads 4 GB of binary as text.
+- Measured with a third line, `models/`, added for the test and then taken out again: the whole-repo scan takes
+  0.67 s and reports `ui-smells 1.1.2: 6 UI files, 0 smell candidates, 0 hints`.
+- Proposed: add `models/` to `.ui-smells-ignore`. Not applied: the owner's yes covered `private/` and `runs/`.
+- A second scanner fix to send upstream: check `is_ui_file` on the extension before reading the file, so a
+  binary file is never read.
