@@ -201,3 +201,14 @@
   real-seed lines of f6b61a2). Also fixed: that check read a swapped pair as "not clear" even when the new leader's
   lead is clear. Proof: tests red on f6b61a2 (21 failed), 39 of 39 mutants killed, differential 70 jobs 0 differ.
   Gate on a898889: 1,482 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-2.txt`, `-gate.txt`).
+- 2026-12-18, O23 line, repair round 3 (branch o23-line). The verifier found two comments that restated code:
+  report.build's note over `control_impact` (what reads it and what the writer is sent, both already tests in
+  `tests/test_report_impact.py`), and the trailing comment on `control_rules_experiment.far_bound`, which copied
+  `impact.far_bound`'s docstring. Deleted, with a third of the same kind found by reading every comment the branch
+  adds in `src/` and `scripts/` (`impact.SHOWN`'s, a copy of `_shown`'s docstring). The alias stays: a test that
+  existed at 22ffaf6 calls `exp.far_bound`. Comments only: each edited file parses to the same AST as at 6c09131,
+  and all 39 mutant anchors still match once, so the differential, real-seed and mutant evidence on 8d5263a still
+  holds. Scope beyond the spec: `control_impact.py sweep` and `2026-12-17-o23-line-no-share.txt` measure how often
+  the line says "no" (spec 11 asks only for the open item). Kept because C29 and `notes/control_rules.md` cite its
+  table; the PR names it under Scope. Gate on b529090: 1,482 passed, exit 0
+  (`notes/evidence/2026-12-18-o23-line-repair-3.txt`, `2026-12-17-o23-line-gate.txt`).

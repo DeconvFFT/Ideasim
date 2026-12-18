@@ -1,10 +1,10 @@
 O23 line: the full gate
-Code, tests, notes and the other evidence files at commit a898889 (repair round 2), 2026-12-17; the working tree was
+Code, tests, notes and the other evidence files at commit b529090 (repair round 3), 2026-12-18; the working tree was
 clean (only the untracked .venv). Run once, from the worktree root:
   OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts PY=.venv/bin/python bash scripts/check.sh
 After the run only this file and notes/progress.md changed; no test reads either.
-Wall time: 255 s. 1,482 passed: the 1,395 of the run on f0df775 and the 87 tests repair round 2 added (83 in
-tests/test_impact_moves.py, 4 in tests/test_control_impact.py).
+Wall time: 195 s. 1,482 passed: the same tests as the run on a898889 (repair round 3 deletes three comments and adds
+no test).
 
 ........................................................................ [  4%]
 ........................................................................ [  9%]
@@ -27,5 +27,5 @@ tests/test_impact_moves.py, 4 in tests/test_control_impact.py).
 ........................................................................ [ 92%]
 ........................................................................ [ 97%]
 ..........................................                               [100%]
-1482 passed in 253.32s (0:04:13)
+1482 passed in 193.80s (0:03:13)
 exit code: 0
