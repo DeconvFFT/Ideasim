@@ -130,7 +130,9 @@ under each failed test"; `src/ideasim/impact.py`):
   / 2. This is M1's margin with the two gaps O23 left open: a gap that is not clear, and a clear gap that stops being
   clear. Repair round 1 (2026-12-17) added what the halving implies for the other offer of a pair, which moves as far
   the other way: its verdict, and its gaps to offers that did not move at their full size
-  (`notes/evidence/2026-12-17-o23-line-repair-1.txt`).
+  (`notes/evidence/2026-12-17-o23-line-repair-1.txt`). Repair round 2 words each move without a direction its limit
+  does not hold: a verdict changes if its offer moves that far toward the median, and a line naming another offer's
+  change says that offer can carry a shift as large in either direction (`...-repair-2.txt`).
 - The gate is the same as at 0752150 on 64 fresh mock runs and the three real seeds, as saved and with t tests
   (`notes/evidence/2026-12-17-o23-line-differential.txt`, 0 of 70 jobs differ). The writer is sent what it was before;
   the judges read the lines. C24: a strict replay of a run with a failed framing or order test now also stops at the

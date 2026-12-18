@@ -1601,14 +1601,28 @@ report changes:
 - The other offer's own statements (repair round 1): the halving assumes the other offer of a pair moves as far as the
   tested one, the other way, so what the report states about it changes too. A tested offer is also held to the other
   offer's verdict, at its distance from each median, and to that offer's gaps to offers that did not move, at their
-  full size (one offer moving alone moves a gap by its size). The line words these "done-for-you's verdict changes if
-  its score moves that far the other way".
+  full size (one offer moving alone moves a gap by its size).
 
 So a pair sets min(|diff|, |lo|, |hi|) / 2. The reference probe stands in for every offer and takes the nearest limit
 of any offer. With two offers, as on every run so far, a tested offer is now held to every limit of the run, as the
 probe is. The answer is yes when the far bound reaches the nearest limit. When the nearest conclusion is a gap's
 clarity and the far bound is short of half the gap, the line also says the ranks would still hold, and at what size
 they would swap.
+
+The words of the move (repair round 2, 2026-12-17). A limit is a size, not a direction: the sign of a test's shift does
+not say which way a report's score is off, and every limit above is the same either way. So the line names the move
+that reaches a limit without tying it to that sign: a verdict changes "if its score moves that far toward the
+known-good median", a pair of the tested offer "if their scores move that far in opposite directions", and a gap
+between two other offers "if b's score alone moves that far". A line that names another offer's change says why that
+offer counts: "The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in
+either direction." Repair round 1 had worded the other offer's move "the other way", which reads as against the
+printed shift. On the real seeds that is up for done-for-you, away from its median, and changes nothing: done-for-you's
+verdict turns only when it moves down, the same way as self-serve's measured shift (the verifier's finding,
+`notes/evidence/2026-12-17-o23-line-repair-2.txt`). The answers and the limits did not change.
+`tests/test_impact_moves.py` reads the move from each line's words, applies it just past the size the line prints and
+redoes report.build: the statement the line names must change, in every direction the words fix and in one of the
+directions they leave open.
+`control_impact.py real` applies the same move on the saved answers and exits 1 if the line does not state it.
 
 Never a false "no" is tested two ways. `tests/test_impact.py` checks 31,104 combinations of gap, interval, pair order,
 medians, far bound and target, 720 of three offers, and random reports of up to three offers, against a brute-force
@@ -1645,10 +1659,10 @@ saved answers, so seed 1, saved under the SPEC rules, is read as the shipped con
 | Seed | Failed test | Far bound | Nearest limit, and what changes there | Line | O23 as measured |
 |---|---|---|---|---|---|
 | 0 | none | - | - | no line | - |
-| 1 | own framing, self-serve | -0.2153 | 0.2406, done-for-you's verdict (it moving the other way) | no | 0.3305, no |
+| 1 | own framing, self-serve | -0.2153 | 0.2406, done-for-you's verdict (it moving down) | no | 0.3305, no |
 | 1 | order, probe | +0.4078 | 0.2406, done-for-you's verdict | yes | 0.2406, yes |
-| 2 | own framing, self-serve | -0.2911 | 0.1347, done-for-you's verdict (it moving the other way) | yes | 0.3444, no |
-| 2 | order, self-serve | -0.4016 | 0.1347, done-for-you's verdict (it moving the other way) | yes | 0.3444, yes |
+| 2 | own framing, self-serve | -0.2911 | 0.1347, done-for-you's verdict (it moving down) | yes | 0.3444, no |
+| 2 | order, self-serve | -0.4016 | 0.1347, done-for-you's verdict (it moving down) | yes | 0.3444, yes |
 
 Before repair round 1 the nearest limits of seed 1's own framing and seed 2's two lines were 0.2675 and 0.2727, where
 the self-serve lead stops being clear; the answers are the same. Seed 1's "no" now has a margin of 0.0253 (0.2406
@@ -1656,8 +1670,7 @@ against a far bound of 0.2153).
 
 Seed 2's own-framing answer is the one that departs from O23's table, and on purpose. O23 held self-serve to its own
 clear gap at half its size, 0.3444, where the ranks swap. Two things the report states change sooner. Done-for-you,
-moved 0.2911 the other way (down), falls from 2.5018 to 2.2107, under the known-good median 2.3671: its verdict turns
-NO. And redone on the saved answers with report.build's paired comparison (same seed), self-serve down and
+moved 0.2911 down, falls from 2.5018 to 2.2107, under the known-good median 2.3671: its verdict turns NO. And redone on the saved answers with report.build's paired comparison (same seed), self-serve down and
 done-for-you up by 0.2911 each gives a lead of 0.1066 with a 95% CI of -0.0368 to +0.2468: self-serve still first, but
 finding C2 would read "No clear difference". The line names the nearer, the verdict at 0.13. The same check agrees
 with every other line: at seed 1's -0.2153 nothing the report states changes, done-for-you's verdict included; at the
@@ -1679,7 +1692,7 @@ Who is sent what:
 - The writer: what it was sent before, byte for byte. `control_impact` sits outside `controls`, which the writer is
   sent. The summary may only use numbers that are in a claim, and these are in none.
 - Both judges: the lines and the closing sentence, because they read report.md. On the mock (the differential's 47
-  jobs with lines) that is 286 to 334 more input tokens across the two judges for one line, and 457 to 596 for two. A
+  jobs with lines) that is 286 to 334 more input tokens across the two judges for one line, and 486 to 596 for two. A
   run with no failed framing or order test sends them what it did before, byte for byte.
 - Replays (C24): a recording made before this change replays as before unless the run has a failed framing or order
   test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at the
@@ -1705,10 +1718,12 @@ Evidence, in `notes/evidence/` (each made on the commit it names):
   the saved answers. The command exits 1 if any of them disagrees.
 - `2026-12-17-o23-line-mock.txt`: two mock runs that fail a control, one of them with a gap that is not clear: the
   ranked offers, the findings, the Controls section and `control_impact`.
-- `2026-12-17-o23-line-mutants.txt`: 32 mutants (spec 8's five, candidate 1's 16, five for the grafts and six for
-  repair round 1), each killed by the new tests, with the script that makes them.
+- `2026-12-17-o23-line-mutants.txt`: 39 mutants (spec 8's five, candidate 1's 16, five for the grafts, six for
+  repair round 1 and seven for repair round 2), each killed by the new tests, with the script that makes them.
 - `2026-12-17-o23-line-repair-1.txt`: repair round 1, the other offer's verdict: the finding, the tests red on
   551d209, the verifier's reproduction rerun, and the tests this branch had added that changed.
+- `2026-12-17-o23-line-repair-2.txt`: repair round 2, the words of the move: the finding, the tests red on f6b61a2,
+  the check on saved answers failing repair round 1's words and passing the new ones, and the tests that changed.
 - `2026-12-17-o23-line-no-share.txt`: the sweep above.
 - `2026-12-17-c26-repro.txt`: C26 on 0752150.
 - `2026-12-17-o23-line-gate.txt`: the full gate.

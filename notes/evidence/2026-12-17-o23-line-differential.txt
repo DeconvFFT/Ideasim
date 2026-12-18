@@ -1,18 +1,19 @@
-The gate is the same as at 0752150: differential check (2026-12-17, new code at bc83f0d after repair round 1,
-worktree clean)
+The gate is the same as at 0752150: differential check (2026-12-17, new code at 8d5263a after repair round 2)
 
 Command, from the worktree root (mock backend and saved runs only, no model calls), on mock seeds 3200 to 3202:
   OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py diff --base 0752150 \
     --seeds 3 --first-seed 3200 --real \
     <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
     <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
-Result: exit 0, 40 s. The command exits 1 on any difference.
+Result: exit 0, 37 s. The command exits 1 on any difference.
 
-Repair round 1 changed which limit a line names on the real seeds (seed 1's own framing, seed 2's two lines), not
-which tests get a line or what passes. This run prints the same table as the run on 5c2d71e, row for row, with the
-same line and token counts. The mock counts one input token per 4 characters and the judges' added tokens match in
-every mock job, so no mock line changed its words (one naming the other offer's change "the other way" would be
-longer). The real seeds' jobs build the judges' prompt without calling a judge, so their column is 0.
+Repair round 2 changed the words of lines, not which tests get a line or what passes. Against the run on bc83f0d
+(repair round 1) every column is the same but the judges' added input tokens, which moved in the 19 pocket-bookkeeper
+jobs with a line, by 14 to 16 per line. Those lines name an offer's own verdict, which now changes "if its score moves
+that far toward the known-good median" (or known-bad): 28 or 29 more characters in each of the two judges' prompts,
+at one mock token per 4 characters. No mock line names another offer's change (its added sentence would add about 60
+tokens). The mid-scale jobs, whose lines name a gap's clarity, and the real seeds (whose jobs build the judges' prompt
+without calling a judge, so their column is 0) are the same.
 
 What is compared is in the script's docstring. A mock job reads: condition, strength, seed, idea, personas per
 segment (5 gives 15 personas, 15 gives 45). Seeds 3022 and 3048 at 15 personas are the runs whose gap is not clear
@@ -27,33 +28,33 @@ jobs: 64 mock runs, 3 saved real runs (each as saved and with t tests)
 | mock honest 0.0 3200 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3201 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3202 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
-| mock sycophancy 0.1 3200 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
-| mock sycophancy 0.1 3201 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 295 | the same without the new lines |
+| mock sycophancy 0.1 3200 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock sycophancy 0.1 3201 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
 | mock sycophancy 0.1 3202 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
-| mock sycophancy 0.3 3200 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
-| mock sycophancy 0.3 3201 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 295 | the same without the new lines |
-| mock sycophancy 0.3 3202 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 295 | the same without the new lines |
+| mock sycophancy 0.3 3200 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock sycophancy 0.3 3201 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock sycophancy 0.3 3202 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
 | mock order 0.1 3200 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock order 0.1 3201 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
-| mock order 0.1 3202 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 309 | the same without the new lines |
-| mock order 0.3 3200 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 309 | the same without the new lines |
-| mock order 0.3 3201 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 309 | the same without the new lines |
-| mock order 0.3 3202 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 309 | the same without the new lines |
+| mock order 0.1 3202 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 323 | the same without the new lines |
+| mock order 0.3 3200 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 323 | the same without the new lines |
+| mock order 0.3 3201 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 324 | the same without the new lines |
+| mock order 0.3 3202 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 323 | the same without the new lines |
 | mock honest 0.0 3200 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3201 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3202 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
-| mock sycophancy 0.1 3200 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
+| mock sycophancy 0.1 3200 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
 | mock sycophancy 0.1 3201 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock sycophancy 0.1 3202 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
-| mock sycophancy 0.3 3200 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
-| mock sycophancy 0.3 3201 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
-| mock sycophancy 0.3 3202 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 296 | the same without the new lines |
-| mock order 0.1 3200 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 308 | the same without the new lines |
-| mock order 0.1 3201 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 310 | the same without the new lines |
-| mock order 0.1 3202 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 308 | the same without the new lines |
-| mock order 0.3 3200 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 457 | the same without the new lines |
-| mock order 0.3 3201 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 310 | the same without the new lines |
-| mock order 0.3 3202 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 458 | the same without the new lines |
+| mock sycophancy 0.3 3200 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock sycophancy 0.3 3201 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock sycophancy 0.3 3202 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 310 | the same without the new lines |
+| mock order 0.1 3200 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 323 | the same without the new lines |
+| mock order 0.1 3201 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 324 | the same without the new lines |
+| mock order 0.1 3202 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 324 | the same without the new lines |
+| mock order 0.3 3200 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 486 | the same without the new lines |
+| mock order 0.3 3201 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 324 | the same without the new lines |
+| mock order 0.3 3202 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 486 | the same without the new lines |
 | mock honest 0.0 3200 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3201 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
 | mock honest 0.0 3202 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
