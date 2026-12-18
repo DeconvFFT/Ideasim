@@ -290,3 +290,12 @@
   items, mostly the outcome question's dates and README self-contradictions; recorded in the frame, section 12. Not
   frozen: `freeze` waits for the owner. Also `.ui-smells-ignore` (`private/`, `runs/`) at the owner's yes; the
   whole-repo scan still times out on the 4 GB `models/` folder, proposed as a third line.
+- 2026-12-18, merge of o23-copy (6c822b1, rounds 1 to 3 of the O23 line's copy). Round 3 passed its fresh verifier:
+  control_impact identical to ef8ccbb's on 70 jobs (its own seeds 4310 to 4312 and the three real seeds, a planted
+  +0.01 caught), every named move redone by its own reader, each answer a bold sub-item under its failed test,
+  every test file that existed at 22ffaf6 unedited. The copy audit raised new findings each round (13, 13, 15), so the
+  work stopped at the 3-round rule; round 3's audit is in `notes/evidence/2026-12-18-o23-line-copy-r3-audit.txt`,
+  its eight high or medium findings are C31 and C32 (the writer's summary contradicting the controls on real seed 1,
+  older than O23; the layout the brief and the audit disagree on, which is the owner's call). ui-smells scan of the
+  changed files: 0 candidates. Gate on 6c822b1: 1,639 passed, exit 0
+  (`notes/evidence/2026-12-18-merge-o23-copy-gate.txt`).
