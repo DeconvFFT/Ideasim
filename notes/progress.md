@@ -216,3 +216,11 @@
   built 155 probe items with split seed 20261217, backed up to the owner's private repository. No model was called.
   The leak probe is estimated at $3.0 to $3.5 for 3 models (`notes/backtest/crates-frame.md`, "Build record") and
   waits for the owner's yes, as the frame asks; `final` runs after it.
+- 2026-12-18, the O23 line merged into the working branch (bdebefb). Its last independent verifier passed it after
+  review repair 3 (differential 70 jobs, 0 differ; 5 of 5 spec mutants killed; 0 false "no" against its own oracle
+  under the line's constant-shift reading). Gate on the merge: 1,482 passed, exit 0
+  (`notes/evidence/2026-12-18-merge-o23-gate.txt`). ui-smells scan of the changed files: 0 candidates. The same
+  verifier measured C27: scaled to its far bound, real seed 1's own per-persona shift ends the clear lead at 0.1879,
+  below the far bound 0.2153, so that seed's only "no" holds under the constant reading only; on a 3-arm mock fixture
+  6 of 7 "no" lines checked fall the same way (`notes/evidence/2026-12-18-o23-c27-persona-shift.txt`). The fix is
+  the owner's call (C27).
