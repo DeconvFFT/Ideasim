@@ -197,8 +197,9 @@ def _key(n: dict) -> tuple:
 
 
 def _stated(c: dict) -> tuple:
-    """A clause as its sentence states it, margin aside: its result, the size and who moves."""
-    return c["key"], c["limit"]["at"], c["limit"].get("other_way")
+    """A clause as its sentence states it, margin aside: its result, the size and, for a pair, who moves (a verdict's
+    sentence moves its own offer, whoever's test holds it to it)."""
+    return c["key"], c["limit"]["at"], None if c["kind"] == "verdict" else c["limit"].get("other_way")
 
 
 def _order(r: dict, far: float) -> dict:
