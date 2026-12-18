@@ -292,6 +292,16 @@ def test_a_flag_names_the_result_it_could_change_and_says_when_the_ranking_holds
                           "that ends a's clear lead over b (control failed: order_wording)")
 
 
+
+def test_a_worst_case_that_reaches_a_size_exactly_is_as_large_as_it_on_the_flag_and_in_the_summary():
+    (a,) = _said("ranking at risk")
+    assert "(reached exactly)" in a["line"]
+    assert a["flag"] == ("Ranking could flip: order/wording worst-case shift 0.40 points, as large as the 0.40-point "
+                         "move that swaps a and b (control failed: order_wording)")
+    assert a["sentence"] == ("The order/wording shift could swap a and b (worst case 0.40 points, as large as the "
+                             "0.40-point move that does it).")
+
+
 # --- in report.md, from report.build ------------------------------------------------------------------------------
 
 EFFECT = {"framing_flip": "framing effect", "order_wording": "order/wording effect"}
