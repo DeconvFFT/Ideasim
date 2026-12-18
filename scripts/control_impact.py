@@ -12,8 +12,10 @@ real: the line for each failed framing or order test of a saved run. The tests a
   notes/control_rules_t.json (part C); and a check on the saved answers: report.build's paired comparison and each
   verdict redone with the offers' scores moved by the far bound, the tested offer and the other offer of a pair in
   opposite directions both ways (a pair without the tested offer, one of its offers alone), and which statement
-  changes. Exits 1 if a "no" changes a statement, a "yes" changes none within rounding, the redone
-  comparison differs from the report's, or O23's answer differs from part C.
+  changes; and the move the line names, applied just past the nearest limit (named_move). Exits 1 if a "no" changes a
+  statement, a "yes" changes none within rounding, the line does not state the move named_move applies or that move
+  does not change the statement the line names, the redone comparison differs from the report's, or O23's answer
+  differs from part C.
 mock: one mock run with a planted bias, end to end, and the Controls section of the report.md it wrote.
 sweep: how often a failed test's line answers "no", by persona count and bias size, on mock runs.
 diff: the gate is the same as at <commit>. The same jobs run on that commit's code (exported with git archive, this
@@ -150,6 +152,57 @@ def _changed(before: dict[str, str], after: dict[str, str]) -> list[str]:
             if now.split(" [")[0] != before[key.split(", ")[0]].split(" [")[0]]
 
 
+def _leads(rep: dict, arms: dict, a: str, b: str) -> tuple[str, bool]:
+    """Which of a and b report.build would rank first on these scores, and whether their gap is clear: the offers
+    ranked by mean at 4 decimals, then name, and the pair compared by stats.paired_diff at the seed of its places."""
+    names = sorted(arms, key=lambda k: (-round(float(arms[k].mean()), 4), k))
+    i, j = sorted((names.index(a), names.index(b)))
+    top, low = names[i], names[j]
+    d = stats.paired_diff(arms[top], arms[low], seed=int(rep["seed"]) * 1000 + 100 + i * 10 + j)
+    return top, bool(d.lo > 0)
+
+
+def named_move(rep: dict, arms: dict, near: dict, text: str, size: float) -> tuple[bool, list[str]]:
+    """The move the line `text` names for its nearest limit `near`, applied to the saved answers at `size`: a verdict
+    with its offer alone, toward the median the line names; a gap with its two offers in opposite directions, or,
+    held for another offer (other_way), with that offer alone, each both ways. True when the line states that move
+    and the statement it names changes under it (for a gap, one way or the other). The readings, one per move."""
+    kb = rep["controls"]["results"]["known_bad_reference"]
+    other = near.get("other_way")
+    if near["change"] == "verdict":
+        (x,) = near["offers"]
+        good = near["median"] == "known-good"
+        med = float(kb["good_median" if good else "bad_median"])
+        m = float(arms[x].mean())
+        step = size if med > m else -size
+        word = ((lambda v: "LEAN YES" if v > med else "NO") if good else
+                (lambda v: "below the known-bad median" if v < med else "not below the known-bad median"))
+        phrase = f"{x}'s verdict changes if its score moves that far toward the {near['median']} median"
+        reads = [f"{x} {'up' if step > 0 else 'down'} alone, toward the {near['median']} median {med:.4f}: "
+                 f"{word(m)} -> {word(m + step)} [mean {m:.4f} -> {m + step:.4f}]"]
+        changed = word(m) != word(m + step)
+    else:
+        a, b = near["offers"]
+        moves = ([({other: s}, f"{other} {'up' if s > 0 else 'down'} alone") for s in (1, -1)] if other else
+                 [({a: s, b: -s}, f"{a} {'up' if s > 0 else 'down'} and {b} {'down' if s > 0 else 'up'}")
+                  for s in (1, -1)])
+        phrase = (f"if {other}'s score alone moves that far" if other else
+                  "if their scores move that far in opposite directions")
+
+        def says(scores):
+            top, clear = _leads(rep, scores, a, b)
+            return (f"{top} ranks first" if near["change"] == "order" else
+                    f"{top} clearly ahead" if clear else "not clear")
+
+        before, reads, changed = says(arms), [], False
+        for move, how in moves:
+            after = says({k: v + move.get(k, 0) * size for k, v in arms.items()})
+            changed |= after != before
+            reads.append(f"{how}: {before} -> {after}")
+    stated = phrase in text
+    return stated and changed, reads + ([] if stated else [f"the line does not state this move (\"{phrase}\")"])
+
+
 def _as_reported(rep: dict, before: dict[str, str]) -> bool:
     """The comparison and verdicts redone on the saved answers are the report's own, to 4 decimals."""
     same = True
@@ -223,6 +276,14 @@ def real_main(argv: list[str]) -> int:
                 for c in just_over or ["nothing changes"]:
                     print(f"    at {abs(far) + 0.01:.4f} (within the line's rounding), {c}")
             print("    " + ("agrees with the line" if right else "DISAGREES with the line"))
+            size = near["at"] + 2e-4
+            named, reads = named_move(rep, arms, near, impact.line(e), size)
+            ok &= named
+            print(f"  The move the line names, just past its nearest limit ({size:.4f}, past the report's rounding to "
+                  f"4 decimals), on the saved answers:")
+            for r in reads:
+                print(f"    {r}")
+            print("    " + ("changes what the line names" if named else "DISAGREES with the line"))
         print()
     return 0 if ok else 1
 

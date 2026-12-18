@@ -16,12 +16,17 @@ A limit is the smallest shift of an offer's score at which one thing the report 
   median ("also below the known-bad median").
 So a pair's limit is min(|diff|, |lo|, |hi|) / 2. Opposite shifts are the worst case: a test measures the bias on one
 offer, and the line must never say "no" when the other offer could carry the same bias the other way
-(notes/control_rules.md, "The line under each failed test"). That other offer then moves as far as the tested one, so
-what the report states about it counts too, marked `other_way`: its verdict, at its own distance from each median,
-and its gaps to offers that did not move, at their full size (one offer moving alone moves a gap by its size). A
-failed test could change something when the far end of its interval (the bound farther from 0) reaches the nearest
-limit of the offer it tested. The reference probe is not one of the run's offers and stands in for all of them, so
-it takes the nearest limit of any offer.
+(notes/control_rules.md, "The line under each failed test"). That other offer can move as far as the tested one, in
+either direction, so what the report states about it counts too, marked `other_way` (the offer that moves): its
+verdict, at its own distance from each median, and its gaps to offers that did not move, at their full size (one
+offer moving alone moves a gap by its size). A failed test could change something when the far end of its interval
+(the bound farther from 0) reaches the nearest limit of the offer it tested. The reference probe is not one of the
+run's offers and stands in for all of them, so it takes the nearest limit of any offer.
+
+A limit is a size, not a direction: which way a report's score is off is not known from the sign of a test's shift.
+So the line names the move that reaches a limit without tying it to that sign: a verdict changes when its offer
+moves that far toward the median, a pair's ranks or clarity when its two offers move that far in opposite
+directions, and a gap between two other offers when one of them moves that far alone.
 
 O23 measured this as rule M1 (notes/control_rules.md, "Margin rules measured") with clear gaps only, at half the gap.
 scripts/control_rules_experiment.py keeps that rule through limits(o23=True) and takes its arithmetic from here.
@@ -90,7 +95,7 @@ def target_limits(target: str, limits: dict[str, list]) -> list:
 
 def nearest(target: str, limits: dict[str, list]) -> dict:
     """The nearest limit a tested offer is held to. On a tie an offer's own statement comes before the same statement
-    held for another offer (other_way), so the probe's line says "if its score moves", not "the other way"."""
+    held for another offer (other_way), so the probe's line names an offer's own change, not another offer's."""
     return min(target_limits(target, limits), key=lambda x: (x["at"], "other_way" in x))
 
 
@@ -143,12 +148,14 @@ def of_report(rep: dict) -> list[dict]:
 
 
 def line(e: dict) -> str:
-    """An entry of of_report as the sentence report.md shows under the failed control. When the nearest change is a
-    gap's clarity and the far bound is short of swapping the two offers, the line says the ranks would hold. A "no"
-    ends by saying that the control still fails: the answer is a reading aid, not a pass."""
+    """An entry of of_report as the sentence report.md shows under the failed control. It names the move that reaches
+    the limit, in no direction the limit does not hold (module docstring). When the nearest change is held for another
+    offer, the line says why that offer counts. When the nearest change is a gap's clarity and the far bound is short
+    of swapping the two offers, the line says the ranks would hold. A "no" ends by saying that the control still
+    fails: the answer is a reading aid, not a pass."""
     n = e["nearest"]
     names, other = " and ".join(n["offers"]), n.get("other_way")
-    move = (f"if {other}'s score moves that far the other way" if other
+    move = (f"if {other}'s score alone moves that far" if other
             else "if their scores move that far in opposite directions")
     if n["change"] == "order":
         what = (f"{names} swap ranks {move} ({'their' if other else 'half of their'} {n['gap']:.2f} gap"
@@ -158,14 +165,16 @@ def line(e: dict) -> str:
         what = (f"the difference between {names}, {now}, {then} {move} (its 95% interval is "
                 f"{n['ci'][0]:.2f} to {n['ci'][1]:.2f})")
     else:
-        what = (f"{names}'s verdict changes if its score moves that far{' the other way' if other else ''} (mean "
+        what = (f"{names}'s verdict changes if its score moves that far toward the {n['median']} median (mean "
                 f"{n['mean']:.2f}, {n['median']} median {n['value']:.2f})")
     ranks = (f" Their ranks would still hold at {abs(e['far_bound']):.2f}: they swap only at {n['swap_at']:.2f}."
              if n["change"] == "clear" and not reaches(e["far_bound"], n["swap_at"]) else "")
+    why = (f" The line counts {other} because an offer compared with {e['target']} can carry a shift as large, in "
+           "either direction." if other else "")
     probe = (" A reference probe stands in for every offer, so the nearest change of any offer counts."
              if e["target"].startswith(PROBE) else "")
     return (f"{e['control']}, {e['target']}, {e['test']}: {QUESTION} "
             f"{'Yes' if e['could_change'] else 'No'}. The shift is {e['shift']:+.2f}, and {e['far_bound']:+.2f} at "
             f"the far end of its {100 * e['level']:.4g}% interval. "
-            f"That {'reaches' if e['could_change'] else 'is short of'} {n['at']:.2f}, where {what}.{ranks}{probe}"
+            f"That {'reaches' if e['could_change'] else 'is short of'} {n['at']:.2f}, where {what}.{ranks}{why}{probe}"
             + ("" if e["could_change"] else " The control still fails."))
