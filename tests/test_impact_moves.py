@@ -513,3 +513,39 @@ def test_on_random_reports_of_three_offers_a_later_part_names_only_new_results_a
         (line,) = _check(_scores(means, sd, n=60, seed=case), _controls(good, round(good - 0.5, 4), framing=framing))
         several += len(_parts(line)[1]) > 1
     assert several >= 5, several
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_real_seed_1_s_order_line_gives_the_verdict_the_framing_line_states_only_by_its_margin(sign):
+    """Seed 1: framing fails on self-serve (worst case 0.22, a no) and order on the probe (0.41). Both are held to
+    done-for-you's LEAN YES at 0.24, the framing test as the other offer's, the probe as done-for-you's own: the
+    same sentence but for its margin, so the order line gives it by name and margin only (_check)."""
+    controls = _controls(2.4065, 2.117, framing={"self-serve": {"own": _failed(sign * 0.2153, 0.9875),
+                                                                "competitor": {"passed": True}}},
+                         order={PROBE: _failed(sign * 0.4078)})
+    framing, order = _check(_scores(SEED1, SD), controls)
+    assert "done-for-you's LEAN YES turns NO only if its score falls 0.24 points (0.02 to spare)." in framing
+    assert "done-for-you's LEAN YES (exceeded by 0.17)" in order and "turns NO" not in order
+
+
+def test_on_random_reports_with_two_controls_on_different_targets_no_sentence_is_stated_twice():
+    """Two or three offers; framing fails on one target and order on another (an offer or the probe), at random far
+    bounds: the order line states nothing the framing line states at the same size and move (_check)."""
+    shared = 0
+    for case in range(40):
+        rng = np.random.default_rng(3000 + case)
+        names = ["a", "b", "c"][:int(rng.integers(2, 4))]
+        means, mean = {}, float(rng.uniform(2.5, 4.0))
+        for k in names:
+            means[k], mean = round(mean, 4), mean - float(rng.uniform(0.02, 0.6))
+        good = round(means[names[-1]] + float(rng.uniform(-0.2, 0.4)), 4)
+        first, second = (str(t) for t in rng.choice(names + [PROBE], size=2, replace=False))
+        far = [float(rng.choice([-1, 1]) * rng.uniform(0.02, 0.6)) for _ in range(2)]
+        controls = _controls(good, round(good - 0.5, 4),
+                             framing={first: {"own": _failed(far[0], 0.9875), "competitor": {"passed": True}}},
+                             order={second: _failed(far[1])})
+        sd = {k: float(rng.uniform(0.05, 0.5)) for k in names}
+        lines = _check(_scores(means, sd, n=60, seed=case), controls)
+        assert len(lines) == 2
+        shared += "Against the sizes given for the framing shift: " in lines[1]
+    assert shared >= 10, shared
