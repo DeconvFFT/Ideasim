@@ -135,7 +135,8 @@ def saved_statements(rep: dict, arms: dict, held: set[str], size: float) -> dict
                 d = stats.paired_diff(arms[a] - da * size, arms[b] + db * size,
                                       seed=int(rep["seed"]) * 1000 + 100 + i * 10 + j)
                 key = f"{a} over {b}" + (f", {how}" if size else "")
-                out[key] = (f"{a if d.estimate >= 0 else b} ranks first, {'clear' if d.lo > 0 else 'not clear'} "
+                clear = d.lo > 0 if d.estimate >= 0 else d.hi < 0  # report.build compares the leader to the other
+                out[key] = (f"{a if d.estimate >= 0 else b} ranks first, {'clear' if clear else 'not clear'} "
                             f"[diff {d.estimate:+.4f}, 95% CI {d.lo:+.4f} to {d.hi:+.4f}]")
     for k in names:
         for sign in signs:

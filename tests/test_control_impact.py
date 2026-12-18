@@ -190,3 +190,13 @@ def test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_betwee
                         "shift": 0.06, "far_bound": 0.1, "level": 0.975, "could_change": True, "nearest": near})
     ok, reads = ci.named_move(rep, arms, near, text, 0.0502)
     assert ok and any("c ranks first" in r for r in reads), reads
+
+
+def test_the_check_on_saved_answers_reads_a_swapped_pair_s_clarity_with_the_new_leader_first():
+    """x leads y by 1.0. Moved 1.0 each the opposite way, y leads by 1.0 with an interval well above 0: report.build,
+    ranking y first, would call that gap clear. Real seed 1's probe check at 0.4078 is such a case (done-for-you
+    first by 0.1546, 95% CI -0.2807 to -0.0285)."""
+    arms = _scores({"x": 3.0, "y": 2.0})
+    rep = _saved(arms, good=10.0, bad=-10.0)
+    after = ci.saved_statements(rep, arms, {"x"}, 1.0)
+    assert after["x over y, x down and y the other way"].startswith("y ranks first, clear ["), after
