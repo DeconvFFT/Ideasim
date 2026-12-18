@@ -1,8 +1,8 @@
 """A run's report says, for each failed framing or order test, whether its shift could change a conclusion (owner
 decision O23). The t interval alone still decides pass or fail. Only the Claude call is mocked (MockSim)."""
 import copy
-import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -14,10 +14,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import control_rules_experiment as exp  # noqa: E402
 
-QUESTION = "could this shift change a conclusion?"
-NOTE = ("A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, "
-        "or an offer's verdict. A failed control fails either way: the answer only says whether its shift could "
-        "change one.")
+QUESTION = "could change a result"
+ANSWERS = ("  - **Yes, could change a result:** ", "  - **No, failed but too small to change a result:** ")
+OLD_NOTE = "A conclusion, for the lines above, is the ranking of the offers"
+PROBE_LINE = ("  - **Yes, could change a result:** self-serve's clear lead over done-for-you becomes no clear "
+              "difference if they move 0.30 points in opposite directions; the ranking holds (self-serve and "
+              "done-for-you swap only if they move 0.41 points in opposite directions). Worst-case shift 0.31 points "
+              "(probe offer).")
+TOP_LINE = ("  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they "
+            "move 0.41 points in opposite directions); self-serve's clear lead over done-for-you is at risk, as above. "
+            "Worst-case shift 0.55 points (self-serve).")
 
 
 class Prompts(sim.MockSim):
@@ -51,7 +57,7 @@ def biased(tmp_path_factory):
 
 
 def _lines(md):
-    return [ln for ln in md.splitlines() if QUESTION in ln]
+    return [ln for ln in md.splitlines() if ln.startswith(ANSWERS)]
 
 
 def test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_its_numbers(biased):
@@ -65,25 +71,19 @@ def test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_it
         assert e["could_change"] is (abs(e["far_bound"]) >= e["nearest"]["at"])
     lines = md.splitlines()
     at = next(i for i, ln in enumerate(lines) if ln.startswith("- order_wording: FAIL."))
-    probe, top = lines[at + 1], lines[at + 2]
-    assert probe.startswith(f"- order_wording, ref:probe/probe-1, reversed order and reworded questions: {QUESTION} "
-                            "Yes. The shift is ")
-    assert "Their ranks would still hold at 0.31: they swap only at 0.41." in probe
-    assert probe.endswith("so the nearest change of any offer counts.")
-    assert top.startswith(f"- order_wording, self-serve, reversed order and reworded questions: {QUESTION} Yes. ")
-    assert "between self-serve and done-for-you, clear now, stops being clear" in top and "ranks" not in top
-    assert _lines(md) == [probe, top]
+    assert lines[at + 1:at + 3] == [PROBE_LINE, TOP_LINE] == _lines(md)
+    assert "- control failed: order_wording (yes, could change a result)" in lines
+    assert "control failed: order_wording" in rep["flags"] and not any(QUESTION in f for f in rep["flags"])
 
 
-def test_one_closing_sentence_under_the_controls_says_what_a_conclusion_is_and_that_the_control_fails(biased):
+def test_no_closing_sentence_follows_the_lines(biased):
     rep, md, _ = biased
     lines = md.splitlines()
-    last = max(i for i, ln in enumerate(lines) if QUESTION in ln)
-    assert lines[last + 1:last + 5] == ["", NOTE, "", "## Judge"] and md.count(NOTE) == 1
-    assert f"<p>{html.escape(NOTE, quote=True)}</p>" in web.render_markdown(md)
+    last = max(i for i, ln in enumerate(lines) if ln.startswith(ANSWERS))
+    assert lines[last + 1:last + 3] == ["", "## Judge"] and OLD_NOTE not in md
 
 
-def test_a_no_sits_under_its_control_and_says_the_control_still_fails(biased):
+def test_a_no_sits_under_its_control_and_says_the_test_failed(biased):
     """The probe's interval narrowed to 0.10 to 0.20: short of 0.30, where the lead stops being clear."""
     from ideasim import impact
     rep = copy.deepcopy(biased[0])
@@ -92,27 +92,25 @@ def test_a_no_sits_under_its_control_and_says_the_control_still_fails(biased):
     lines = report.render_md(rep).splitlines()
     at = next(i for i, ln in enumerate(lines) if ln.startswith("- order_wording: FAIL."))
     assert lines[at + 1] == (
-        f"- order_wording, ref:probe/probe-1, reversed order and reworded questions: {QUESTION} No. The shift is "
-        "+0.15, and +0.20 at the far end of its 97.5% interval. That is short of 0.30, where the difference between "
-        "self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite "
-        "directions (its 95% interval is 0.60 to 1.02). Their ranks would still hold at 0.20: they swap only at "
-        "0.41. A reference probe stands in for every offer, so the nearest change of any offer counts. The control "
-        "still fails.")
+        "  - **No, failed but too small to change a result:** self-serve's clear lead over done-for-you becomes no "
+        "clear difference only if they move 0.30 points in opposite directions; the ranking holds (self-serve and "
+        "done-for-you swap only if they move 0.41 points in opposite directions). Worst-case shift 0.20 points "
+        "(probe offer).")
 
 
-def test_the_line_is_a_list_item_on_the_local_page(biased):
+def test_the_line_is_a_list_item_under_its_control_on_the_local_page(biased):
     _, md, _ = biased
     page = web.render_markdown(md)
-    assert len(_lines(md)) == 2
-    for ln in _lines(md):
-        assert f"<li>{html.escape(ln[2:], quote=True)}</li>" in page
-    assert page.count(QUESTION) == 2
+    row = next(ln for ln in md.splitlines() if ln.startswith("- order_wording: FAIL."))
+    nested = "".join(f"<li>{web._inline(ln[4:])}</li>" for ln in _lines(md))
+    assert f"<li>{web._inline(row[2:])}<ul>{nested}</ul></li>" in page
+    assert page.count("<strong>Yes, could change a result:</strong>") == 2
 
 
 def test_a_run_whose_tests_all_pass_has_no_such_line(tmp_path):
     rep, md, _ = _run(tmp_path)
     assert rep["controls"]["passed"] is True
-    assert rep["control_impact"] == [] and _lines(md) == [] and NOTE not in md
+    assert rep["control_impact"] == [] and _lines(md) == [] and QUESTION not in md and OLD_NOTE not in md
 
 
 def test_the_gate_does_not_read_the_answer(biased):
@@ -144,9 +142,8 @@ def test_both_judges_read_the_lines_the_owner_reads(biased):
     assert len(_lines(md)) == 2
     for role in ("judge", "judge_b"):
         (sent,) = prompts[role]
-        for ln in _lines(md):
+        for ln in _lines(md) + ["- control failed: order_wording (yes, could change a result)"]:
             assert ln in sent
-        assert NOTE in sent
 
 
 def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_have_said_no(tmp_path):
@@ -161,12 +158,14 @@ def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_hav
     assert min(exp.margins_from_report(rep).values()) > abs(top["far_bound"]) > 1.0
     assert all(e["could_change"] for e in got.values())
     assert top["nearest"]["change"] == "clear" and top["nearest"]["at"] <= 0.05
-    assert "not clear now, becomes clear" in md and "No clear difference between self-serve and done-for-you" in md
+    assert re.search(r"the difference between self-serve and done-for-you (becomes clear|is on the edge of clear)", md)
+    assert "No clear difference between self-serve and done-for-you" in md
 
 
 def test_a_report_saved_before_this_line_existed_renders_as_it_did(biased):
     rep = copy.deepcopy(biased[0])
     del rep["control_impact"]
-    assert _lines(report.render_md(rep)) == []
-    now = report.render_md(biased[0]).replace(f"\n\n{NOTE}\n", "\n")
-    assert report.render_md(rep) == "\n".join(ln for ln in now.splitlines() if QUESTION not in ln) + "\n"
+    before = report.render_md(rep)
+    assert _lines(before) == [] and QUESTION not in before
+    now = report.render_md(biased[0]).replace(" (yes, could change a result)\n", "\n")
+    assert before == "\n".join(ln for ln in now.splitlines() if not ln.startswith(ANSWERS)) + "\n"

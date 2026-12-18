@@ -1,6 +1,7 @@
-"""scripts/control_impact.py makes the evidence for the report's "could this shift change a conclusion?" line:
-the lines of saved runs, and the check that the gate is what it was at a base commit. These tests hold that the check
-can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked (MockSim)."""
+"""scripts/control_impact.py makes the evidence for the report's "could change a result" line: the lines of saved
+runs, and the check that the gate and the answers are what they were at a base commit. These tests hold that the
+check can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked
+(MockSim)."""
 import copy
 import json
 import sys
@@ -21,21 +22,30 @@ def new():
     """What `observe` sees of one mock run with this checkout's code: 45 personas, a 0.1 order bias, two lines."""
     out = ci.mock_run("order", 0.1, 3001, ci.MID_SCALE, 15)
     assert len(out["report"]["control_impact"]) == 2
-    return {**out, "checks": judge.code_checks(out["report"])}
+    return ci.observation(out["report"], out["md"], out["prompts"], True)
 
 
-def _base(new):
-    """The same run as code without the line would have left it."""
-    lines = {f"- {impact.line(e)}" for e in new["report"]["control_impact"]}
+def _base(new, answers=True):
+    """The same run as a base commit would have left it: with the same answers in other words (answers), or with no
+    line at all. Either way report.md and the judges' prompts are the same without what each code adds."""
     base = copy.deepcopy(new)
-    del base["report"]["control_impact"]
-    base["md"] = ci._without(new["md"], lines)
-    base["prompts"] = {role: [ci._without(p, lines) for p in ps] for role, ps in new["prompts"].items()}
+    if not answers:
+        del base["report"]["control_impact"]
+    base["md"], base["prompts"] = base["md_plain"], base["prompts_plain"]
     return base
 
 
-def test_a_run_that_differs_only_by_the_new_lines_compares_as_the_same(new):
-    assert ci.compare(_base(new), new) == ([], 2, 0)
+def test_the_observation_takes_out_exactly_the_lines_and_the_flags_answers(new):
+    assert new["md_plain"] == new["md_bare"] != new["md"]
+    assert "could change a result" not in new["md_plain"] and "- control failed: order_wording\n" in new["md_plain"]
+    for role in ("judge", "judge_b"):
+        (sent,), (plain,) = new["prompts"][role], new["prompts_plain"][role]
+        assert "could change a result" in sent and "could change a result" not in plain
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_run_that_differs_only_by_the_new_lines_compares_as_the_same(new, answers):
+    assert ci.compare(_base(new, answers), new) == ([], 2, 0)
 
 
 def _passes(obs):
@@ -55,9 +65,13 @@ def _other_writer_prompt(obs):
     (lambda o: o["checks"].update(controls_passed=True), "code checks"),
     (_other_writer_prompt, "writer prompt"),
     (lambda o: o["report"]["arms"][0].update(mean=1.0), "report.json"),
-    (lambda o: o.update(md=o["md"].replace("CONTROLS: FAIL", "CONTROLS: PASS")), "report.md"),
-    (lambda o: o["prompts"].update(judge=[o["prompts"]["judge"][0] + "x"]), "judge prompt"),
-    (lambda o: o["prompts"].update(judge_b=[o["prompts"]["judge_b"][0] + "x"]), "judge_b prompt"),
+    (lambda o: o.update(md_plain=o["md_plain"].replace("CONTROLS: FAIL", "CONTROLS: PASS")), "report.md"),
+    (lambda o: o["prompts_plain"].update(judge=[o["prompts_plain"]["judge"][0] + "x"]), "judge prompt"),
+    (lambda o: o["prompts_plain"].update(judge_b=[o["prompts_plain"]["judge_b"][0] + "x"]), "judge_b prompt"),
+    (lambda o: o["report"]["control_impact"][0].update(could_change=False), "control_impact"),
+    (lambda o: o["report"]["control_impact"][1]["nearest"].update(at=0.31), "control_impact"),
+    (lambda o: o["report"]["control_impact"][0].update(far_bound=0.32), "control_impact"),
+    (lambda o: o["report"]["control_impact"].reverse(), "control_impact"),
 ])
 def test_the_comparison_names_a_difference_in_the_gate_or_in_what_the_writer_and_judges_get(new, change, named):
     base = _base(new)
@@ -66,24 +80,26 @@ def test_the_comparison_names_a_difference_in_the_gate_or_in_what_the_writer_and
     assert named in diffs
 
 
-def test_a_closing_note_out_of_place_is_a_difference(new):
-    """The note is there once when a test failed, and not at all when none did."""
-    twice = copy.deepcopy(new)
-    twice["md"] = twice["md"].replace(impact.NOTE, impact.NOTE + "\n\n" + impact.NOTE)
-    assert "report.md does not hold the closing note once, and only with lines" in ci.compare(_base(new), twice)[0]
-    calm = copy.deepcopy(_base(new))
-    calm["report"]["control_impact"] = []
-    stray = copy.deepcopy(calm)
-    stray["md"] = stray["md"].replace("\n## Judge\n", f"\n{impact.NOTE}\n\n## Judge\n")
-    assert "report.md does not hold the closing note once, and only with lines" in ci.compare(calm, stray)[0]
+def test_a_line_or_a_flag_s_answer_out_of_place_is_a_difference(new):
+    """One nested line per entry, the answer on each failed control's flag, and nothing else changed in report.md."""
+    base = _base(new)
+    extra = copy.deepcopy(new)
+    extra["md"] = extra["md"].replace("\n## Judge\n", "\n  - **Yes, could change a result:** x.\n\n## Judge\n")
+    assert "report.md does not hold one nested line per entry" in ci.compare(base, extra)[0]
+    bare = copy.deepcopy(new)
+    bare["md"] = bare["md"].replace(" (yes, could change a result)", "")
+    assert "a failed control's flag does not carry its answer" in ci.compare(base, bare)[0]
+    more = copy.deepcopy(new)
+    more["md_plain"] = more["md_plain"].replace("## Judge", "## Judges")
+    assert "report.md holds more than the new lines and the flags' answers" in ci.compare(base, more)[0]
 
 
 def test_a_failed_test_without_its_line_is_a_difference(new):
     short = copy.deepcopy(new)
-    gone = short["report"]["control_impact"].pop()
-    short["md"] = ci._without(short["md"], {f"- {impact.line(gone)}"})
-    diffs, n, _ = ci.compare(_base(new), short)
+    short["report"]["control_impact"].pop()
+    diffs, n, _ = ci.compare(_base(new, answers=False), short)
     assert n == 1 and "2 failed framing or order tests but 1 lines" in diffs
+    assert "control_impact" in ci.compare(_base(new), short)[0]
 
 
 def test_a_saved_run_is_read_with_the_results_its_own_controls_gave(tmp_path):
@@ -147,13 +163,26 @@ def test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_on
 
 SEED2_NEAR = {"at": 0.1347, "change": "verdict", "offers": ["done-for-you"], "mean": 2.5018, "median": "known-good",
               "value": 2.3671, "other_way": "done-for-you"}
+SEED2_LINE = ("**Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls 0.13 points; the "
+              "ranking holds (self-serve and done-for-you swap only if they move 0.34 points in opposite directions). "
+              "Worst-case shift 0.29 points (self-serve, own framing).")
+SEED2_ORDER = ("**Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they "
+               "move 0.34 points in opposite directions); done-for-you's LEAN YES is at risk, as above. Worst-case "
+               "shift 0.40 points (self-serve).")
 
 
-def _seed2_line(near):
-    """Real seed 2's own-framing line on self-serve, with its nearest limit `near`."""
-    return impact.line({"control": "framing_flip", "test": "own framing", "target": "self-serve", "shift": -0.16,
-                        "far_bound": -0.29, "level": 0.9875, "could_change": True,
-                        "nearest": {k: impact.r2(v) if k in impact.SHOWN else v for k, v in near.items()}})
+def test_seed_2_s_lines_are_the_ones_these_checks_read():
+    """Real seed 2's two lines, from its means, gap and medians and its two failed tests on self-serve."""
+    rep = {"arms": [{"arm": "self-serve", "mean": 3.1905}, {"arm": "done-for-you", "mean": 2.5018}],
+           "pairwise": [{"a": "self-serve", "b": "done-for-you", "diff": 0.6888, "ci": [0.5454, 0.829], "clear": True}],
+           "controls": {"results": {
+               "known_bad_reference": {"good_median": 2.3671, "bad_median": 1.8797},
+               "framing_flip": {"offers": {"self-serve": {"own": {"shift": -0.1617, "lo": -0.2911, "hi": -0.0323,
+                                                                  "level": 0.9875, "passed": False}}}},
+               "order_wording": {"offers": {"self-serve": {"shift": -0.24, "lo": -0.4016, "hi": -0.08, "level": 0.975,
+                                                           "passed": False}}}}}}
+    rep["control_impact"] = impact.of_report(rep)
+    assert [text for _, text in impact.lines(rep)] == [SEED2_LINE, SEED2_ORDER]
 
 
 def test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_line_states():
@@ -162,20 +191,26 @@ def test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_lin
     move. Short of it, nothing turns."""
     arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
     rep = _saved(arms, good=2.3671, bad=1.8797)
-    text = _seed2_line(SEED2_NEAR)
-    ok, reads = ci.named_move(rep, arms, SEED2_NEAR, text, 0.1349)
+    ok, reads = ci.named_move(rep, arms, SEED2_NEAR, SEED2_LINE, 0.1349)
     assert ok and any("done-for-you down" in r and "LEAN YES -> NO" in r for r in reads), reads
-    assert not ci.named_move(rep, arms, SEED2_NEAR, text, 0.13)[0]
+    assert not ci.named_move(rep, arms, SEED2_NEAR, SEED2_LINE, 0.13)[0]
+
+
+def test_the_check_on_saved_answers_reads_as_above_from_the_line_above():
+    """Seed 2's order line says done-for-you's LEAN YES is at risk "as above": the move is the framing line's."""
+    arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
+    rep = _saved(arms, good=2.3671, bad=1.8797)
+    assert ci.named_move(rep, arms, SEED2_NEAR, SEED2_ORDER, 0.1349, earlier=SEED2_LINE)[0]
+    assert not ci.named_move(rep, arms, SEED2_NEAR, SEED2_ORDER, 0.1349)[0]
 
 
 def test_the_check_on_saved_answers_fails_a_line_that_states_another_move():
-    """Repair round 1's words, done-for-you moving "the other way" (against self-serve's negative shift: up), state a
-    move that changes nothing, so the check disagrees with that line even where the statement does change."""
+    """Repair round 1's move, done-for-you "the other way" (against self-serve's negative shift: up), in today's
+    words: done-for-you rising changes nothing, so the check disagrees with that line even where the statement does
+    change."""
     arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
     rep = _saved(arms, good=2.3671, bad=1.8797)
-    old = ("framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
-           "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if "
-           "its score moves that far the other way (mean 2.50, known-good median 2.37).")
+    old = SEED2_LINE.replace("if its score falls 0.13 points", "if its score rises 0.13 points")
     ok, reads = ci.named_move(rep, arms, SEED2_NEAR, old, 0.1349)
     assert not ok and any("the line does not state this move" in r for r in reads), reads
 
@@ -186,8 +221,8 @@ def test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_betwee
     arms = _scores({"a": 3.0, "b": 2.4, "c": 2.35})
     rep = _saved(arms, good=10.0, bad=-10.0)
     near = {"at": 0.05, "change": "order", "offers": ["b", "c"], "gap": 0.05, "clear": False, "other_way": "b"}
-    text = impact.line({"control": "order_wording", "test": "reversed order and reworded questions", "target": "a",
-                        "shift": 0.06, "far_bound": 0.1, "level": 0.975, "could_change": True, "nearest": near})
+    text = ("**Yes, could change a result:** the ranking could change (b and c swap if b alone moves 0.05 points). "
+            "Worst-case shift 0.10 points (a).")
     ok, reads = ci.named_move(rep, arms, near, text, 0.0502)
     assert ok and any("c ranks first" in r for r in reads), reads
 
