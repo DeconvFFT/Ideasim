@@ -1,8 +1,8 @@
 """A run's report says, for each failed framing or order test, whether its shift could change a conclusion (owner
 decision O23). The t interval alone still decides pass or fail. Only the Claude call is mocked (MockSim)."""
 import copy
-import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -14,10 +14,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import control_rules_experiment as exp  # noqa: E402
 
-QUESTION = "could this shift change a conclusion?"
-NOTE = ("A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, "
-        "or an offer's verdict. A failed control fails either way: the answer only says whether its shift could "
-        "change one.")
+QUESTION = "Worst-case shift"  # every answer says it
+OLD_NOTE = "A conclusion, for the lines above, is the ranking of the offers"
+DETAIL = ("ref:probe/probe-1, reversed order and reworded questions: +0.18 against an identical re-run (97.5% CI +0.05 "
+          "to +0.31), FAIL (order/wording effect); self-serve, reversed order and reworded questions: +0.37 against an "
+          "identical re-run (97.5% CI +0.20 to +0.55), FAIL (order/wording effect)")
+ROW = f"- order_wording: FAIL. Failed: {DETAIL}."
+SUB = ("  - **Could flip the ranking and end a clear lead.** Worst-case shift 0.55 points (self-serve). The ranking "
+       "could flip: self-serve and done-for-you swap if they move 0.41 points in opposite directions (exceeded by "
+       "0.14). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in "
+       "opposite directions (exceeded by 0.25).")
+FLAG = "- Could flip the ranking and end a clear lead (control failed: order_wording)"
+OPENING = ("**Failed checks:** The order and wording shift could swap self-serve and done-for-you and end "
+           "self-serve's clear lead over done-for-you (worst case 0.55 points).")
 
 
 class Prompts(sim.MockSim):
@@ -51,10 +60,13 @@ def biased(tmp_path_factory):
 
 
 def _lines(md):
-    return [ln for ln in md.splitlines() if QUESTION in ln]
+    """The answers: the sub-items of report.md."""
+    return [ln for ln in md.splitlines() if ln.startswith("  - ")]
 
 
-def test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_its_numbers(biased):
+def test_each_failed_control_gets_its_answer_under_its_row_with_the_worst_case_and_its_numbers(biased):
+    """Both order tests fail and both could change a result: the control's one answer, in a sub-item under its row,
+    speaks for the larger worst case, self-serve's; the row lists its failed results first."""
     rep, md, _ = biased
     assert rep["controls"]["results"]["order_wording"]["passed"] is False
     got = {e["target"]: e for e in rep["control_impact"]}
@@ -63,56 +75,58 @@ def test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_it
     for e in got.values():
         assert e["control"] == "order_wording" and e["nearest"]["change"] == "clear" and e["nearest"]["clear"]
         assert e["could_change"] is (abs(e["far_bound"]) >= e["nearest"]["at"])
+    assert rep["controls"]["results"]["order_wording"]["detail"] == DETAIL
+    assert _lines(md) == [SUB]
     lines = md.splitlines()
-    at = next(i for i, ln in enumerate(lines) if ln.startswith("- order_wording: FAIL."))
-    probe, top = lines[at + 1], lines[at + 2]
-    assert probe.startswith(f"- order_wording, ref:probe/probe-1, reversed order and reworded questions: {QUESTION} "
-                            "Yes. The shift is ")
-    assert "Their ranks would still hold at 0.31: they swap only at 0.41." in probe
-    assert probe.endswith("so the nearest change of any offer counts.")
-    assert top.startswith(f"- order_wording, self-serve, reversed order and reworded questions: {QUESTION} Yes. ")
-    assert "between self-serve and done-for-you, clear now, stops being clear" in top and "ranks" not in top
-    assert _lines(md) == [probe, top]
+    assert lines[lines.index(ROW) + 1] == SUB
+    assert FLAG in lines and "- control failed: order_wording" not in lines
+    assert "control failed: order_wording" in rep["flags"] and not any(QUESTION in f for f in rep["flags"])
 
 
-def test_one_closing_sentence_under_the_controls_says_what_a_conclusion_is_and_that_the_control_fails(biased):
+def test_the_summary_opens_with_the_answer_and_its_worst_case(biased):
+    _, md, _ = biased
+    assert f"\n## Summary\n\n{OPENING}\n\n" in md
+
+
+def test_no_closing_sentence_follows_the_controls(biased):
     rep, md, _ = biased
     lines = md.splitlines()
-    last = max(i for i, ln in enumerate(lines) if QUESTION in ln)
-    assert lines[last + 1:last + 5] == ["", NOTE, "", "## Judge"] and md.count(NOTE) == 1
-    assert f"<p>{html.escape(NOTE, quote=True)}</p>" in web.render_markdown(md)
+    top = lines.index("## Controls")
+    last = max(i for i, ln in enumerate(lines) if i > top and ln.startswith("- ") and "FAIL" in ln)
+    assert lines[last:last + 4] == [ROW, SUB, "", "## Judge"] and OLD_NOTE not in md
 
 
-def test_a_no_sits_under_its_control_and_says_the_control_still_fails(biased):
-    """The probe's interval narrowed to 0.10 to 0.20: short of 0.30, where the lead stops being clear."""
+def test_a_no_sits_under_its_control_s_row_and_says_once_it_is_too_small(biased):
+    """Both intervals narrowed, the probe's to 0.10 to 0.20 and self-serve's to 0.10 to 0.15: short of 0.30, where the
+    lead stops being clear. The answer speaks for the probe's, the larger."""
     from ideasim import impact
     rep = copy.deepcopy(biased[0])
-    rep["controls"]["results"]["order_wording"]["offers"]["ref:probe/probe-1"].update(shift=0.15, lo=0.1, hi=0.2)
+    offers = rep["controls"]["results"]["order_wording"]["offers"]
+    offers["ref:probe/probe-1"].update(shift=0.15, lo=0.1, hi=0.2)
+    offers["self-serve"].update(shift=0.125, lo=0.1, hi=0.15)
     rep["control_impact"] = impact.of_report(rep)
     lines = report.render_md(rep).splitlines()
-    at = next(i for i, ln in enumerate(lines) if ln.startswith("- order_wording: FAIL."))
-    assert lines[at + 1] == (
-        f"- order_wording, ref:probe/probe-1, reversed order and reworded questions: {QUESTION} No. The shift is "
-        "+0.15, and +0.20 at the far end of its 97.5% interval. That is short of 0.30, where the difference between "
-        "self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite "
-        "directions (its 95% interval is 0.60 to 1.02). Their ranks would still hold at 0.20: they swap only at "
-        "0.41. A reference probe stands in for every offer, so the nearest change of any offer counts. The control "
-        "still fails.")
+    no = ("  - **Too small to change a result.** Worst-case shift 0.20 points (measured on reference offer probe-1, "
+          "and assumed to apply to your offers). The ranking holds: self-serve and done-for-you swap only if they move "
+          "0.41 points in opposite directions (0.21 to spare). self-serve's clear lead over done-for-you becomes no "
+          "clear difference only if they move 0.30 points in opposite directions (0.10 to spare).")
+    assert _lines("\n".join(lines)) == [no] and lines[lines.index(ROW) + 1] == no
+    assert "- Too small to change a result (control failed: order_wording)" in lines
 
 
-def test_the_line_is_a_list_item_on_the_local_page(biased):
+def test_the_answer_is_nested_in_its_control_s_list_item_on_the_local_page(biased):
     _, md, _ = biased
     page = web.render_markdown(md)
-    assert len(_lines(md)) == 2
-    for ln in _lines(md):
-        assert f"<li>{html.escape(ln[2:], quote=True)}</li>" in page
-    assert page.count(QUESTION) == 2
+    assert f"<li>{web._inline(ROW[2:])}<ul><li>{web._inline(SUB[4:])}</li></ul></li>" in page
+    assert f"<li>{web._inline(FLAG[2:])}</li>" in page
+    assert page.count("<strong>Could flip the ranking and end a clear lead.</strong>") == 1
 
 
 def test_a_run_whose_tests_all_pass_has_no_such_line(tmp_path):
     rep, md, _ = _run(tmp_path)
     assert rep["controls"]["passed"] is True
-    assert rep["control_impact"] == [] and _lines(md) == [] and NOTE not in md
+    assert rep["control_impact"] == [] and _lines(md) == [] and QUESTION not in md and OLD_NOTE not in md
+    assert "**Failed checks:**" not in md and "(control failed: " not in md
 
 
 def test_the_gate_does_not_read_the_answer(biased):
@@ -139,14 +153,12 @@ def test_the_writer_is_sent_what_it_was_sent_before(biased):
     assert set(data) == {"arms", "pairwise", "claims", "controls"} and data["controls"] == rep["controls"]
 
 
-def test_both_judges_read_the_lines_the_owner_reads(biased):
+def test_both_judges_read_the_answers_the_owner_reads(biased):
     _, md, prompts = biased
-    assert len(_lines(md)) == 2
     for role in ("judge", "judge_b"):
         (sent,) = prompts[role]
-        for ln in _lines(md):
+        for ln in [ROW, SUB, FLAG, OPENING]:
             assert ln in sent
-        assert NOTE in sent
 
 
 def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_have_said_no(tmp_path):
@@ -161,12 +173,19 @@ def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_hav
     assert min(exp.margins_from_report(rep).values()) > abs(top["far_bound"]) > 1.0
     assert all(e["could_change"] for e in got.values())
     assert top["nearest"]["change"] == "clear" and top["nearest"]["at"] <= 0.05
-    assert "not clear now, becomes clear" in md and "No clear difference between self-serve and done-for-you" in md
+    assert re.search(r"[Tt]he difference between self-serve and done-for-you becomes clear|No clear difference between "
+                     r"self-serve and done-for-you, but it is on the edge of clear", md)
+    assert "No clear difference between self-serve and done-for-you" in md
 
 
 def test_a_report_saved_before_this_line_existed_renders_as_it_did(biased):
+    """Without control_impact, report.md is the one with the answers taken out: the flag, the summary's opening
+    paragraph, and the answer under the row, whose results are in the order the control wrote them."""
     rep = copy.deepcopy(biased[0])
     del rep["control_impact"]
-    assert _lines(report.render_md(rep)) == []
-    now = report.render_md(biased[0]).replace(f"\n\n{NOTE}\n", "\n")
-    assert report.render_md(rep) == "\n".join(ln for ln in now.splitlines() if QUESTION not in ln) + "\n"
+    before = report.render_md(rep)
+    assert _lines(before) == [] and QUESTION not in before
+    now = report.render_md(biased[0])
+    now = (now.replace(f"{FLAG}\n", "- control failed: order_wording\n").replace(f"{OPENING}\n\n", "")
+           .replace(f"{ROW}\n{SUB}\n", f"- order_wording: FAIL. {DETAIL}\n"))
+    assert before == now

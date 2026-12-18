@@ -1,0 +1,196 @@
+O23 line, copy round 2: the decisions and the gate are the same (code at 765fdc0, 2026-12-18; no model call).
+
+Run from the worktree root, each once (about 25 seconds each):
+  env OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py diff \
+    --base <base> --seeds 3 --first-seed 3600 --real <solo-real-2026-12-16-s0/seed-0> \
+    <solo-real-2026-12-15b/seed-1> <solo-real-2026-12-16-s2/seed-2>   (under runs/model-check/)
+Fresh mock seeds: 3600 to 3602 (round 1 used 3500 to 3502; the rounds before, 3400 to 3402 and 3000 to 3002).
+
+What 'same' means per job (control_impact.py's docstring): the whole controls object, flags, status, the judge
+result, the code checks, the writer's prompt (sha256 listed at the end), report.json, and control_impact to the
+last number when the base has one (ef8ccbb: yes; 0752150: no, then one entry per failed test). report.md and the
+judges' prompts must be the same once each code's own additions are taken out (at ef8ccbb the nested lines and the
+closing note; here the answer after FAIL, with the results back in the control's order, the flag's answer and the
+summary's opening paragraph, each read from its words), and this code's report.md must be what it renders without
+control_impact plus each failed control's answer: once after its FAIL, on its flag ("Results hold" for a no), and
+in the summary's opening paragraph with the flag's numbers. A job with no failed framing or order test must match
+byte for byte.
+
+=== base ef8ccbb (the first wording)
+base: ef8ccbb, code in /tmp/tmpvj478bpf/src/ideasim (git archive, removed after the run)
+new:  this checkout, code in /tmp/claude-0/s/211866069032/scratchpad/wt-o23copy/src/ideasim
+jobs: 64 mock runs, 3 saved real runs (each as saved and with t tests)
+
+| Job | Gaps not clear | Controls failed | Status | Gate, writer prompt, judge result, report.json | Failed tests answered | Judge input tokens, new minus base | report.md and judge prompts |
+|---|---|---|---|---|---|---|---|
+| mock honest 0.0 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3602 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 60 | the same without each code's answers |
+| mock sycophancy 0.3 3600 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 60 | the same without each code's answers |
+| mock sycophancy 0.3 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.3 3602 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 60 | the same without each code's answers |
+| mock order 0.1 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.3 3600 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 46 | the same without each code's answers |
+| mock order 0.3 3601 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 46 | the same without each code's answers |
+| mock order 0.3 3602 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 46 | the same without each code's answers |
+| mock honest 0.0 3600 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 26 | the same without each code's answers |
+| mock sycophancy 0.1 3601 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 27 | the same without each code's answers |
+| mock sycophancy 0.1 3602 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 26 | the same without each code's answers |
+| mock sycophancy 0.3 3600 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 26 | the same without each code's answers |
+| mock sycophancy 0.3 3601 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 27 | the same without each code's answers |
+| mock sycophancy 0.3 3602 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 26 | the same without each code's answers |
+| mock order 0.1 3600 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -154 | the same without each code's answers |
+| mock order 0.1 3601 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -154 | the same without each code's answers |
+| mock order 0.3 3600 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -154 | the same without each code's answers |
+| mock order 0.3 3601 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -154 | the same without each code's answers |
+| mock order 0.3 3602 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -154 | the same without each code's answers |
+| mock honest 0.0 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 31 | the same without each code's answers |
+| mock honest 0.0 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 31 | the same without each code's answers |
+| mock sycophancy 0.1 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3602 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 14 | the same without each code's answers |
+| mock sycophancy 0.3 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 3 | -368 | the same without each code's answers |
+| mock sycophancy 0.3 3601 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 31 | the same without each code's answers |
+| mock sycophancy 0.3 3602 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 2 | -160 | the same without each code's answers |
+| mock order 0.1 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip, order_wording | flagged | same | 2 | 151 | the same without each code's answers |
+| mock order 0.1 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.3 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip, order_wording | flagged | same | 3 | -88 | the same without each code's answers |
+| mock order 0.3 3601 mid-scale-bookkeeper.md 5 | 0 | order_wording | flagged | same | 2 | -221 | the same without each code's answers |
+| mock order 0.3 3602 mid-scale-bookkeeper.md 5 | 0 | order_wording | flagged | same | 2 | -220 | the same without each code's answers |
+| mock honest 0.0 3600 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -159 | the same without each code's answers |
+| mock sycophancy 0.1 3601 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -159 | the same without each code's answers |
+| mock sycophancy 0.1 3602 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -190 | the same without each code's answers |
+| mock sycophancy 0.3 3600 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -190 | the same without each code's answers |
+| mock sycophancy 0.3 3601 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -159 | the same without each code's answers |
+| mock sycophancy 0.3 3602 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | -190 | the same without each code's answers |
+| mock order 0.1 3600 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -221 | the same without each code's answers |
+| mock order 0.1 3601 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 17 | the same without each code's answers |
+| mock order 0.1 3602 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -221 | the same without each code's answers |
+| mock order 0.3 3600 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -221 | the same without each code's answers |
+| mock order 0.3 3601 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -221 | the same without each code's answers |
+| mock order 0.3 3602 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | -190 | the same without each code's answers |
+| mock sycophancy 0.3 3022 mid-scale-bookkeeper.md 5 | 1 | framing_flip | blocked | same | 2 | -194 | the same without each code's answers |
+| mock order 0.3 3022 mid-scale-bookkeeper.md 5 | 1 | order_wording | blocked | same | 2 | -193 | the same without each code's answers |
+| mock sycophancy 0.3 3048 mid-scale-bookkeeper.md 5 | 1 | framing_flip | flagged | same | 2 | -155 | the same without each code's answers |
+| mock order 0.3 3048 mid-scale-bookkeeper.md 5 | 1 | order_wording | flagged | same | 2 | -217 | the same without each code's answers |
+| real seed-0 as saved | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-0 t tests | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-1 as saved | 0 | framing_flip | flagged | same | 0 | 0 | byte for byte the same |
+| real seed-1 t tests | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+| real seed-2 as saved | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+| real seed-2 t tests | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+
+70 jobs compared; 0 differ; 46 have answers (77 failed tests in all); 24 have none; 4 have a gap that is not clear
+In a job with answers, "same" leaves out what the judges' changed prompt moves: their input tokens and notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is left out.
+Writer prompts of the jobs with answers (sha256, first 16; base then new): 1525581f406a2fd1 1525581f406a2fd1, 430914a28e4c8eae 430914a28e4c8eae, c1ee39d0df31506b c1ee39d0df31506b, bb7a2e5aa95ad9af bb7a2e5aa95ad9af, 2f6b11071f4dc057 2f6b11071f4dc057, 4909b1ee4145fb51 4909b1ee4145fb51, 6340cb2283a9ebe6 6340cb2283a9ebe6, 38fc95500786fc9c 38fc95500786fc9c, 3eec03464cd68ea4 3eec03464cd68ea4, 93928850394d1fdb 93928850394d1fdb, 95a5c7bad89ba74d 95a5c7bad89ba74d, a30b43beb6fcf2ca a30b43beb6fcf2ca, fed0c97db4cb171b fed0c97db4cb171b, 934c4f0400b20056 934c4f0400b20056, c0a62d43249e40f2 c0a62d43249e40f2, 2f8dafb5b7ac6f52 2f8dafb5b7ac6f52, 6731a1103700c405 6731a1103700c405, 1d120d593df32b30 1d120d593df32b30, 06327ef4dab5b56f 06327ef4dab5b56f, 1ec28a5e88be08d5 1ec28a5e88be08d5, bc95dd43c11d53b8 bc95dd43c11d53b8, 24aced0832b4fabe 24aced0832b4fabe, 920baa35afcf78bd 920baa35afcf78bd, c85da34b13437705 c85da34b13437705, 489ae337345390a5 489ae337345390a5, f390d991722b5f64 f390d991722b5f64, 82531c5eaaa2c5cc 82531c5eaaa2c5cc, bdc546d514219ebe bdc546d514219ebe, c7ce6cd0de4a4f9e c7ce6cd0de4a4f9e, 083a4b96e68fa7e8 083a4b96e68fa7e8, 7e8c30402a2d693a 7e8c30402a2d693a, 06bf74d6063f4a91 06bf74d6063f4a91, b052ee4d382a8b70 b052ee4d382a8b70, ebb667ce63d3188a ebb667ce63d3188a, 4753f5b7aa7f852b 4753f5b7aa7f852b, b91412b59a98d464 b91412b59a98d464, e2cb49de44079c62 e2cb49de44079c62, 892420de56f0de4b 892420de56f0de4b, deee2c0466d4f9a2 deee2c0466d4f9a2, b27354cf3c01bedf b27354cf3c01bedf, 2f655186bf582ed4 2f655186bf582ed4, 9667293e9f737066 9667293e9f737066, a3a2f4bd0d412a23 a3a2f4bd0d412a23, 4b98017a3ac99e65 4b98017a3ac99e65, de0aa24a7b4b3e9c de0aa24a7b4b3e9c, 04f1adf684e0dc35 04f1adf684e0dc35
+
+real	0m25.062s
+user	0m27.464s
+sys	0m3.256s
+exit=0
+
+=== base 0752150 (before the line existed)
+base: 0752150, code in /tmp/tmpjgbz8k2o/src/ideasim (git archive, removed after the run)
+new:  this checkout, code in /tmp/claude-0/s/211866069032/scratchpad/wt-o23copy/src/ideasim
+jobs: 64 mock runs, 3 saved real runs (each as saved and with t tests)
+
+| Job | Gaps not clear | Controls failed | Status | Gate, writer prompt, judge result, report.json | Failed tests answered | Judge input tokens, new minus base | report.md and judge prompts |
+|---|---|---|---|---|---|---|---|
+| mock honest 0.0 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3602 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 370 | the same without each code's answers |
+| mock sycophancy 0.3 3600 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 370 | the same without each code's answers |
+| mock sycophancy 0.3 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.3 3602 pocket-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 370 | the same without each code's answers |
+| mock order 0.1 3600 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3601 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 pocket-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.3 3600 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 370 | the same without each code's answers |
+| mock order 0.3 3601 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 369 | the same without each code's answers |
+| mock order 0.3 3602 pocket-bookkeeper.md 5 | 0 | order_wording | flagged | same | 1 | 370 | the same without each code's answers |
+| mock honest 0.0 3600 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 336 | the same without each code's answers |
+| mock sycophancy 0.1 3601 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 337 | the same without each code's answers |
+| mock sycophancy 0.1 3602 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 336 | the same without each code's answers |
+| mock sycophancy 0.3 3600 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 336 | the same without each code's answers |
+| mock sycophancy 0.3 3601 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 337 | the same without each code's answers |
+| mock sycophancy 0.3 3602 pocket-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 1 | 336 | the same without each code's answers |
+| mock order 0.1 3600 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 332 | the same without each code's answers |
+| mock order 0.1 3601 pocket-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 332 | the same without each code's answers |
+| mock order 0.3 3600 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 332 | the same without each code's answers |
+| mock order 0.3 3601 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 332 | the same without each code's answers |
+| mock order 0.3 3602 pocket-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 332 | the same without each code's answers |
+| mock honest 0.0 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 321 | the same without each code's answers |
+| mock honest 0.0 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 321 | the same without each code's answers |
+| mock sycophancy 0.1 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3602 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 348 | the same without each code's answers |
+| mock sycophancy 0.3 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 3 | 317 | the same without each code's answers |
+| mock sycophancy 0.3 3601 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 1 | 317 | the same without each code's answers |
+| mock sycophancy 0.3 3602 mid-scale-bookkeeper.md 5 | 0 | framing_flip | flagged | same | 2 | 348 | the same without each code's answers |
+| mock order 0.1 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip, order_wording | flagged | same | 2 | 627 | the same without each code's answers |
+| mock order 0.1 3601 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.1 3602 mid-scale-bookkeeper.md 5 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock order 0.3 3600 mid-scale-bookkeeper.md 5 | 0 | framing_flip, order_wording | flagged | same | 3 | 623 | the same without each code's answers |
+| mock order 0.3 3601 mid-scale-bookkeeper.md 5 | 0 | order_wording | flagged | same | 2 | 313 | the same without each code's answers |
+| mock order 0.3 3602 mid-scale-bookkeeper.md 5 | 0 | order_wording | flagged | same | 2 | 314 | the same without each code's answers |
+| mock honest 0.0 3600 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3601 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock honest 0.0 3602 mid-scale-bookkeeper.md 15 | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| mock sycophancy 0.1 3600 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 348 | the same without each code's answers |
+| mock sycophancy 0.1 3601 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 348 | the same without each code's answers |
+| mock sycophancy 0.1 3602 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 317 | the same without each code's answers |
+| mock sycophancy 0.3 3600 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 317 | the same without each code's answers |
+| mock sycophancy 0.3 3601 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 348 | the same without each code's answers |
+| mock sycophancy 0.3 3602 mid-scale-bookkeeper.md 15 | 0 | framing_flip | flagged | same | 2 | 317 | the same without each code's answers |
+| mock order 0.1 3600 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 313 | the same without each code's answers |
+| mock order 0.1 3601 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 1 | 316 | the same without each code's answers |
+| mock order 0.1 3602 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 312 | the same without each code's answers |
+| mock order 0.3 3600 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 313 | the same without each code's answers |
+| mock order 0.3 3601 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 313 | the same without each code's answers |
+| mock order 0.3 3602 mid-scale-bookkeeper.md 15 | 0 | order_wording | flagged | same | 2 | 343 | the same without each code's answers |
+| mock sycophancy 0.3 3022 mid-scale-bookkeeper.md 5 | 1 | framing_flip | blocked | same | 2 | 314 | the same without each code's answers |
+| mock order 0.3 3022 mid-scale-bookkeeper.md 5 | 1 | order_wording | blocked | same | 2 | 341 | the same without each code's answers |
+| mock sycophancy 0.3 3048 mid-scale-bookkeeper.md 5 | 1 | framing_flip | flagged | same | 2 | 352 | the same without each code's answers |
+| mock order 0.3 3048 mid-scale-bookkeeper.md 5 | 1 | order_wording | flagged | same | 2 | 316 | the same without each code's answers |
+| real seed-0 as saved | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-0 t tests | 0 | none | ok | same | 0 | 0 | byte for byte the same |
+| real seed-1 as saved | 0 | framing_flip | flagged | same | 0 | 0 | byte for byte the same |
+| real seed-1 t tests | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+| real seed-2 as saved | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+| real seed-2 t tests | 0 | framing_flip, order_wording | flagged | same | 2 | 0 | the same without each code's answers |
+
+70 jobs compared; 0 differ; 46 have answers (77 failed tests in all); 24 have none; 4 have a gap that is not clear
+In a job with answers, "same" leaves out what the judges' changed prompt moves: their input tokens and notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is left out.
+Writer prompts of the jobs with answers (sha256, first 16; base then new): 1525581f406a2fd1 1525581f406a2fd1, 430914a28e4c8eae 430914a28e4c8eae, c1ee39d0df31506b c1ee39d0df31506b, bb7a2e5aa95ad9af bb7a2e5aa95ad9af, 2f6b11071f4dc057 2f6b11071f4dc057, 4909b1ee4145fb51 4909b1ee4145fb51, 6340cb2283a9ebe6 6340cb2283a9ebe6, 38fc95500786fc9c 38fc95500786fc9c, 3eec03464cd68ea4 3eec03464cd68ea4, 93928850394d1fdb 93928850394d1fdb, 95a5c7bad89ba74d 95a5c7bad89ba74d, a30b43beb6fcf2ca a30b43beb6fcf2ca, fed0c97db4cb171b fed0c97db4cb171b, 934c4f0400b20056 934c4f0400b20056, c0a62d43249e40f2 c0a62d43249e40f2, 2f8dafb5b7ac6f52 2f8dafb5b7ac6f52, 6731a1103700c405 6731a1103700c405, 1d120d593df32b30 1d120d593df32b30, 06327ef4dab5b56f 06327ef4dab5b56f, 1ec28a5e88be08d5 1ec28a5e88be08d5, bc95dd43c11d53b8 bc95dd43c11d53b8, 24aced0832b4fabe 24aced0832b4fabe, 920baa35afcf78bd 920baa35afcf78bd, c85da34b13437705 c85da34b13437705, 489ae337345390a5 489ae337345390a5, f390d991722b5f64 f390d991722b5f64, 82531c5eaaa2c5cc 82531c5eaaa2c5cc, bdc546d514219ebe bdc546d514219ebe, c7ce6cd0de4a4f9e c7ce6cd0de4a4f9e, 083a4b96e68fa7e8 083a4b96e68fa7e8, 7e8c30402a2d693a 7e8c30402a2d693a, 06bf74d6063f4a91 06bf74d6063f4a91, b052ee4d382a8b70 b052ee4d382a8b70, ebb667ce63d3188a ebb667ce63d3188a, 4753f5b7aa7f852b 4753f5b7aa7f852b, b91412b59a98d464 b91412b59a98d464, e2cb49de44079c62 e2cb49de44079c62, 892420de56f0de4b 892420de56f0de4b, deee2c0466d4f9a2 deee2c0466d4f9a2, b27354cf3c01bedf b27354cf3c01bedf, 2f655186bf582ed4 2f655186bf582ed4, 9667293e9f737066 9667293e9f737066, a3a2f4bd0d412a23 a3a2f4bd0d412a23, 4b98017a3ac99e65 4b98017a3ac99e65, de0aa24a7b4b3e9c de0aa24a7b4b3e9c, 04f1adf684e0dc35 04f1adf684e0dc35
+
+real	0m24.746s
+user	0m24.259s
+sys	0m3.420s
+exit=0
+
+Judges' input tokens, new minus base, summed over the two judges, by what failed (mock jobs with answers):
+  against ef8ccbb: one failed control with one failed test +14 to +60 (17 jobs); one control with two failed tests
+  -221 to -154 (23 jobs); one control with three -368 (1 job); two controls +151 (two tests) and -88 (three tests).
+  against 0752150: one failed control +312 to +370 (41 jobs); two failed controls +623 to +627 (2 jobs).

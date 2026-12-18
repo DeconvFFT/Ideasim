@@ -152,13 +152,38 @@ def finalise(rep: dict) -> None:
     rep["status"] = "blocked" if j.get("status") == "blocked" else ("flagged" if flags else "ok")
 
 
+def _failed_first(detail: str) -> str:
+    """A control's results, the failed ones first: "Failed: ...; ... Passed: ...", each as the control wrote it."""
+    parts = detail.split("; ")
+    failed = [x for x in parts if "FAIL" in x]
+    passed = [x for x in parts if "FAIL" not in x]
+    if not failed:
+        return detail
+    return f"Failed: {'; '.join(failed)}." + (f" Passed: {'; '.join(passed)}." if passed else "")
+
+
+def _flags(flags: list[str], said: dict[str, dict]) -> list[str]:
+    """report.json's flags as report.md lists them: a failed control's flag carries its answer (impact.answers), and
+    the failed controls' flags, which finalise lists together, come in impact.risk_rank order."""
+    at = [i for i, f in enumerate(flags) if f.startswith("control failed: ")]
+    ranked = sorted((flags[i] for i in at),
+                    key=lambda f: impact.risk_rank(said.get(f.removeprefix("control failed: "))))
+    out = list(flags)
+    for i, f in zip(at, ranked):
+        name = f.removeprefix("control failed: ")
+        out[i] = said[name]["flag"] if name in said else f
+    return out
+
+
 def render_md(rep: dict) -> str:
     L = [f"# Idea Sim report: {rep['idea']['title']}", ""]
     L.append(f"Run `{rep['run_id']}`, seed {rep['seed']}, {rep['n_personas']} personas, backend {rep['backend']}. "
              f"Status: **{rep['status'].upper()}**.")
+    said = {a["control"]: a for a in impact.answers(rep)}
     if rep["flags"]:
-        L += ["", "Flags:"] + [f"- {f}" for f in rep["flags"]]
-    L += ["", "## Summary", "", rep.get("summary", ""), "", "## Ranked offers (purchase intent, 1-5)", "",
+        L += ["", "Flags:"] + [f"- {f}" for f in _flags(rep["flags"], said)]
+    L += ["", "## Summary", ""] + ([impact.summary(rep), ""] if said else [])
+    L += [rep.get("summary", ""), "", "## Ranked offers (purchase intent, 1-5)", "",
           "| Rank | Offer | Mean | 95% CI | n |", "|---|---|---|---|---|"]
     for a in rep["arms"]:
         L.append(f"| {a['rank']} | {a['arm']} | {a['mean']:.2f} | {a['ci'][0]:.2f} to {a['ci'][1]:.2f} | {a['n']} |")
@@ -186,10 +211,9 @@ def render_md(rep: dict) -> str:
     else:
         L.append("CONTROLS: " + ("PASS" if c.get("passed") else "FAIL"))
         for name, res in sorted(c["results"].items()):
-            L.append(f"- {name}: {'pass' if res['passed'] else 'FAIL'}. {res['detail']}")
-            L += [f"- {impact.line(e)}" for e in rep.get("control_impact") or [] if e["control"] == name]
-        if rep.get("control_impact"):
-            L += ["", impact.NOTE]
+            detail = _failed_first(res["detail"]) if name in said else res["detail"]
+            L.append(f"- {name}: {'pass' if res['passed'] else 'FAIL'}. {detail}")
+            L += [f"  - {said[name]['line']}"] if name in said else []
     j = rep["judge"]
     L += ["", "## Judge", "", f"Status: {j.get('status')}."]
     for r in j.get("reasons", []):

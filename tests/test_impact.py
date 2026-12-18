@@ -16,6 +16,12 @@ def _pair(a, b, diff, ci, clear):
     return {"a": a, "b": b, "diff": diff, "ci": list(ci), "clear": clear}
 
 
+def _line(rep):
+    """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+    (a,) = impact.answers({**rep, "control_impact": impact.of_report(rep)})
+    return a["line"]
+
+
 def _nearest(offer, means, pairwise, good=FAR, bad=-FAR):
     return min(impact.limits(means, pairwise, good, bad)[offer], key=lambda x: x["at"])
 
@@ -92,9 +98,11 @@ def test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_th
     for clear in (True, False):
         near = _nearest("a", TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)])
         assert (near["at"], near["change"], near["clear"]) == (0.0, "clear", clear)
-        (e,) = impact.of_report(_report(TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)], FAR, -FAR,
-                                        order={"a": _failed(0.02, 0.01, 0.03)}))
-        assert ("clear now, stops being clear" if clear else "not clear now, becomes clear") in impact.line(e)
+        rep = _report(TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)], FAR, -FAR, order={"a": _failed(0.02, 0.01, 0.03)})
+        assert ("a's clear lead over b is on the edge of clear: a shift of any size could tip it to no clear "
+                "difference if they move in opposite directions." if clear else
+                "No clear difference between a and b, but it is on the edge of clear: a shift of any size could tip "
+                "it to clear if they move in opposite directions.") in _line(rep)
 
 
 @pytest.mark.parametrize("mean, good, bad, at, median", [
@@ -138,10 +146,11 @@ SEED1_PAIR = [_pair("self-serve", "done-for-you", 0.661, (0.5349, 0.7871), True)
 
 def _seed1_own_framing(lo):
     """Real seed 1's own-framing test on self-serve (shift -0.1129, interval -0.2153 to -0.0106), its low end
-    moved to `lo`."""
+    moved to `lo`: its entry and its line."""
     test = {"own": _failed(-0.1129, lo, -0.0106, 0.9875), "competitor": {"passed": True}}
-    (e,) = impact.of_report(_report(SEED1, SEED1_PAIR, 2.4065, 2.117, framing={"self-serve": test}))
-    return e
+    rep = _report(SEED1, SEED1_PAIR, 2.4065, 2.117, framing={"self-serve": test})
+    (e,) = impact.of_report(rep)
+    return e, _line(rep)
 
 
 def test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes():
@@ -149,27 +158,26 @@ def test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes(
     clear. But the halving assumes done-for-you can move as far the other way, and done-for-you, at 2.6471, is
     0.2406 above the known-good median 2.4065: self-serve up 0.255 and done-for-you down 0.255 turns done-for-you's
     LEAN YES into NO."""
-    e = _seed1_own_framing(-0.255)
+    e, line = _seed1_own_framing(-0.255)
     assert (e["far_bound"], e["nearest"]["at"], e["could_change"]) == (-0.26, 0.24, True)
     assert (e["nearest"]["change"], e["nearest"]["offers"], e["nearest"]["other_way"]) == ("verdict",
                                                                                          ["done-for-you"],
                                                                                          "done-for-you")
-    assert impact.line(e) == (
-        "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.11, and "
-        "-0.26 at the far end of its 98.75% interval. That reaches 0.24, where done-for-you's verdict changes if its "
-        "score moves that far toward the known-good median (mean 2.65, known-good median 2.41). The line counts "
-        "done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.")
+    assert line == (
+        "**Could change a verdict.** Worst-case shift 0.26 points (self-serve, own framing). The ranking holds: "
+        "self-serve and done-for-you swap only if they move 0.33 points in opposite directions (0.07 to spare). "
+        "done-for-you's LEAN YES turns NO if its score falls 0.24 points (exceeded by 0.02).")
     assert _changes(SEED1, SEED1_PAIR, 2.4065, 2.117, "self-serve", 0.255)
 
 
 def test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict():
     """At the real far bound, -0.2153, done-for-you moved as far down stays above the known-good median."""
-    e = _seed1_own_framing(-0.2153)
+    e, line = _seed1_own_framing(-0.2153)
     assert (e["far_bound"], e["nearest"]["at"], e["could_change"]) == (-0.22, 0.24, False)
-    assert impact.line(e).endswith(
-        "That is short of 0.24, where done-for-you's verdict changes if its score moves that far toward the "
-        "known-good median (mean 2.65, known-good median 2.41). The line counts done-for-you because an offer "
-        "compared with self-serve can carry a shift as large, in either direction. The control still fails.")
+    assert line == (
+        "**Too small to change a result.** Worst-case shift 0.22 points (self-serve, own framing). The ranking "
+        "holds: self-serve and done-for-you swap only if they move 0.33 points in opposite directions (0.11 to "
+        "spare). done-for-you's LEAN YES turns NO only if its score falls 0.24 points (0.02 to spare).")
     assert not _changes(SEED1, SEED1_PAIR, 2.4065, 2.117, "self-serve", 0.2153)
 
 
@@ -178,20 +186,15 @@ def test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_alone
     0.1, the low end of its interval."""
     order = [_pair("a", "b", 0.6, (0.4, 0.8), True), _pair("a", "c", 0.65, (0.45, 0.85), True),
              _pair("b", "c", 0.05, (-0.3, 0.4), False)]
-    (e,) = impact.of_report(_report({"a": 3.0, "b": 2.4, "c": 2.35}, order, FAR, -FAR,
-                                    order={"a": _failed(0.06, 0.02, 0.1)}))
-    assert impact.line(e).endswith("That reaches 0.05, where b and c swap ranks if b's score alone moves that far "
-                                   "(their 0.05 gap, which is not clear). The line counts b because an offer "
-                                   "compared with a can carry a shift as large, in either direction.")
+    rep = _report({"a": 3.0, "b": 2.4, "c": 2.35}, order, FAR, -FAR, order={"a": _failed(0.06, 0.02, 0.1)})
+    assert _line(rep) == ("**Could flip the ranking.** Worst-case shift 0.10 points (a). The ranking could flip: b and "
+                          "c swap if b alone moves 0.05 points (exceeded by 0.05).")
     clear = [_pair("a", "b", 0.6, (0.4, 0.8), True), _pair("a", "c", 1.1, (0.9, 1.3), True),
              _pair("b", "c", 0.5, (0.1, 0.9), True)]
-    (e,) = impact.of_report(_report({"a": 3.0, "b": 2.4, "c": 1.9}, clear, FAR, -FAR,
-                                    order={"a": _failed(0.1, 0.05, 0.15)}))
-    assert impact.line(e).endswith("That reaches 0.10, where the difference between b and c, clear now, stops being "
-                                   "clear if b's score alone moves that far (its 95% interval is 0.10 to 0.90). "
-                                   "Their ranks would still hold at 0.15: they swap only at 0.50. The line counts b "
-                                   "because an offer compared with a can carry a shift as large, in either "
-                                   "direction.")
+    rep = _report({"a": 3.0, "b": 2.4, "c": 1.9}, clear, FAR, -FAR, order={"a": _failed(0.1, 0.05, 0.15)})
+    assert _line(rep) == ("**Could end a clear lead.** Worst-case shift 0.15 points (a). The ranking holds: a and b "
+                          "swap only if they move 0.30 points in opposite directions (0.15 to spare). b's clear lead "
+                          "over c becomes no clear difference if b alone moves 0.10 points (exceeded by 0.05).")
 
 
 def test_a_target_that_is_neither_an_offer_nor_a_probe_is_refused():
@@ -224,17 +227,24 @@ def test_a_far_bound_equal_to_the_limit_reaches_it():
 def test_the_answer_follows_from_the_two_numbers_the_line_prints():
     """Far bound 0.2951 and limit 0.3049 both print as 0.30. The line must not print "0.30 ... short of 0.30"."""
     pairwise = [_pair("a", "b", 0.8, (0.6098, 1.0), True)]
-    (e,) = impact.of_report(_report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.2951)}))
+    rep = _report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.2951)})
+    (e,) = impact.of_report(rep)
     assert (e["far_bound"], e["nearest"]["at"], e["could_change"]) == (0.3, 0.3, True)
-    assert "+0.30 at the far end" in impact.line(e) and "That reaches 0.30" in impact.line(e)
+    line = _line(rep)
+    assert line.startswith("**Could end a clear lead.** Worst-case shift 0.30 points (a). ")
+    assert "becomes no clear difference if they move 0.30 points in opposite directions (reached exactly)" in line
 
 
 def test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints():
-    """Far bound 0.3951 and half the gap 0.4049 both print as 0.40: the line must not say the ranks hold at 0.40
-    and swap only at 0.40."""
+    """Far bound 0.3951 and half the gap 0.4049 both print as 0.40: the line must not say the ranking holds with a
+    worst case of 0.40 and a swap only at 0.40."""
     pairwise = [_pair("a", "b", 0.8098, (0.6, 1.0), True)]
-    (e,) = impact.of_report(_report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.3951)}))
-    assert (e["far_bound"], e["nearest"]["swap_at"]) == (0.4, 0.4) and "ranks" not in impact.line(e)
+    rep = _report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.3951)})
+    (e,) = impact.of_report(rep)
+    assert (e["far_bound"], e["nearest"]["swap_at"]) == (0.4, 0.4)
+    assert "The ranking could flip: a and b swap if they move 0.40 points in opposite directions (reached exactly)" \
+        in _line(rep)
+    assert "ranking holds" not in _line(rep)
 
 
 def test_results_that_hold_no_shift_test_give_no_entry_and_do_not_raise():
@@ -251,24 +261,21 @@ def test_results_that_hold_no_shift_test_give_no_entry_and_do_not_raise():
     assert impact.of_report({"arms": [], "pairwise": [], "controls": {"status": "not run"}}) == []
 
 
-START = "order_wording, a, reversed order and reworded questions: could this shift change a conclusion? "
-
-
-def test_a_no_names_the_shift_its_far_bound_and_the_nearest_change_and_says_the_control_still_fails():
-    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.16, -0.29, -0.03)}))
-    assert impact.line(e) == (
-        START + "No. The shift is -0.16, and -0.29 at the far end of its 97.5% interval. That is short of 0.30, "
-        "where the difference between a and b, clear now, stops being clear if their scores move that far in "
-        "opposite directions (its 95% interval is 0.60 to 1.00). Their ranks would still hold at 0.29: they swap "
-        "only at 0.40. The control still fails.")
+def test_a_no_names_the_nearest_change_and_its_worst_case_and_says_the_test_failed():
+    rep = _report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.16, -0.29, -0.03)})
+    assert _line(rep) == (
+        "**Too small to change a result.** Worst-case shift 0.29 points (a). The ranking holds: a and b swap only "
+        "if they move 0.40 points in opposite directions (0.11 to spare). a's clear lead over b becomes no clear "
+        "difference only if they move 0.30 points in opposite directions (0.01 to spare).")
 
 
 def test_a_yes_names_the_change_the_shift_reaches():
-    (e,) = impact.of_report(_report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.24, -0.4, -0.08)}))
-    assert impact.line(e) == (
-        START + "Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.30, "
-        "where the difference between a and b, clear now, stops being clear if their scores move that far in "
-        "opposite directions (its 95% interval is 0.60 to 1.00).")
+    rep = _report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.24, -0.4, -0.08)})
+    assert _line(rep) == (
+        "**Could flip the ranking and end a clear lead.** Worst-case shift 0.40 points (a). The ranking could flip: a "
+        "and b swap if "
+        "they move 0.40 points in opposite directions (reached exactly). a's clear lead over b becomes no clear "
+        "difference if they move 0.30 points in opposite directions (exceeded by 0.10).")
 
 
 SEED2 = {"self-serve": 3.1905, "done-for-you": 2.5018}  # real seed 2's offers, gap and own-framing test
@@ -281,55 +288,58 @@ def test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold()
     being clear at 0.2727, the far bound is 0.2911 and the ranks swap only at 0.3444. O23 as measured counted the
     ranks only and said no. (Seed 2's own medians put a nearer change first: the next test.)"""
     means, pairwise = SEED2, SEED2_PAIR
-    (e,) = impact.of_report(_report(means, pairwise, FAR, -FAR, framing={"self-serve": SEED2_TEST}))
+    rep = _report(means, pairwise, FAR, -FAR, framing={"self-serve": SEED2_TEST})
+    (e,) = impact.of_report(rep)
     assert (e["far_bound"], e["nearest"]["at"], e["nearest"]["change"], e["could_change"]) == (-0.29, 0.27, "clear",
                                                                                                True)
-    assert impact.line(e) == (
-        "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
-        "-0.29 at the far end of its 98.75% interval. That reaches 0.27, where the difference between self-serve "
-        "and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its "
-        "95% interval is 0.55 to 0.83). Their ranks would still hold at 0.29: they swap only at 0.34.")
+    assert _line(rep) == (
+        "**Could end a clear lead.** Worst-case shift 0.29 points (self-serve, own framing). The ranking holds: "
+        "self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 to spare). "
+        "self-serve's clear lead over done-for-you becomes no clear difference if they move 0.27 points in opposite "
+        "directions (exceeded by 0.02).")
     o23 = impact.limits(means, pairwise, 2.3671, 1.8797, o23=True)["self-serve"]
     assert not impact.reaches(e["far_bound"], min(x["at"] for x in o23))
 
 
-def test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first():
+def test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_and_the_lead_it_also_reaches():
     """With seed 2's own medians, done-for-you (2.5018) is 0.1347 above the known-good median (2.3671): done-for-you
-    moved that far down loses its LEAN YES before self-serve's lead stops being clear at 0.2727."""
-    (e,) = impact.of_report(_report(SEED2, SEED2_PAIR, 2.3671, 1.8797, framing={"self-serve": SEED2_TEST}))
+    moved that far down loses its LEAN YES before self-serve's lead stops being clear at 0.2727. The worst case
+    reaches both, so the line names both, the lead before the verdict."""
+    rep = _report(SEED2, SEED2_PAIR, 2.3671, 1.8797, framing={"self-serve": SEED2_TEST})
+    (e,) = impact.of_report(rep)
     assert (e["far_bound"], e["nearest"]["at"], e["nearest"]["change"], e["could_change"]) == (-0.29, 0.13,
                                                                                                "verdict", True)
-    assert impact.line(e) == (
-        "framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and "
-        "-0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its "
-        "score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts "
-        "done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.")
+    assert _line(rep) == (
+        "**Could end a clear lead and change a verdict.** Worst-case shift 0.29 points (self-serve, own framing). The "
+        "ranking holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 "
+        "to spare). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.27 points in "
+        "opposite directions (exceeded by 0.02). done-for-you's LEAN YES turns NO if its score falls 0.13 points "
+        "(exceeded by 0.16).")
 
 
 def test_a_gap_that_is_not_clear_is_named_as_such_in_the_line():
     wide = [_pair("a", "b", 0.6, (-0.9, 2.1), False)]
-    (e,) = impact.of_report(_report(TWO, wide, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)}))
-    assert impact.line(e).endswith("That reaches 0.30, where a and b swap ranks if their scores move that far in "
-                                   "opposite directions (half of their 0.60 gap, which is not clear).")
+    rep = _report(TWO, wide, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)})
+    assert _line(rep) == ("**Could flip the ranking.** Worst-case shift 0.35 points (a). The ranking could flip: a "
+                          "and b swap if they move 0.30 points in opposite directions (exceeded by 0.05).")
     near = [_pair("a", "b", 0.6, (-0.1, 1.3), False)]
-    (e,) = impact.of_report(_report(TWO, near, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)}))
-    assert impact.line(e).endswith("That reaches 0.05, where the difference between a and b, not clear now, becomes "
-                                   "clear if their scores move that far in opposite directions (its 95% interval "
-                                   "is -0.10 to 1.30).")
+    rep = _report(TWO, near, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)})
+    assert _line(rep).endswith(". The difference between a and b becomes clear if they move 0.05 points in opposite "
+                               "directions (exceeded by 0.30).")
 
 
-def test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it():
+def test_a_probe_s_line_names_whose_conclusion_is_nearest_and_the_probe_as_a_reference_offer():
     rep = _report(TWO, CLEAR, 2.3, 1.0, framing={"ref:probe/probe-1": {
         "own": _failed(0.29, 0.17, 0.41, 0.9875), "competitor": {"shift": 0.0, "lo": -1, "hi": 1, "passed": True}}})
     (e,) = impact.of_report(rep)
     assert e["nearest"] == {"at": 0.1, "change": "verdict", "offers": ["b"], "mean": 2.4, "median": "known-good",
                             "value": 2.3}
-    assert impact.line(e) == (
-        "framing_flip, ref:probe/probe-1, own framing: could this shift change a conclusion? Yes. The shift "
-        "is +0.29, and +0.41 at the far end of its 98.75% interval. That reaches 0.10, where b's verdict changes if "
-        "its score moves that far toward the known-good median (mean 2.40, known-good median 2.30). A reference "
-        "probe stands in for every offer, "
-        "so the nearest change of any offer counts.")
+    assert _line(rep) == (
+        "**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.41 points (measured on "
+        "reference offer probe-1, own framing, and assumed to apply to your offers). The ranking could flip: a and b "
+        "swap if they move 0.30 points in opposite directions (exceeded by 0.11). a's clear lead over b becomes no "
+        "clear difference if they move 0.20 points in opposite directions (exceeded by 0.21). b's LEAN YES turns NO "
+        "if its score falls 0.10 points (exceeded by 0.31).")
 
 
 # --- never "no" when the shift could change something the report states ---
