@@ -1,0 +1,117 @@
+O23 line, repair round 2: the words of the move (2026-12-17; tests at 77c4c9f, fix at 243f67d, check fix at 8d5263a)
+
+The finding (independent verifier, round 2; its log /tmp/arena-o23/verify-2/other-way-direction.txt). For a limit
+held for the other offer (other_way), the line said the conclusion changes "if done-for-you's score moves that far
+the other way". The limit ignores direction (|mean - median|). On the real seeds done-for-you sits above the
+known-good median and the tested self-serve shift is negative, so "the other way" reads as up, and up changes
+nothing; only down, the same way as the measured shift, turns done-for-you's verdict. Three of the four real-seed
+lines said so (seed 1 own framing, seed 2 own framing, seed 2 order). The yes/no answers were right.
+
+The cause. impact.line tied the other offer's move to the sign of the printed shift ("the other way"), but no limit
+holds a direction: which way a report's score is off is not known from the sign of a test's shift. Repair round 1's
+own case shows it: seed 1 with the far bound at -0.255 is a "yes" because self-serve UP 0.255 and done-for-you down
+turns done-for-you's verdict, against the measured shift's sign.
+
+The two fixes the verifier offered, and why (a). (b), sign-aware other-way limits, keeps the other offer's verdict
+only when moving it against the far bound's sign crosses the median. Prototyped on 8d5263a's tree in a scratch copy
+(of_report drops the other-way verdicts that move the wrong way for the far bound's sign), tests/test_impact.py:
+  FAILED test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes   (-0.26, 0.27, False): "No"
+  FAILED test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first
+  FAILED test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+  FAILED test_with_three_offers_the_line_never_says_no_when_the_other_offer_could_change_its_gap_to_the_third
+So (b) brings back the false "no" repair round 1 removed, and the brute-force grids find more. (a) words the move
+without a direction the limit does not hold; limits and answers are unchanged.
+
+The fix (243f67d), in impact.line:
+- a verdict, the tested offer's own or another's: "... verdict changes if its score moves that far toward the
+  known-good median (mean 2.50, known-good median 2.37)" (or known-bad);
+- a gap between two other offers: "b and c swap ranks if b's score alone moves that far (their 0.05 gap ...)", and
+  the same for its clarity;
+- a line naming another offer's change adds: "The line counts done-for-you because an offer compared with self-serve
+  can carry a shift as large, in either direction."
+- a pair of the tested offer keeps "if their scores move that far in opposite directions".
+Seed 2's own-framing line, before and after:
+  ... That reaches 0.13, where done-for-you's verdict changes if its score moves that far the other way (mean 2.50,
+  known-good median 2.37).
+  ... That reaches 0.13, where done-for-you's verdict changes if its score moves that far toward the known-good median
+  (mean 2.50, known-good median 2.37). The line counts done-for-you because an offer compared with self-serve can
+  carry a shift as large, in either direction.
+
+The checks that now hold it:
+- tests/test_impact_moves.py (new) reads the move from each line's words as the owner reads them ("the other way" as
+  against the printed shift), applies it just past the size the line prints (+0.0051, past its rounding) and redoes
+  report.build; the statement the line names must change, in every direction the words fix and in one of those they
+  leave open. Where the line says the ranks still hold, the same move holds them at the far bound and swaps them past
+  the size it names. Cases: real seeds 1 and 2's numbers (both shift signs, seed 1 at 0.2153 "no" and 0.255 "yes",
+  the probe), a gap between two other offers, 60 random reports of two or three offers, and every wording kind.
+- scripts/control_impact.py real: named_move applies the move the line names on the saved answers, just past the
+  nearest limit (+0.0002, past the report's 4-decimal rounding): a verdict's offer alone toward the median; a gap's two
+  offers in opposite directions, or the other offer alone, both ways. It exits 1 if the line does not state that move
+  or the move does not change the statement the line names. Three tests in tests/test_control_impact.py.
+
+Red: the tests of 77c4c9f on f6b61a2's code:
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python -m pytest -p no:cacheprovider \
+    tests/test_impact.py tests/test_control_impact.py tests/test_impact_moves.py --tb=no -rf
+Result: exit 1, 27 s; 21 failed, 154 passed:
+FAILED tests/test_impact.py::test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes
+FAILED tests/test_impact.py::test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict
+FAILED tests/test_impact.py::test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_alone
+FAILED tests/test_impact.py::test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first
+FAILED tests/test_impact.py::test_a_probe_s_line_says_whose_conclusion_is_nearest_and_why_the_probe_takes_it
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_line_states
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_fails_a_line_that_states_another_move
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_between_two_others
+FAILED tests/test_impact_moves.py::test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153--1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.255--1]
+FAILED tests/test_impact_moves.py::test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[2]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[3]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[15]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[17]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[20]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[29]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[35]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[50]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[52]
+The report.build failures are all the same: the words fix one direction ("the other way", against the printed
+shift) and that move leaves the named statement as it was, e.g. seed 2 at -0.29: done-for-you up, verdict unchanged.
+The three random-report and gap failures name a gap between two other offers or another offer's verdict the same way.
+
+The check on saved answers, with f6b61a2's impact.py and 8d5263a's control_impact.py (git archive f6b61a2 into a
+scratch folder, the new script copied in; the three real seeds): exit 1. Under each of the four lines:
+    done-for-you down alone, toward the known-good median 2.3671: LEAN YES -> NO [mean 2.5018 -> 2.3669]
+    the line does not state this move ("done-for-you's verdict changes if its score moves that far toward the known-good median")
+    DISAGREES with the line
+With 8d5263a's impact.py: exit 0, every line "changes what the line names" (2026-12-17-o23-line-real-seeds.txt).
+On two saved mock runs (order 0.1 seed 3001 at 45 personas; framing 0.3 seed 3022 at 15, a gap that is not clear),
+whose four lines name a pair's clarity: exit 0, e.g.
+    self-serve up and done-for-you down: self-serve clearly ahead -> self-serve clearly ahead
+    self-serve down and done-for-you up: self-serve clearly ahead -> not clear
+    changes what the line names
+
+Found on the way and fixed (8d5263a, its own commit): the check on saved answers read every pair whose order a move
+swaps as "not clear", reading lo > 0 on the old order. report.build ranks the new leader first, so the gap is clear
+when the interval lies below 0. Real seed 1's evidence said "done-for-you ranks first, not clear [diff -0.1546, 95%
+CI -0.2807 to -0.0285]" at the probe's 0.4078; that gap is clear. No check answer changes (a swap changes the
+statement either way). New test test_the_check_on_saved_answers_reads_a_swapped_pair_s_clarity_with_the_new_leader_
+first, red on 243f67d ("y ranks first, not clear [diff -1.0000, 95% CI -1.0839 to -0.9113]").
+
+Green: the four test files pass on 8d5263a (tests/test_impact.py 72, tests/test_impact_moves.py 83,
+tests/test_control_impact.py 21, tests/test_report_impact.py); the full gate is in 2026-12-17-o23-line-gate.txt.
+
+Tests this branch had added that changed, because they held repair round 1's words (none existed at 22ffaf6; all
+named in 77c4c9f's message): the exact lines of test_a_shift_that_could_move_the_other_offer_across_its_verdict_
+answers_yes, test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict,
+test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first and test_a_probe_s_line_says_whose_
+conclusion_is_nearest_and_why_the_probe_takes_it; test_a_gap_between_two_other_offers_is_named_with_the_offer_that_
+moves_the_other_way, renamed ..._that_moves_alone, with its two lines; two docstrings say "down" for "the other way".
+One line of a new test in tests/test_control_impact.py was rewrapped to stay under 120 characters.
+
+Evidence refreshed on 8d5263a: 2026-12-17-o23-line-real-seeds.txt (the same answers and limits, the new words, the
+named move under each line), 2026-12-17-o23-line-mutants.txt (39 of 39 killed, seven of them new),
+2026-12-17-o23-line-differential.txt (70 jobs, 0 differ; the judges' added tokens move by 14 to 16 per line in the
+19 pocket-bookkeeper jobs whose lines name a verdict). Not changed: 2026-12-17-o23-line-mock.txt (both of its mock
+runs rerun on 8d5263a print every line the file holds: their lines name a pair's clarity, whose words did not
+change) and 2026-12-17-o23-line-no-share.txt (the sweep counts answers and the kind of the nearest change, which
+this round does not touch; not rerun).

@@ -163,6 +163,55 @@
   `tests/test_redefinition.py` refuses a function or class name defined twice in one module or class body; it failed
   on this file first and found nothing else in `src/`, `scripts/` or `tests/`. Gate: 1,296 passed, exit 0. PR #4
   (C22) had a conflict in `notes/open-items.md` with the new rows; merged the base into it, gate 1,297 passed.
+- 2026-12-17, O23 shipped as a line, not a gate (branch o23-line): under each failed framing or order test, report.md
+  asks "could this shift change a conclusion?" and answers yes or no from the test's far interval bound against the
+  nearest limit: an offer's verdict, half a gap (the ranks swap), or half the gap's nearer interval end (a clear gap
+  stops being clear, an unclear one becomes clear). One closing sentence says what a conclusion is. The answer sits
+  in report.json outside `controls`, so pass or fail and the writer's input are unchanged (`src/ideasim/impact.py`,
+  `report.py`; `notes/control_rules.md`, "The line under each failed test"). Built from the arena's candidate 1 with
+  the judge's grafts; the clarity limit for every gap moves seed 2's own-framing answer from no to yes, and the
+  saved answers bear it out (at 0.2911 the lead is no longer clear: 0.1066, CI -0.0368 to +0.2468). Proof, all on
+  5c2d71e: red 9 failed, 1 passed (the writer test), 2 import errors on 0752150; mutants 26 of 26 killed; the
+  differential on fresh seeds and the 3 real seeds, 70 jobs, 0 differ, writer prompts byte-identical; real seeds as
+  spec 9 says, each line agreeing with the check on the saved answers. The mock never says no: 0 of 358 failed tests
+  (C29). New items C26 (judge.trace blocks a negative bound, reproduced on base, not fixed) to C30. Gate on 4dd45e7:
+  1,388 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-*.txt`, `2026-12-17-c26-repro.txt`).
+- 2026-12-17, O23 line, repair round 1 (branch o23-line). The verifier found a false "no" under the line's own worst
+  case: the halving moves the other offer of a pair as far the other way, which can flip that offer's verdict, and a
+  tested offer was never held to it (real seed 1 with its far bound set to 0.255: "No ... short of 0.27" while
+  done-for-you, 0.2406 above the known-good median, turns NO). Fixed at the cause in `impact.limits`: a tested offer
+  is also held to the other offer's verdict and to that offer's gaps to offers that did not move, at their full size,
+  worded "... if its score moves that far the other way". The brute-force reading in `tests/test_impact.py` had the
+  same blind spot (it asked only about the tested offer); it now counts every statement. `control_impact.py real`
+  reads every verdict on the saved answers. Real seeds: answers unchanged (seed 1's own-framing "no" is now short of
+  0.2406, by 0.0253; seed 2's lines name done-for-you's verdict at 0.1347). Proof: tests red on 551d209 (10 failed),
+  32 of 32 mutants killed, differential 70 jobs 0 differ, sweep table unchanged, the verifier's reproduction now
+  answers Yes. Gate on f0df775: 1,395 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-1.txt`, `-gate.txt`).
+  Still open in C28: with three or more offers, two untested offers moving opposite ways at once.
+- 2026-12-17, O23 line, repair round 2 (branch o23-line). The verifier found the words of a limit held for the other
+  offer false for the real seeds' numbers: "done-for-you's verdict changes if its score moves that far the other way"
+  reads as up, against self-serve's negative shift, and up changes nothing; only down turns it. The limit holds no
+  direction (which way a report's score is off is not known from a shift's sign), so the line now names the move
+  without one: a verdict changes "if its score moves that far toward the known-good median", a gap between two other
+  offers "if b's score alone moves that far", and a line naming another offer's change says it counts because "an
+  offer compared with self-serve can carry a shift as large, in either direction". Sign-aware limits, the other fix
+  offered, were prototyped and bring back repair round 1's false "no". Answers and limits unchanged. New
+  `tests/test_impact_moves.py` reads the move from each line's words and redoes report.build; `control_impact.py
+  real` applies the named move on the saved answers and exits 1 if the line does not state it (it fails all four
+  real-seed lines of f6b61a2). Also fixed: that check read a swapped pair as "not clear" even when the new leader's
+  lead is clear. Proof: tests red on f6b61a2 (21 failed), 39 of 39 mutants killed, differential 70 jobs 0 differ.
+  Gate on a898889: 1,482 passed, exit 0 (`notes/evidence/2026-12-17-o23-line-repair-2.txt`, `-gate.txt`).
+- 2026-12-18, O23 line, repair round 3 (branch o23-line). The verifier found two comments that restated code:
+  report.build's note over `control_impact` (what reads it and what the writer is sent, both already tests in
+  `tests/test_report_impact.py`), and the trailing comment on `control_rules_experiment.far_bound`, which copied
+  `impact.far_bound`'s docstring. Deleted, with a third of the same kind found by reading every comment the branch
+  adds in `src/` and `scripts/` (`impact.SHOWN`'s, a copy of `_shown`'s docstring). The alias stays: a test that
+  existed at 22ffaf6 calls `exp.far_bound`. Comments only: each edited file parses to the same AST as at 6c09131,
+  and all 39 mutant anchors still match once, so the differential, real-seed and mutant evidence on 8d5263a still
+  holds. Scope beyond the spec: `control_impact.py sweep` and `2026-12-17-o23-line-no-share.txt` measure how often
+  the line says "no" (spec 11 asks only for the open item). Kept because C29 and `notes/control_rules.md` cite its
+  table; the PR names it under Scope. Gate on b529090: 1,482 passed, exit 0
+  (`notes/evidence/2026-12-18-o23-line-repair-3.txt`, `2026-12-17-o23-line-gate.txt`).
 - 2026-12-18, the scheduled crates task: the 2026-09-17 archive was out, so labels finished (252 crates) and briefs
   built 155 probe items with split seed 20261217, backed up to the owner's private repository. No model was called.
   The leak probe is estimated at $3.0 to $3.5 for 3 models (`notes/backtest/crates-frame.md`, "Build record") and

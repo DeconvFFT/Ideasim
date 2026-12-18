@@ -5,7 +5,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import ssr, stats
+from . import impact, ssr, stats
 from .plan import json_data
 
 REPLY_LABELS = {"empty": "empty", "not_json": "not JSON", "cut_off": "cut off at max_tokens",
@@ -116,6 +116,7 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
         "plan_blockers": ctx.plan.get("blockers", []), "plan_caveats": ctx.plan.get("caveats", []),
         "controls": {k: v for k, v in controls.items() if k != "verdicts"},
         "verdicts": controls.get("verdicts", []), "claims": claims, "caveats": caveats,
+        "control_impact": impact.of_report({"arms": arms, "pairwise": pairwise, "controls": controls}),
         "judge": {"status": "not run"},
     }
 
@@ -186,6 +187,9 @@ def render_md(rep: dict) -> str:
         L.append("CONTROLS: " + ("PASS" if c.get("passed") else "FAIL"))
         for name, res in sorted(c["results"].items()):
             L.append(f"- {name}: {'pass' if res['passed'] else 'FAIL'}. {res['detail']}")
+            L += [f"- {impact.line(e)}" for e in rep.get("control_impact") or [] if e["control"] == name]
+        if rep.get("control_impact"):
+            L += ["", impact.NOTE]
     j = rep["judge"]
     L += ["", "## Judge", "", f"Status: {j.get('status')}."]
     for r in j.get("reasons", []):

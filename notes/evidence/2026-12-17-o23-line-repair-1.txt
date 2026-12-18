@@ -1,0 +1,69 @@
+O23 line, repair round 1: a tested offer is held to what the other offer of its pair states (2026-12-17; tests at
+ba48b4b, fix at bc83f0d)
+
+The finding (independent verifier, round 1). Spec 5, "never a false no", failed under the line's own worst case. The
+halving assumes the other offer of a pair moves as far as the tested one, the other way. If it does, that offer's
+verdict against the known-good or known-bad median changes at its own distance from the median, and the line never
+held a tested offer to that distance. The verifier's case: real seed 1, own framing on self-serve, the interval's low
+end set to -0.255 (the real far bound is -0.2153, 0.025 below). On 551d209 the line read "No ... short of 0.27 ...
+The control still fails", while self-serve up 0.255 and done-for-you down 0.255 turns done-for-you's LEAN YES into
+NO (mean 2.6471, known-good median 2.4065).
+
+The cause, and the same fault one step further. impact.limits credited the opposite move of a pair only to
+statements about the tested offer. The moved offer's own statements change too: its verdict, at its distance from
+each median, and, with three or more offers, its gaps to offers that did not move, at their full size (one offer
+moving alone moves a gap by its size). The fix holds a tested offer to both, marked other_way, and words them as
+"done-for-you's verdict changes if its score moves that far the other way" and "b and c swap ranks if b's score moves
+that far the other way (their 0.05 gap)". The probe already took every offer's limits (pairs at half, which is never
+farther); impact.nearest breaks a tie in favour of an offer's own statement, so the probe's line keeps its words.
+O23's measured rule (limits(o23=True), which scripts/control_rules_experiment.py uses) is unchanged.
+
+Red: the tests of ba48b4b on 551d209's code (git archive HEAD into an empty folder, the two test files copied in):
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=<folder>/src:<folder>/scripts <worktree>/.venv/bin/python -m pytest \
+    -p no:cacheprovider tests/test_impact.py tests/test_control_impact.py -rf --tb=no
+Result: exit 1, 29 s. 10 failed, 79 passed:
+FAILED tests/test_impact.py::test_a_gap_between_two_other_offers_counts_for_a_third_at_its_full_size
+FAILED tests/test_impact.py::test_an_offer_is_held_to_its_partners_verdicts_and_the_probe_to_every_offer_s_limits
+FAILED tests/test_impact.py::test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes
+FAILED tests/test_impact.py::test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict
+FAILED tests/test_impact.py::test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_the_other_way
+FAILED tests/test_impact.py::test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first
+FAILED tests/test_impact.py::test_the_line_never_says_no_when_a_shift_that_size_could_change_what_the_report_states
+FAILED tests/test_impact.py::test_with_three_offers_the_line_never_says_no_when_the_other_offer_could_change_its_gap_to_the_third
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_reads_the_other_offer_s_verdict_when_it_moves_the_other_way
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_one_of_them_moves
+The random test of up to three offers passed in that run: hypothesis did not draw a failing report (an earlier run in
+the worktree did, with two offers whose lower one sat on the known-good median). The deterministic tests above fail
+every time.
+
+Green: the same files on bc83f0d pass (72 in tests/test_impact.py; the full gate is in
+2026-12-17-o23-line-gate.txt). The new tests also fail on the base 0752150, as spec 8 asks: the three test files
+there give 9 failed, 1 passed and 2 errors (tests/test_impact.py and tests/test_control_impact.py stop at the
+import), the outcome 2026-12-17-o23-line-red.txt records.
+
+The verifier's reproduction, rerun on bc83f0d (read-only, python -B; /tmp/arena-o23/verify-1/other_verdict.py, its
+independent oracle rebuilding the report with report.build):
+framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.11, and -0.26 at the far end of its 98.75% interval. That reaches 0.24, where done-for-you's verdict changes if its score moves that far the other way (mean 2.65, known-good median 2.41).
+self-serve + 0.255, done-for-you opposite: ['verdict done-for-you (True, False) -> (False, False)']
+self-serve - 0.255, done-for-you opposite: []
+Before the fix, the verifier's log of the same script (/tmp/arena-o23/verify-1/other_verdict.log) shows "No. ...
+That is short of 0.27, where the difference between self-serve and done-for-you, clear now, stops being clear ...",
+with the same two scenario lines.
+
+Tests this branch had added that changed, because they held the old rule (none existed at 22ffaf6; all are named in
+ba48b4b's message):
+- _changes, the brute-force reading behind the grid and random tests, counted only statements about the tested offer.
+  It now counts every statement, with the tested offer moving and at most one other offer moving as far the other way.
+- test_a_gap_between_two_other_offers_sets_nothing_for_a_third became
+  test_a_gap_between_two_other_offers_counts_for_a_third_at_its_full_size.
+- test_the_reference_probe_is_held_to_the_nearest_limit_of_any_offer_and_an_offer_to_its_own became
+  test_an_offer_is_held_to_its_partners_verdicts_and_the_probe_to_every_offer_s_limits.
+- test_a_yes_names_the_change_the_shift_reaches and test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_
+  still_hold: their reference medians moved far away so they test the same wording; seed 2's real medians got a test
+  of their own.
+
+Evidence refreshed on bc83f0d: 2026-12-17-o23-line-real-seeds.txt (seed 1's own framing still no, short of 0.2406;
+seed 2's lines yes at 0.1347), 2026-12-17-o23-line-mutants.txt (32 of 32 killed, six of them new),
+2026-12-17-o23-line-differential.txt (the same table: 70 jobs, 0 differ), 2026-12-17-o23-line-no-share.txt (the same
+table; its real-seed sentence updated). 2026-12-17-o23-line-mock.txt is unchanged: both of its mock runs print the
+same text on bc83f0d.

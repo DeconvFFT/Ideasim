@@ -1570,3 +1570,163 @@ each strict replay about 17 minutes; each probe 23 to 46 minutes.
 - Biased runs end to end with the shipped code (A covers honest runs; B judges the recorded biased runs offline).
 - A fix for the scorer cache's effect on the last bits, or for `control_o22.py collect`: both are outside this task.
 - Real model calls of any kind.
+
+## The line under each failed test (owner decision O23, shipped 2026-12-17)
+
+The owner's answer to O23 ("yes, go with both"): keep t as the gate, and say under each failed framing or order test
+whether its shift could change a conclusion of the report. Nothing about pass or fail changed. A test still fails when
+its t interval leaves out 0, the control still fails, and the run is still flagged.
+
+What a report now holds:
+
+- report.md, "## Controls": one line per failed test, right under its control. It names the control, the test and its
+  target, and gives the shift, the far end of its interval with the interval's level, the size at which the nearest
+  conclusion changes, which conclusion that is, and the answer. A "no" ends with "The control still fails." The line
+  is a sibling bullet, not a nested one, because `web.render_markdown` flattens nested bullets on the owner's page.
+- One sentence under the controls, once, when any line is there: a conclusion is the ranking of the offers, whether a
+  gap between two offers is clear, or an offer's verdict, and a failed control fails either way.
+- report.json: the same answers as `control_impact`, one entry per failed test, outside `controls`. Its `nearest` is a
+  record (`change` is order, clear or verdict, with the offers and the numbers as the line prints them).
+
+The rule is `src/ideasim/impact.py`. A limit is the smallest shift of an offer's score at which one statement of the
+report changes:
+
+- Ranks: two offers swap at half their gap. Every gap sets this, clear or not: the report ranks offers by mean either
+  way ("Ranked offers", claim C1).
+- Clarity: opposite shifts move a gap's 95% interval by twice their size, so at half the distance from the nearer end
+  of the interval to 0 a clear gap stops being clear ("a scores higher than b") and a gap that is not clear becomes
+  clear ("No clear difference between a and b"). Every gap sets this too. Which way it goes is read from the report's
+  `clear`, never from the rounded bounds.
+- Verdict: an offer's distance from the known-good median (LEAN YES or NO) and from the known-bad median.
+- The other offer's own statements (repair round 1): the halving assumes the other offer of a pair moves as far as the
+  tested one, the other way, so what the report states about it changes too. A tested offer is also held to the other
+  offer's verdict, at its distance from each median, and to that offer's gaps to offers that did not move, at their
+  full size (one offer moving alone moves a gap by its size).
+
+So a pair sets min(|diff|, |lo|, |hi|) / 2. The reference probe stands in for every offer and takes the nearest limit
+of any offer. With two offers, as on every run so far, a tested offer is now held to every limit of the run, as the
+probe is. The answer is yes when the far bound reaches the nearest limit. When the nearest conclusion is a gap's
+clarity and the far bound is short of half the gap, the line also says the ranks would still hold, and at what size
+they would swap.
+
+The words of the move (repair round 2, 2026-12-17). A limit is a size, not a direction: the sign of a test's shift does
+not say which way a report's score is off, and every limit above is the same either way. So the line names the move
+that reaches a limit without tying it to that sign: a verdict changes "if its score moves that far toward the
+known-good median", a pair of the tested offer "if their scores move that far in opposite directions", and a gap
+between two other offers "if b's score alone moves that far". A line that names another offer's change says why that
+offer counts: "The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in
+either direction." Repair round 1 had worded the other offer's move "the other way", which reads as against the
+printed shift. On the real seeds that is up for done-for-you, away from its median, and changes nothing: done-for-you's
+verdict turns only when it moves down, the same way as self-serve's measured shift (the verifier's finding,
+`notes/evidence/2026-12-17-o23-line-repair-2.txt`). The answers and the limits did not change.
+`tests/test_impact_moves.py` reads the move from each line's words, applies it just past the size the line prints and
+redoes report.build: the statement the line names must change, in every direction the words fix and in one of the
+directions they leave open.
+`control_impact.py real` applies the same move on the saved answers and exits 1 if the line does not state it.
+
+Never a false "no" is tested two ways. `tests/test_impact.py` checks 31,104 combinations of gap, interval, pair order,
+medians, far bound and target, 720 of three offers, and random reports of up to three offers, against a brute-force
+reading that moves the tested offer (any offer, for the probe) up or down, alone or with one other offer moving as far
+the other way, and asks whether any statement of the report changed, about whichever offer: the ranks, a gap that is
+not clear staying so, a clear gap staying clear, and each verdict. It shares no arithmetic with `impact.limits`. Until
+repair round 1 it asked only about statements on the tested offer, which is how the other offer's verdict got past
+it. A second test checks
+each pair's limit against `stats.paired_diff`, report.build's own comparison, on 40 random pairs. On the real seeds,
+`control_impact.py real` redoes that comparison and the verdicts on the saved answers (below).
+
+Why opposite shifts are the worst case under "never a false no". A framing or order test measures the bias on one
+offer: its scores under the framing or the reversed order against an identical re-run. A statement about a pair
+depends on how the two offers move against each other. If the tested offer moves by s and the other by t, the gap and
+its interval move by s - t. The one-sided reading (t = 0) would answer "no" up to the full distance, but the same
+framing or order can move the other offer too, either way, and then that "no" would be false. With the other offer's
+shift no larger than the tested one's (|t| <= |s|), the largest move is 2|s|, at t = -s. So half the distance is the
+smallest shift that could change the statement, whatever t is, and a "no" below it is never false. The same move
+changes what the report states about the other offer: its verdict at its own distance from a median, and its gaps to
+offers that did not move at their full size, so the tested offer is held to those too. Repair round 1 (2026-12-17)
+added them after the verifier found a "no" on seed 1's numbers, with the far bound set to 0.255, that done-for-you's
+verdict contradicts (`notes/evidence/2026-12-17-o23-line-repair-1.txt`). The bound rests on |t| <= |s| for one other
+offer at a time: a run tests the top offer and the probe, and the probe stands in for offers that are not tested. Not
+covered (open item C28): an untested offer with a larger opposite shift, and, with three or more offers, two untested
+offers moving opposite ways at once (their gap would move by twice the shift; the line counts it at its full size).
+
+The answer is decided on the numbers the line prints, the far bound and the limit at 2 decimals. Rounding keeps
+order, so this can turn a near miss into "yes" but never a reach into "no", and the line never prints "no" beside two
+equal numbers. The same holds for the ranks sentence: it is left out when the two numbers print equal.
+
+The three real seeds (`notes/evidence/2026-12-17-o23-line-real-seeds.txt`; the t tests are controls_offline's on the
+saved answers, so seed 1, saved under the SPEC rules, is read as the shipped controls would judge it):
+
+| Seed | Failed test | Far bound | Nearest limit, and what changes there | Line | O23 as measured |
+|---|---|---|---|---|---|
+| 0 | none | - | - | no line | - |
+| 1 | own framing, self-serve | -0.2153 | 0.2406, done-for-you's verdict (it moving down) | no | 0.3305, no |
+| 1 | order, probe | +0.4078 | 0.2406, done-for-you's verdict | yes | 0.2406, yes |
+| 2 | own framing, self-serve | -0.2911 | 0.1347, done-for-you's verdict (it moving down) | yes | 0.3444, no |
+| 2 | order, self-serve | -0.4016 | 0.1347, done-for-you's verdict (it moving down) | yes | 0.3444, yes |
+
+Before repair round 1 the nearest limits of seed 1's own framing and seed 2's two lines were 0.2675 and 0.2727, where
+the self-serve lead stops being clear; the answers are the same. Seed 1's "no" now has a margin of 0.0253 (0.2406
+against a far bound of 0.2153).
+
+Seed 2's own-framing answer is the one that departs from O23's table, and on purpose. O23 held self-serve to its own
+clear gap at half its size, 0.3444, where the ranks swap. Two things the report states change sooner. Done-for-you,
+moved 0.2911 down, falls from 2.5018 to 2.2107, under the known-good median 2.3671: its verdict turns NO. And redone on the saved answers with report.build's paired comparison (same seed), self-serve down and
+done-for-you up by 0.2911 each gives a lead of 0.1066 with a 95% CI of -0.0368 to +0.2468: self-serve still first, but
+finding C2 would read "No clear difference". The line names the nearer, the verdict at 0.13. The same check agrees
+with every other line: at seed 1's -0.2153 nothing the report states changes, done-for-you's verdict included; at the
+probe's +0.4078 done-for-you's verdict turns to NO (and the ranks swap); at seed 2's order -0.4016 the verdict turns
+and the ranks swap.
+
+On the mock the line never said no (`notes/evidence/2026-12-17-o23-line-no-share.txt`, from `scripts/control_impact.py
+sweep`): 0 of 358 failed tests, over 270 runs at 15, 45 and 81 personas, honest and with framing or order biases of
+0.05 to 0.3, 10 seeds a cell; re-run after repair round 1, the same table. The reason is arithmetic. A failed test's
+interval leaves out 0, so its far bound is at least the interval's width, and "no" needs that width to be under the
+nearest limit. On this mock idea the nearest limit is where the lead stops being clear, about 0.22 at 45 and 81
+personas, and the median failed interval there is 0.25 to 0.41 wide (0.67 to 0.81 at 15 personas, against limits of
+0.10 to 0.19). The real seeds' failed intervals were 0.20 to 0.32 wide against limits of 0.13 to 0.24 (done-for-you's
+verdict on both seeds), so one of their four lines says no. Whether "no" turns up at real scale depends on how wide
+real failed intervals are against real gaps; three seeds cannot say (C29).
+
+Who is sent what:
+
+- The writer: what it was sent before, byte for byte. `control_impact` sits outside `controls`, which the writer is
+  sent. The summary may only use numbers that are in a claim, and these are in none.
+- Both judges: the lines and the closing sentence, because they read report.md. On the mock (the differential's 47
+  jobs with lines) that is 286 to 334 more input tokens across the two judges for one line, and 486 to 596 for two. A
+  run with no failed framing or order test sends them what it did before, byte for byte.
+- Replays (C24): a recording made before this change replays as before unless the run has a failed framing or order
+  test. Then the writer's request is unchanged and the two judges' requests are new, so a strict replay stops at the
+  judge. The saved real seeds were recorded before O22 and already stop at the writer.
+
+One source of truth: `scripts/control_rules_experiment.py` holds no margin arithmetic. It calls `impact.limits` with
+`o23=True`, which keeps O23's measured rule (a clear gap at half its size, a gap that is not clear not at all), and
+`impact.target_limits`, `far_bound` and `reaches`. Its tests pass unedited.
+
+Not covered by the line (open items C27 to C30 in `notes/open-items.md`): a shift that varies by persona; the one-sided
+reading; how often "no" appears at real scale; and the arm-level and segment statements. Found on the way, not fixed:
+C26, `judge.trace` blocks a report whose finding has a negative interval bound (on the base too).
+
+Evidence, in `notes/evidence/` (each made on the commit it names):
+
+- `2026-12-17-o23-line-red.txt`: the new tests on 0752150. Two files stop at the import (the code does not exist);
+  9 of the 10 end-to-end tests fail, and the one that passes holds the writer's input.
+- `2026-12-17-o23-line-differential.txt`: 0752150 against the new code, on 64 mock runs at fresh seeds (honest,
+  biased, four with a gap that is not clear) and the three real seeds as saved and with t tests: 70 jobs, 0 differ in
+  controls, flags, status, judge result, code checks, writer prompt or report.json, and report.md and the judges'
+  prompts differ only by the lines and the closing sentence. The command exits 1 on any difference.
+- `2026-12-17-o23-line-real-seeds.txt`: the lines of the three real seeds, O23's answer beside each, and the check on
+  the saved answers. The command exits 1 if any of them disagrees.
+- `2026-12-17-o23-line-mock.txt`: two mock runs that fail a control, one of them with a gap that is not clear: the
+  ranked offers, the findings, the Controls section and `control_impact`.
+- `2026-12-17-o23-line-mutants.txt`: 39 mutants (spec 8's five, candidate 1's 16, five for the grafts, six for
+  repair round 1 and seven for repair round 2), each killed by the new tests, with the script that makes them.
+- `2026-12-17-o23-line-repair-1.txt`: repair round 1, the other offer's verdict: the finding, the tests red on
+  551d209, the verifier's reproduction rerun, and the tests this branch had added that changed.
+- `2026-12-17-o23-line-repair-2.txt`: repair round 2, the words of the move: the finding, the tests red on f6b61a2,
+  the check on saved answers failing repair round 1's words and passing the new ones, and the tests that changed.
+- `2026-12-18-o23-line-repair-3.txt`: repair round 3, three comments that restated code deleted: the proof that the
+  change removes comments only (each edited file parses to the same AST, every mutant anchor still matches once),
+  and why the sweep stays.
+- `2026-12-17-o23-line-no-share.txt`: the sweep above.
+- `2026-12-17-c26-repro.txt`: C26 on 0752150.
+- `2026-12-17-o23-line-gate.txt`: the full gate.
