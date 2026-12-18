@@ -313,7 +313,9 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   - 16 on briefs whose README contradicts its own header (for example "not yet published on crates.io" in the README
     of a first release). These READMEs are quoted as published, so they stay.
   - 1 said there was no problem.
-  None changes an item or the draw. The question's wording is an open item for the owner before `freeze`.
+  None changes an item or the draw. The "as of" date is in the probe's own prompt only (`backtest.PROBE_TEMPLATE`);
+  the predictors see the definition alone (`BASELINE_TEMPLATE`), which ends with the frame's "Fixed 2026-12-15
+  before any eligible label was read".
 - **Final draw (2026-12-18 03:33 UTC).** `build.py final --min-per-class 70`: 140 items, 70 cases and 70 controls
   (libraries 52 and 52, tools 18 and 18). Dropped by the probe: 0. Dropped by the licence check: 0, none
   unrecognised. `set/items.jsonl` sha256 `2ba21019…afb5267c`, `final.json` sha256 `decd29dd…880cfcd7`.
