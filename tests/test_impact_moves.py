@@ -1,9 +1,10 @@
-"""The moves a line names change the statements it names (owner decision O23).
+"""The moves a control's line names change the statements it names (owner decision O23).
 
-A line under a failed framing or order test says what result is at risk, at what size it changes and how the scores
-would have to move for it to: "done-for-you's LEAN YES turns NO if its score falls 0.13 points", "the ranking holds
-(a and b swap only if they move 0.34 points in opposite directions)". These tests read each move from the line's
-words, as the owner reads them, apply it to per-persona scores just past the size the line prints, and redo
+The answer report.md gives right after a failed framing or order control's FAIL says what result is at risk, at what
+size it changes, how the scores would have to move for it to, and how far the worst case falls short of that size or
+goes past it: "The ranking holds: a and b swap only if they move 0.34 points in opposite directions (0.05 to spare)",
+"done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16)". These tests read each move from
+the line's words, as the owner reads them, apply it to per-persona scores just past the size the line prints, and redo
 report.build: the statement the clause names must change. Words that fix a direction must hold in that direction;
 words that leave it open must hold in one of them. A line that ties the move of an offer it does not test to the sign
 of the printed shift ("the other way") is read that way, and fails where that direction changes nothing."""
@@ -64,21 +65,41 @@ def _build(scores, controls, seed=1):
 
 
 SIZE = r"(?: (\d+\.\d\d) points| at all)?"
-ANSWER = (r"\*\*(Yes, could change a result|No, failed but too small to change a result):\*\* (.+)\. "
-          r"Worst-case shift (\d+\.\d\d) points \((.+)\)\.")
+ANSWER = r"\*\*(Yes, could change a result|No, too small to change a result):\*\* (worst-case shift .+)\."
+PART = r"[Ww]orst-case shift (\d+\.\d\d) points \((.+?)\)\. (.+)"
+MARGIN = (r"(?P<text>.+) \((?:(?P<spare>\d+\.\d\d) to spare|exceeded by (?P<over>\d+\.\d\d)"
+          r"|(?P<exact>reached exactly))\)")
 CLEAR = (r"(?P<a>\S+)'s clear lead over (?P<b>\S+) becomes no clear difference (?P<only>only )?(?P<how>if .+)",
-         r"the difference between (?P<a>\S+) and (?P<b>\S+) becomes clear (?P<only>only )?(?P<how>if .+)",
+         r"[Tt]he difference between (?P<a>\S+) and (?P<b>\S+) becomes clear (?P<only>only )?(?P<how>if .+)",
          r"(?P<a>\S+)'s clear lead over (?P<b>\S+) is on the edge of clear: a shift of any size could tip it "
          r"(?P<how>if .+)",
-         r"the difference between (?P<a>\S+) and (?P<b>\S+) is on the edge of clear: a shift of any size could tip "
+         r"[Tt]he difference between (?P<a>\S+) and (?P<b>\S+) is on the edge of clear: a shift of any size could tip "
          r"it (?P<how>if .+)")
 
 
-def _clauses(text):
-    """A line as the owner reads it: the answer, the clauses between it and the worst case, and the worst case."""
+def _parts(text):
+    """A control's line as the owner reads it: the answer, then for each test it speaks for the worst case, whose
+    test it was, and the clauses that follow, each with how far the worst case falls short of it or goes past it
+    (None for a clause with no size)."""
     m = re.fullmatch(ANSWER, text)
     assert m, text
-    return m.group(1).startswith("Yes"), m.group(2).split("; "), float(m.group(3))
+    parts = []
+    for part in re.split(r" (?=Worst-case shift )", m.group(2) + "."):
+        p = re.fullmatch(PART, part)
+        assert p and p.group(3).endswith("."), (text, part)
+        clauses = []
+        for clause in p.group(3)[:-1].split(". "):
+            c = re.fullmatch(MARGIN, clause)
+            margin = None if not c else (-float(c["spare"]) if c["spare"] else float(c["over"] or 0))
+            clauses.append((c["text"] if c else clause, margin))
+        parts.append((float(p.group(1)), p.group(2), clauses))
+    return m.group(1).startswith("Yes"), parts
+
+
+def _clauses(text):
+    """A line of one part: the answer, its clauses (margins left out) and its worst case."""
+    yes, ((worst, _, clauses),) = _parts(text)
+    return yes, [c for c, _ in clauses], worst
 
 
 def _statement(clause, controls):
@@ -87,13 +108,21 @@ def _statement(clause, controls):
     what report.build, or the verdict rule, then says) and `now` (for a verdict, whether the words put the offer
     above the known-good median, or below the known-bad one)."""
     res = controls["results"]["known_bad_reference"]
-    if m := re.fullmatch(r"the ranking (could change|holds) \((\S+) and (\S+) swap (only )?(if .+)\)", clause):
+    if m := re.fullmatch(r"The ranking (could flip|holds): (\S+) and (\S+) swap (only )?(if .+)", clause):
         risk, a, b, only, how = m.groups()
+        assert (only is None) is (risk == "could flip"), clause
 
         def says(scores):
             order = [x["arm"] for x in _build(scores, controls)["arms"]]
             return order.index(a) < order.index(b)
-        return {"kind": "order", "a": a, "b": b, "how": how, "risk": risk == "could change", "says": says}
+        return {"kind": "order", "a": a, "b": b, "how": how, "risk": risk == "could flip", "says": says}
+    if m := re.fullmatch(r"The ranking is on the edge: a shift of any size could swap (\S+) and (\S+) (if .+)", clause):
+        a, b, how = m.groups()
+
+        def says(scores):
+            order = [x["arm"] for x in _build(scores, controls)["arms"]]
+            return order.index(a) < order.index(b)
+        return {"kind": "order", "a": a, "b": b, "how": how, "risk": True, "says": says}
     for pattern in CLEAR:
         if m := re.fullmatch(pattern, clause):
             a, b = m["a"], m["b"]
@@ -109,6 +138,19 @@ def _statement(clause, controls):
         return {"kind": "verdict", "a": a, "b": None, "how": how, "risk": not only, "now": now == "LEAN YES",
                 "says": lambda scores: float(scores[a].mean()) > res["good_median"],
                 "rule": lambda scores: float(scores[a].mean()) > res["good_median"]}
+    if m := re.fullmatch(r"(\S+)'s (LEAN YES|NO) is on the edge: a shift of any size could turn it (NO|LEAN YES) "
+                         r"(if its score .+)", clause):
+        a, now, then, how = m.groups()
+        assert now != then, clause
+        return {"kind": "verdict", "a": a, "b": None, "how": how, "risk": True, "now": now == "LEAN YES",
+                "says": lambda scores: float(scores[a].mean()) > res["good_median"],
+                "rule": lambda scores: float(scores[a].mean()) > res["good_median"]}
+    if m := re.fullmatch(r"(\S+) is on the edge of the known-bad median: a shift of any size could take it "
+                         r"(above|below) (if its score .+)", clause):
+        a, to, how = m.groups()
+        return {"kind": "verdict", "a": a, "b": None, "how": how, "risk": True, "now": to == "above",
+                "says": lambda scores: float(scores[a].mean()) < res["bad_median"],
+                "rule": lambda scores: float(scores[a].mean()) < res["bad_median"]}
     if m := re.fullmatch(r"(\S+) (drops below|is no longer below) the known-bad median (only )?(if its score .+)",
                          clause):
         a, where, only, how = m.groups()
@@ -137,53 +179,56 @@ def _moved(scores, move, size):
     return {k: v + move.get(k, 0) * size for k, v in scores.items()}
 
 
-def _resolve(clause, above):
-    """A clause said in short ("..., as above") as the clause of the line above that it names."""
-    m = (re.fullmatch(r"(the ranking (?:could change|holds)), as above", clause)
-         or re.fullmatch(r"(.+) (?:is at risk|holds), as above", clause))
-    if not m:
-        return clause
-    head = m.group(1)
-    bad = re.fullmatch(r"(\S+)'s place against the known-bad median", head)
-    hits = [c for c in above if (re.match(rf"{re.escape(bad.group(1))} (drops below|is no longer below) the known-bad "
-                                          r"median ", c) if bad else c.startswith(head + " "))]
-    assert len(hits) == 1, (clause, above)
-    return hits[0]
+def _named(st, size):
+    """A clause's statement as (kind, offers, size), to compare with an entry's nearest limit."""
+    return st["kind"], tuple(x for x in (st["a"], st["b"]) if x), size
 
 
 def _check(scores, controls):
-    """Each line of the report built on these scores, read as the owner reads it. The answer is the entry's, and the
-    worst case its far bound. Each clause's move, just past the size it prints (rounded to 2 decimals), changes the
-    statement it names, in every direction the words fix and in one of the directions they leave open. A ranking
-    that holds also holds at the worst case. A verdict's label is the report's. Each line names its nearest change
-    and, with two offers or more, the ranking. "As above" reads the line above."""
+    """Each control's line in the report built on these scores, read as the owner reads it. Its answer is yes exactly
+    when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+    far bounds, and the first is that of the test the line speaks for. Each clause's move, just past the size it
+    prints (rounded to 2 decimals), changes the statement it names, in every direction the words fix and in one of the
+    directions they leave open; it says the statement is at risk exactly when the worst case reaches that size, and
+    how far the worst case falls short of the size or goes past it. A ranking that holds also holds at the worst case.
+    A verdict's label is the report's. Each part names its test's nearest change and, with two offers or more, the
+    ranking first. Every failed test that could change a result has its nearest change named at risk."""
     rep = _build(scores, controls)
-    lines, above = [], []
-    for e, text in impact.lines(rep):
-        yes, clauses, worst = _clauses(text)
-        assert yes is e["could_change"] and worst == abs(e["far_bound"]), text
-        full = above if clauses == ["the same as above"] else [_resolve(c, above) for c in clauses]
-        kinds = []
-        for clause in full:
-            st = _statement(clause, controls)
-            moves, fixed, size = _moves(st["how"], st["a"], st["b"], e)
-            before = st["says"](scores)
-            changed = [st["says"](_moved(scores, m, size + 0.0051)) != before for m in moves]
-            assert (all(changed) if fixed else any(changed)), (text, clause, moves, changed)
-            if st["kind"] == "order":
-                assert yes or not st["risk"], text
+    lines = []
+    for a in impact.answers(rep):
+        mine = [e for e in rep["control_impact"] if e["control"] == a["control"]]
+        yes, parts = _parts(a["line"])
+        assert yes is a["could_change"] is any(e["could_change"] for e in mine), a["line"]
+        at_risk = set()
+        for k, (worst, who, clauses) in enumerate(parts):
+            (e,) = [e for e in mine if e is a["parts"][k]]
+            assert worst == abs(e["far_bound"]) and who.startswith(("measured on reference offer", e["target"])), who
+            kinds = []
+            for clause, margin in clauses:
+                st = _statement(clause, controls)
+                moves, fixed, size = _moves(st["how"], st["a"], st["b"], e)
+                before = st["says"](scores)
+                changed = [st["says"](_moved(scores, m, size + 0.0051)) != before for m in moves]
+                assert (all(changed) if fixed else any(changed)), (a["line"], clause, moves, changed)
+                assert st["risk"] is (worst >= size), (a["line"], clause)
+                assert (margin is None) is (size == 0), (a["line"], clause)
+                if margin is not None:
+                    assert margin == round(worst - size, 2), (a["line"], clause, margin)
                 if not st["risk"]:
-                    assert all(st["says"](_moved(scores, m, worst)) == before for m in moves), (text, clause)
-            else:
-                assert st["risk"] is yes, (text, clause)
-            if st["kind"] == "verdict":
-                assert st["now"] is st["rule"](scores), (text, clause)
-            kinds.append(st["kind"])
-        assert e["nearest"]["change"] in kinds and ("order" in kinds) is (len(rep["arms"]) > 1), text
-        if kinds == ["order"]:
-            assert _statement(full[0], controls)["risk"] is yes, text
-        above = full
-        lines.append(text)
+                    assert all(st["says"](_moved(scores, m, worst)) == before for m in moves), (a["line"], clause)
+                else:
+                    at_risk.add(_named(st, size))
+                if st["kind"] == "verdict":
+                    assert st["now"] is st["rule"](scores), (a["line"], clause)
+                kinds.append(st["kind"])
+            assert e["nearest"]["change"] in kinds and ("order" in kinds) is (len(rep["arms"]) > 1), a["line"]
+            assert "order" not in kinds or kinds[0] == "order", a["line"]
+        for e in mine:
+            n = e["nearest"]
+            assert not e["could_change"] or (n["change"], tuple(n["offers"]), n["at"]) in at_risk, (a["line"], e)
+        first = max(mine, key=lambda e: (e["could_change"], round(abs(e["far_bound"]) - e["nearest"]["at"], 2)))
+        assert len(rep["arms"]) > 2 or abs(a["parts"][0]["far_bound"]) == abs(first["far_bound"]), a["line"]
+        lines.append(a["line"])
     return lines
 
 
@@ -199,7 +244,8 @@ def test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict(
     self-serve's shift points. Moving it up changes nothing."""
     test = {"own": _failed(sign * 0.2911, 0.9875), "competitor": {"passed": True}}
     (text,) = _check(_scores(SEED2, SD), _controls(2.3671, 1.8797, framing={"self-serve": test}))
-    assert text.startswith("**Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls ")
+    assert text.startswith("**Yes, could change a result:** worst-case shift 0.29 points (self-serve, own framing). ")
+    assert text.endswith(". done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16).")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -209,16 +255,16 @@ def test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict(
     at 0.2406; at 0.255, a "yes". Either way the line names that verdict and a move of done-for-you that turns it."""
     test = {"own": _failed(sign * far, 0.9875), "competitor": {"passed": True}}
     (text,) = _check(_scores(SEED1, SD), _controls(2.4065, 2.117, framing={"self-serve": test}))
-    assert text.startswith("**Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls "
-                           if far > 0.24 else
-                           "**No, failed but too small to change a result:** done-for-you's LEAN YES turns NO only "
-                           "if its score falls ")
+    assert text.startswith("**Yes, could change a result:** " if far > 0.24 else
+                           "**No, too small to change a result:** ")
+    assert (". done-for-you's LEAN YES turns NO if its score falls 0.24 points (exceeded by 0.02)." if far > 0.24 else
+            ". done-for-you's LEAN YES turns NO only if its score falls 0.24 points (0.02 to spare).") in text
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
 def test_real_seed_1_s_probe_line_names_a_move_of_done_for_you_that_turns_its_verdict(sign):
     (text,) = _check(_scores(SEED1, SD), _controls(2.4065, 2.117, order={PROBE: _failed(sign * 0.4078)}))
-    assert "; done-for-you's LEAN YES turns NO if its score falls 0.24 points." in text
+    assert text.endswith(". done-for-you's LEAN YES turns NO if its score falls 0.24 points (exceeded by 0.17).")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -227,7 +273,7 @@ def test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names(si
     names one of b and c moving alone."""
     scores = _scores({"a": 3.0, "b": 2.4, "c": 2.35}, {"a": 0.05, "b": 0.05, "c": 0.3})
     (text,) = _check(scores, _controls(10.0, -10.0, order={"a": _failed(sign * 0.12)}))
-    assert re.search(r"\(b and c swap if (b|c) alone moves|b's clear lead over c|the difference between b and c",
+    assert re.search(r"b and c swap if (b|c) alone moves|b's clear lead over c|[Tt]he difference between b and c",
                      text), text
 
 
@@ -253,11 +299,10 @@ def test_on_random_reports_every_line_names_a_move_that_changes_what_it_names(ca
     assert len(_check(_scores(means, sd, n=int(rng.integers(30, 90)), seed=case), controls)) == 1
 
 
-def test_on_random_reports_with_three_failed_tests_a_line_read_as_above_holds_too():
-    """Both framing tests and the order test fail on one target, at random far bounds: a clause a line says "as
-    above", or a whole line that is "the same as above", is read with the words of the line above it, and those hold
-    for this line's test."""
-    said = 0
+def test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case():
+    """Both framing tests and the order test fail on one target, at random far bounds: one line per control, and the
+    framing line speaks for the larger of its two worst cases (the same target holds both to the same statements),
+    restating what is at risk rather than pointing at another line."""
     for case in range(30):
         rng = np.random.default_rng(1000 + case)
         names = ["a", "b", "c"][:int(rng.integers(2, 4))]
@@ -273,9 +318,9 @@ def test_on_random_reports_with_three_failed_tests_a_line_read_as_above_holds_to
                              order={target: _failed(far[2])})
         sd = {k: float(rng.uniform(0.05, 0.6)) for k in names}
         lines = _check(_scores(means, sd, n=60, seed=case), controls)
-        assert len(lines) == 3
-        said += sum("as above" in ln for ln in lines)
-    assert said
+        assert len(lines) == 2 and not any("above" in ln for ln in lines)
+        worst = float(re.match(r"\*\*[^*]+\*\* worst-case shift (\d+\.\d\d) points", lines[0]).group(1))
+        assert worst == max(abs(impact.r2(far[0])), abs(impact.r2(far[1])))
 
 
 def test_the_reading_above_takes_the_other_way_against_the_printed_shift():
@@ -318,9 +363,10 @@ def test_every_wording_the_line_uses_has_a_reading_above(kind, sign):
     controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
     rep = {"arms": [{"arm": k, "mean": m} for k, m in means.items()], "pairwise": pairwise, "controls": controls}
     rep["control_impact"] = impact.of_report(rep)
-    ((e, text),) = impact.lines(rep)
+    (a,) = impact.answers(rep)
+    e = a["parts"][0]
     assert (e["nearest"]["change"], "other_way" in e["nearest"]) == kind
-    _, clauses, _ = _clauses(text)
+    _, clauses, _ = _clauses(a["line"])
     for clause in clauses:
         st = _statement(clause, controls)
         moves, _, _ = _moves(st["how"], st["a"], st["b"], e)

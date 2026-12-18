@@ -1,6 +1,6 @@
-"""scripts/control_impact.py makes the evidence for the report's "could change a result" line: the lines of saved
-runs, and the check that the gate and the answers are what they were at a base commit. These tests hold that the
-check can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked
+"""scripts/control_impact.py makes the evidence for the report's "could change a result" answers: the answers of
+saved runs, and the check that the gate and the decisions are what they were at a base commit. These tests hold that
+the check can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked
 (MockSim)."""
 import copy
 import json
@@ -19,15 +19,16 @@ from ideasim import impact, judge  # noqa: E402
 
 @pytest.fixture(scope="module")
 def new():
-    """What `observe` sees of one mock run with this checkout's code: 45 personas, a 0.1 order bias, two lines."""
+    """What `observe` sees of one mock run with this checkout's code: 45 personas, a 0.1 order bias, two failed
+    tests and one answer."""
     out = ci.mock_run("order", 0.1, 3001, ci.MID_SCALE, 15)
     assert len(out["report"]["control_impact"]) == 2
     return ci.observation(out["report"], out["md"], out["prompts"], True)
 
 
 def _base(new, answers=True):
-    """The same run as a base commit would have left it: with the same answers in other words (answers), or with no
-    line at all. Either way report.md and the judges' prompts are the same without what each code adds."""
+    """The same run as a base commit would have left it: with the same decisions in other words (answers), or with
+    no answer at all. Either way report.md and the judges' prompts are the same without what each code adds."""
     base = copy.deepcopy(new)
     if not answers:
         del base["report"]["control_impact"]
@@ -80,25 +81,41 @@ def test_the_comparison_names_a_difference_in_the_gate_or_in_what_the_writer_and
     assert named in diffs
 
 
-def test_a_line_or_a_flag_s_answer_out_of_place_is_a_difference(new):
-    """One nested line per entry, the answer on each failed control's flag, and nothing else changed in report.md."""
+def _seen(new, md):
+    """The observation of the same run with this report.md."""
+    return ci.observation(new["report"], md, new["prompts"], True)
+
+
+def test_an_answer_out_of_place_is_a_difference(new):
+    """One answer per failed control right after its FAIL, its flag leading with it, the summary opening with it in
+    the flag's numbers, and nothing else changed in report.md."""
     base = _base(new)
-    extra = copy.deepcopy(new)
-    extra["md"] = extra["md"].replace("\n## Judge\n", "\n  - **Yes, could change a result:** x.\n\n## Judge\n")
-    assert "report.md does not hold one nested line per entry" in ci.compare(base, extra)[0]
-    bare = copy.deepcopy(new)
-    bare["md"] = bare["md"].replace(" (yes, could change a result)", "")
-    assert "a failed control's flag does not carry its answer" in ci.compare(base, bare)[0]
+    (a,) = impact.answers(new["report"])
+    md = new["md"]
+    assert ci.compare(base, new)[0] == []
+    twice = md.replace("\n## Judge\n", "\n- order_wording: FAIL. **Yes, could change a result:** x.\n\n## Judge\n")
+    assert ("report.md does not say each failed control's answer once, after its FAIL"
+            in ci.compare(base, _seen(new, twice))[0])
+    bare = md.replace(f"- {a['flag']}\n", "- control failed: order_wording\n")
+    assert "a failed control's flag does not carry its answer" in ci.compare(base, _seen(new, bare))[0]
+    other = md.replace("**Failed checks:** The order/wording shift could swap self-serve and done-for-you (worst case "
+                       "0.55 points", "**Failed checks:** The order/wording shift could swap self-serve and "
+                       "done-for-you (worst case 0.56 points")
+    assert other != md
+    assert ("the summary does not open with each failed control's answer and its flag's numbers"
+            in ci.compare(base, _seen(new, other))[0])
+    moved = md.replace(" Failed: ref:probe/probe-1,", " Failed: x; ref:probe/probe-1,")
+    assert moved != md and "report.md holds more than the answers" in ci.compare(base, _seen(new, moved))[0]
     more = copy.deepcopy(new)
     more["md_plain"] = more["md_plain"].replace("## Judge", "## Judges")
-    assert "report.md holds more than the new lines and the flags' answers" in ci.compare(base, more)[0]
+    assert "report.md holds more than the answers" in ci.compare(base, more)[0]
 
 
-def test_a_failed_test_without_its_line_is_a_difference(new):
+def test_a_failed_test_without_its_entry_is_a_difference(new):
     short = copy.deepcopy(new)
     short["report"]["control_impact"].pop()
     diffs, n, _ = ci.compare(_base(new, answers=False), short)
-    assert n == 1 and "2 failed framing or order tests but 1 lines" in diffs
+    assert n == 1 and "2 failed framing or order tests but 1 entries" in diffs
     assert "control_impact" in ci.compare(_base(new), short)[0]
 
 
@@ -163,16 +180,16 @@ def test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_on
 
 SEED2_NEAR = {"at": 0.1347, "change": "verdict", "offers": ["done-for-you"], "mean": 2.5018, "median": "known-good",
               "value": 2.3671, "other_way": "done-for-you"}
-SEED2_LINE = ("**Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls 0.13 points; the "
-              "ranking holds (self-serve and done-for-you swap only if they move 0.34 points in opposite directions). "
-              "Worst-case shift 0.29 points (self-serve, own framing).")
-SEED2_ORDER = ("**Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they "
-               "move 0.34 points in opposite directions); done-for-you's LEAN YES is at risk, as above. Worst-case "
-               "shift 0.40 points (self-serve).")
+SEED2_LINE = ("**Yes, could change a result:** worst-case shift 0.29 points (self-serve, own framing). The ranking "
+              "holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 to "
+              "spare). done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16).")
+SEED2_ORDER = ("**Yes, could change a result:** worst-case shift 0.40 points (self-serve). The ranking could flip: "
+               "self-serve and done-for-you swap if they move 0.34 points in opposite directions (exceeded by 0.06). "
+               "done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.27).")
 
 
 def test_seed_2_s_lines_are_the_ones_these_checks_read():
-    """Real seed 2's two lines, from its means, gap and medians and its two failed tests on self-serve."""
+    """Real seed 2's two answers, from its means, gap and medians and its two failed tests on self-serve."""
     rep = {"arms": [{"arm": "self-serve", "mean": 3.1905}, {"arm": "done-for-you", "mean": 2.5018}],
            "pairwise": [{"a": "self-serve", "b": "done-for-you", "diff": 0.6888, "ci": [0.5454, 0.829], "clear": True}],
            "controls": {"results": {
@@ -182,7 +199,7 @@ def test_seed_2_s_lines_are_the_ones_these_checks_read():
                "order_wording": {"offers": {"self-serve": {"shift": -0.24, "lo": -0.4016, "hi": -0.08, "level": 0.975,
                                                            "passed": False}}}}}}
     rep["control_impact"] = impact.of_report(rep)
-    assert [text for _, text in impact.lines(rep)] == [SEED2_LINE, SEED2_ORDER]
+    assert [a["line"] for a in impact.answers(rep)] == [SEED2_LINE, SEED2_ORDER]
 
 
 def test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_line_states():
@@ -196,12 +213,15 @@ def test_the_check_on_saved_answers_moves_the_offer_a_line_names_the_way_the_lin
     assert not ci.named_move(rep, arms, SEED2_NEAR, SEED2_LINE, 0.13)[0]
 
 
-def test_the_check_on_saved_answers_reads_as_above_from_the_line_above():
-    """Seed 2's order line says done-for-you's LEAN YES is at risk "as above": the move is the framing line's."""
+def test_the_check_on_saved_answers_reads_how_far_past_the_size_the_line_says_the_worst_case_goes():
+    """Seed 2's framing answer: worst case 0.2911, done-for-you's verdict at 0.1347, so 0.16 past it. A line that
+    says another margin, or none, does not state the move."""
     arms = _scores({"self-serve": 3.1905, "done-for-you": 2.5018})
     rep = _saved(arms, good=2.3671, bad=1.8797)
-    assert ci.named_move(rep, arms, SEED2_NEAR, SEED2_ORDER, 0.1349, earlier=SEED2_LINE)[0]
-    assert not ci.named_move(rep, arms, SEED2_NEAR, SEED2_ORDER, 0.1349)[0]
+    assert ci.named_move(rep, arms, SEED2_NEAR, SEED2_LINE, 0.1349, far=-0.2911)[0]
+    for wrong in ("(exceeded by 0.15)", "(0.16 to spare)", ""):
+        text = SEED2_LINE.replace(" (exceeded by 0.16)", f" {wrong}".rstrip())
+        assert not ci.named_move(rep, arms, SEED2_NEAR, text, 0.1349, far=-0.2911)[0], text
 
 
 def test_the_check_on_saved_answers_fails_a_line_that_states_another_move():
@@ -221,9 +241,9 @@ def test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_betwee
     arms = _scores({"a": 3.0, "b": 2.4, "c": 2.35})
     rep = _saved(arms, good=10.0, bad=-10.0)
     near = {"at": 0.05, "change": "order", "offers": ["b", "c"], "gap": 0.05, "clear": False, "other_way": "b"}
-    text = ("**Yes, could change a result:** the ranking could change (b and c swap if b alone moves 0.05 points). "
-            "Worst-case shift 0.10 points (a).")
-    ok, reads = ci.named_move(rep, arms, near, text, 0.0502)
+    text = ("**Yes, could change a result:** worst-case shift 0.10 points (a). The ranking could flip: b and c swap if "
+            "b alone moves 0.05 points (exceeded by 0.05).")
+    ok, reads = ci.named_move(rep, arms, near, text, 0.0502, far=0.1)
     assert ok and any("c ranks first" in r for r in reads), reads
 
 
