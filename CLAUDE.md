@@ -20,7 +20,7 @@
 
 <!-- ambition-verify:begin (from Addy Osmani's and Felix Rieseberg's posts, Dec 2026; the full method is the ambition-verify skill) -->
 ## Ambition and proof
-- Verify: `uv run --extra dev pytest -q`. Run it before you call anything done.
+- Verify: `bash scripts/check.sh`. Run it before you call anything done. It byte-compiles, then runs the full suite in .venv. Not uv run --extra dev, which syncs .venv to pyproject and uninstalls the scorer's torch stack.
 - Session-start check: `bash .claude/skills/ambition-verify/check.sh` (add `--run` to run Verify and save evidence, `--diff <base>` to list checks this branch edits).
 - Set the bar before you build: the 10x version of the ask, the metric that shows it, a kill date, and what must not change. For a big ask, divide the estimate by 30 and sort what's in the way into real constraints, inherited habits and missing checks. Load the `ambition-verify` skill for the full method.
 - Before acting, ask what a top expert would do and what the rawest source is, then do that.
