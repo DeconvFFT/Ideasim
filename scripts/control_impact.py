@@ -1,4 +1,5 @@
-"""Evidence for the report's "could this shift change a conclusion?" line (owner decision O23). No model calls.
+"""Evidence for the line under each failed framing or order test of a report ("Yes, could change a result: ..." or
+"No, failed but too small to change a result: ...", owner decision O23). No model calls.
 
     python scripts/control_impact.py real runs/model-check/<label>/seed-<n> ...
     python scripts/control_impact.py mock --cond order --strength 0.1 --seed 3001 --per-segment 15
@@ -12,10 +13,11 @@ real: the line for each failed framing or order test of a saved run. The tests a
   notes/control_rules_t.json (part C); and a check on the saved answers: report.build's paired comparison and each
   verdict redone with the offers' scores moved by the far bound, the tested offer and the other offer of a pair in
   opposite directions both ways (a pair without the tested offer, one of its offers alone), and which statement
-  changes; and the move the line names, applied just past the nearest limit (named_move). Exits 1 if a "no" changes a
-  statement, a "yes" changes none within rounding, the line does not state the move named_move applies or that move
-  does not change the statement the line names, the redone comparison differs from the report's, or O23's answer
-  differs from part C.
+  changes; and each move the line names, applied just past its size (named_move): the nearest limit's and the
+  ranking's. Exits 1 if a "no" changes a statement, a "yes" changes none within rounding, the line does not state a
+  move named_move applies (itself, or "as above" of the line above) or that move does not change the statement the
+  line names, a ranking the line says holds changes at the far bound or one it says could change does not change
+  just past it, the redone comparison differs from the report's, or O23's answer differs from part C.
 mock: one mock run with a planted bias, end to end, and the Controls section of the report.md it wrote.
 sweep: how often a failed test's line answers "no", by persona count and bias size, on mock runs.
 diff: the gate is the same as at <commit>. The same jobs run on that commit's code (exported with git archive, this
@@ -23,11 +25,13 @@ diff: the gate is the same as at <commit>. The same jobs run on that commit's co
   as saved and with the t tests in place of its saved ones (for those, the code after the controls runs again on
   the saved report: flags, status, code checks, the writer's prompt, report.md and the judges' prompt). Compared per
   job: the whole "controls" object (every control's passed, its detail and its tests, and the run's control pass),
-  flags, status, the judge result, the code checks, the writer's prompt, and report.json without "control_impact".
-  report.md and each judge's prompt must be the same once the new lines and the closing note under the controls are
-  taken out. A job with no failed framing or order test must match byte for byte. In a job with new lines the judges
-  read more, so their input tokens and notional cost, the run's totals and the Cost section of report.md are left
-  out of the comparison, and the added tokens are printed. Exits 1 on any difference.
+  flags, status, the judge result, the code checks, the writer's prompt, report.json, and "control_impact" to the
+  last number when the base has one. report.md and each judge's prompt must be the same once each code's lines are
+  taken out (the base's sibling lines and closing note, or this code's nested lines and the answers on the failed
+  controls' flags), and this code's report.md must be what it renders without "control_impact" plus exactly those.
+  A job with no failed framing or order test must match byte for byte. In a job with lines the judges read a
+  different amount, so their input tokens and notional cost, the run's totals and the Cost section of report.md are
+  left out of the comparison, and the change in tokens is printed. Exits 1 on any difference.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -163,11 +168,23 @@ def _leads(rep: dict, arms: dict, a: str, b: str) -> tuple[str, bool]:
     return top, bool(d.lo > 0)
 
 
-def named_move(rep: dict, arms: dict, near: dict, text: str, size: float) -> tuple[bool, list[str]]:
-    """The move the line `text` names for its nearest limit `near`, applied to the saved answers at `size`: a verdict
-    with its offer alone, toward the median the line names; a gap with its two offers in opposite directions, or,
-    held for another offer (other_way), with that offer alone, each both ways. True when the line states that move
-    and the statement it names changes under it (for a gap, one way or the other). The readings, one per move."""
+def _size(at: float) -> str:
+    """A limit's size as the line prints it."""
+    return "at all" if f"{at:.2f}" == "0.00" else f"{at:.2f} points"
+
+
+def _pair_move(near: dict) -> str:
+    o = near.get("other_way")
+    size = _size(near["at"])
+    return re.escape(f"if {o} alone moves {size}" if o else f"if they move {size} in opposite directions")
+
+
+def named_move(rep: dict, arms: dict, near: dict, text: str, size: float, earlier: str = "") -> tuple[bool, list[str]]:
+    """The move the line `text` names for a limit `near` (its nearest, or its ranking), applied to the saved answers
+    at `size`: a verdict with its offer alone, toward the median the line names; a gap with its two offers in
+    opposite directions, or, held for another offer (other_way), with that offer alone, each both ways. True when the
+    line states that move (or says "as above" of a line in `earlier` that does) and the statement it names changes
+    under it (for a gap, one way or the other). The readings, one per move."""
     kb = rep["controls"]["results"]["known_bad_reference"]
     other = near.get("other_way")
     if near["change"] == "verdict":
@@ -178,7 +195,10 @@ def named_move(rep: dict, arms: dict, near: dict, text: str, size: float) -> tup
         step = size if med > m else -size
         word = ((lambda v: "LEAN YES" if v > med else "NO") if good else
                 (lambda v: "below the known-bad median" if v < med else "not below the known-bad median"))
-        phrase = f"{x}'s verdict changes if its score moves that far toward the {near['median']} median"
+        way = "rises" if step > 0 else "falls"
+        phrase = (re.escape(f"{x}'s {word(m)} turns {word(m + step)} ") if good else
+                  re.escape(f"{x} {'is no longer below' if m < med else 'drops below'} the known-bad median "))
+        phrase += "(?:only )?" + re.escape(f"if its score {way} {_size(near['at'])}")
         reads = [f"{x} {'up' if step > 0 else 'down'} alone, toward the {near['median']} median {med:.4f}: "
                  f"{word(m)} -> {word(m + step)} [mean {m:.4f} -> {m + step:.4f}]"]
         changed = word(m) != word(m + step)
@@ -187,8 +207,16 @@ def named_move(rep: dict, arms: dict, near: dict, text: str, size: float) -> tup
         moves = ([({other: s}, f"{other} {'up' if s > 0 else 'down'} alone") for s in (1, -1)] if other else
                  [({a: s, b: -s}, f"{a} {'up' if s > 0 else 'down'} and {b} {'down' if s > 0 else 'up'}")
                   for s in (1, -1)])
-        phrase = (f"if {other}'s score alone moves that far" if other else
-                  "if their scores move that far in opposite directions")
+        if near["change"] == "order":
+            phrase = re.escape(f"{a} and {b} swap ") + "(?:only )?" + _pair_move(near)
+        else:
+            what = f"{a}'s clear lead over {b}" if near["clear"] else f"the difference between {a} and {b}"
+            if f"{near['at']:.2f}" == "0.00":
+                o = f"if {other} alone moves" if other else "if they move in opposite directions"
+                phrase = re.escape(f"{what} is on the edge of clear: a shift of any size could tip it {o}")
+            else:
+                phrase = (re.escape(f"{what} becomes {'no clear difference' if near['clear'] else 'clear'} ")
+                          + "(?:only )?" + _pair_move(near))
 
         def says(scores):
             top, clear = _leads(rep, scores, a, b)
@@ -200,8 +228,13 @@ def named_move(rep: dict, arms: dict, near: dict, text: str, size: float) -> tup
             after = says({k: v + move.get(k, 0) * size for k, v in arms.items()})
             changed |= after != before
             reads.append(f"{how}: {before} -> {after}")
-    stated = phrase in text
-    return stated and changed, reads + ([] if stated else [f"the line does not state this move (\"{phrase}\")"])
+    stated = bool(re.search(phrase, text)) or ("as above" in text and bool(re.search(phrase, earlier)))
+    return stated and changed, reads + ([] if stated else [f"the line does not state this move (/{phrase}/)"])
+
+
+def _leaders(statements: dict[str, str]) -> dict[str, str]:
+    """Which offer each pair statement ranks first."""
+    return {k: v.split(" ranks first")[0] for k, v in statements.items() if " ranks first" in v}
 
 
 def _as_reported(rep: dict, before: dict[str, str]) -> bool:
@@ -236,14 +269,15 @@ def real_main(argv: list[str]) -> int:
         print(f"seed {rep['seed']} ({folder}, {rep['n_personas']} personas): "
               + (f"{len(entries)} failed test(s); failed under t: {', '.join(failed)}" if entries else
                  "no failed framing or order test, so no line"))
-        for e in entries:
+        shown = impact.lines({**rep, "control_impact": entries})
+        for k, (e, text) in enumerate(shown):
             check = next(k for k, v in NAMES.items() if v == e["test"])
             t = res[e["control"]]["offers"][e["target"]]
             t = t if e["control"] == "order_wording" else t[check.removeprefix("framing-")]
             far = impact.far_bound(t["lo"], t["hi"])
             near = impact.nearest(e["target"], lim)
-            print(f"- {impact.line(e)}")
-            print(f"  To 4 decimals: far bound {far:+.4f}, nearest limit {near['at']:.4f} ({near['change']}), "
+            print(f"  - {text}")
+            print(f"    To 4 decimals: far bound {far:+.4f}, nearest limit {near['at']:.4f} ({near['change']}), "
                   f"answer {'yes' if e['could_change'] else 'no'}.")
             margin = exp.target_margin(e["target"], measured)
             o23 = exp.margin_verdict(t, margin, "far")
@@ -256,7 +290,7 @@ def real_main(argv: list[str]) -> int:
                 ok &= agree
                 same = (f"notes/control_rules_t.json part C has far bound {note['far_t']:+.4f}, margin "
                         f"{note['margin']:.4f}, M1 on t {note['m1_t']}: " + ("same" if agree else "DIFFERENT"))
-            print(f"  O23 as measured (clear gaps only, at half the gap): margin {margin:.4f}, answer "
+            print(f"    O23 as measured (clear gaps only, at half the gap): margin {margin:.4f}, answer "
                   f"{'yes' if o23 == 'fail' else 'no'}; {same}."
                   + ("" if (o23 == "fail") == e["could_change"] else " The line departs from it here."))
             held = set(arms) if e["target"].startswith(impact.PROBE) else {e["target"]}
@@ -265,26 +299,44 @@ def real_main(argv: list[str]) -> int:
             just_over = _changed(before, saved_statements(rep, arms, held, abs(far) + 0.01))
             right, as_reported = (bool(just_over) if e["could_change"] else not at_far), _as_reported(rep, before)
             ok &= right and as_reported
-            print(f"  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores "
-                  f"moved {abs(far):.4f} (the far bound) in opposite directions"
+            print(f"    Check on the saved answers: report.build's comparison and the verdicts, redone with the "
+                  f"scores moved {abs(far):.4f} (the far bound) in opposite directions"
                   + (" (the comparison and verdicts at 0 are the report's own)" if as_reported
                      else " (DIFFERENT from the report at 0)") + ":")
             for key, now in before.items():
-                print(f"    as reported, {key}: {now}")
+                print(f"      as reported, {key}: {now}")
             for c in at_far or ["nothing changes"]:
-                print(f"    at {abs(far):.4f}, {c}")
+                print(f"      at {abs(far):.4f}, {c}")
             if e["could_change"] and not at_far:
                 for c in just_over or ["nothing changes"]:
-                    print(f"    at {abs(far) + 0.01:.4f} (within the line's rounding), {c}")
-            print("    " + ("agrees with the line" if right else "DISAGREES with the line"))
-            size = near["at"] + 2e-4
-            named, reads = named_move(rep, arms, near, impact.line(e), size)
-            ok &= named
-            print(f"  The move the line names, just past its nearest limit ({size:.4f}, past the report's rounding to "
-                  f"4 decimals), on the saved answers:")
-            for r in reads:
-                print(f"    {r}")
-            print("    " + ("changes what the line names" if named else "DISAGREES with the line"))
+                    print(f"      at {abs(far) + 0.01:.4f} (within the line's rounding), {c}")
+            print("      " + ("agrees with the line" if right else "DISAGREES with the line"))
+            earlier = "\n".join(x for _, x in shown[:k])
+            orders = [x for x in impact.target_limits(e["target"], lim) if x["change"] == "order"]
+            rank = min(orders, key=lambda x: (x["at"], "other_way" in x)) if orders else None
+            for what, limit in (("its nearest limit", near), ("its ranking", rank)):
+                if limit is None or (what == "its ranking" and near["change"] == "order"):
+                    continue
+                size = limit["at"] + 2e-4
+                named, reads = named_move(rep, arms, limit, text, size, earlier)
+                ok &= named
+                print(f"    The move the line names for {what}, just past it ({size:.4f}, past the report's rounding "
+                      f"to 4 decimals), on the saved answers:")
+                for r in reads:
+                    print(f"      {r}")
+                print("      " + ("changes what the line names" if named else "DISAGREES with the line"))
+            if rank is not None:
+                holds = not impact.reaches(e["far_bound"], impact.r2(rank["at"]))
+                said = ("the ranking holds" if holds else "the ranking could change") in text
+                moved = {k: v for k, v in _leaders(saved_statements(rep, arms, held, abs(far) + (0 if holds else 0.01)
+                                                                    )).items()
+                         if v != _leaders(before)[k.split(", ")[0]]}
+                right = said and (not moved if holds else bool(moved))
+                ok &= right
+                print(f"    The ranking, which the line says {'holds' if holds else 'could change'}: with the scores "
+                      f"moved {abs(far) + (0 if holds else 0.01):.4f} as above, "
+                      + (", ".join(f"{k}: {v} ranks first" for k, v in moved.items()) or "no pair swaps")
+                      + "; " + ("agrees with the line" if right else "DISAGREES with the line"))
         print()
     return 0 if ok else 1
 
@@ -400,14 +452,46 @@ def _digest(text: str) -> str:
 
 def _finished(rep: dict) -> dict:
     """What the code after the controls makes of a saved report: flags, status, code checks, the writer's prompt,
-    report.md and the judges' prompt. With this checkout's code the report first gets its control_impact."""
+    report.md and the judges' prompt. With code that has the O23 line the report first gets its control_impact."""
     rep = copy.deepcopy(rep)
     if impact is not None:
         rep["control_impact"] = impact.of_report(rep)
     report.finalise(rep)
     md = report.render_md(rep)
-    return {"report": rep, "md": md, "checks": judge.code_checks(rep),
-            "prompts": {"writer": [report.writer_prompt(rep)], "judge_b": [judge.judge_prompt(md)]}}
+    return {"report": rep, "md": md, "prompts": {"writer": [report.writer_prompt(rep)],
+                                                  "judge_b": [judge.judge_prompt(md)]}}
+
+
+def _plain(text: str, rep: dict) -> str:
+    """report.md, or a judge's prompt (which holds report.md), without what this code's O23 line adds to it: before
+    the copy round (ef8ccbb), a sibling line per entry and the closing note under the controls; since, a nested line
+    per entry and the answer on each failed control's flag. Code without the line adds nothing."""
+    from ideasim import plan
+    entries = rep.get("control_impact") or []
+    if impact is None or not entries:
+        return text
+    if hasattr(impact, "NOTE"):
+        drop = {f"- {impact.line(e)}" for e in entries}
+        text = text.replace(f"\n\n{impact.NOTE}\n", "\n").replace(f"\n\n{plan.as_data(impact.NOTE)}\n", "\n")
+    else:
+        drop = {f"  - {t}" for _, t in impact.lines(rep)}
+        for c in {e["control"] for e in entries}:
+            for words in impact.FLAG.values():
+                text = text.replace(f"- control failed: {c} ({words})\n", f"- control failed: {c}\n")
+    drop |= {plan.as_data(x) for x in drop}
+    return "\n".join(ln for ln in text.split("\n") if ln not in drop)
+
+
+def observation(rep: dict, md: str, prompts: dict, printed: bool) -> dict:
+    """One job as `observe` reports it: the report, report.md and the writer's and judges' prompts, the code checks;
+    report.md and the judges' prompts without what this code's O23 line adds (md_plain, prompts_plain); and report.md
+    as this code renders the report without control_impact (md_bare; printed: as run.py writes it)."""
+    from ideasim import gateway
+    bare = {k: v for k, v in rep.items() if k != "control_impact"}
+    md_bare = report.render_md(bare)
+    return {"report": rep, "md": md, "prompts": prompts, "checks": judge.code_checks(rep),
+            "md_plain": _plain(md, rep), "md_bare": gateway.printable(md_bare) if printed else md_bare,
+            "prompts_plain": {role: [_plain(p, rep) for p in ps] for role, ps in prompts.items()}}
 
 
 def observe_main(argv: list[str]) -> int:
@@ -417,11 +501,14 @@ def observe_main(argv: list[str]) -> int:
     print(json.dumps({"code": str(Path(ideasim.__file__).resolve().parent)}), flush=True)
     for job in jobs["mock"]:
         out = mock_run(*job)
-        print(json.dumps({"job": ["mock", *job], **out, "checks": judge.code_checks(out["report"])}), flush=True)
+        print(json.dumps({"job": ["mock", *job], **observation(out["report"], out["md"], out["prompts"], True)}),
+              flush=True)
     for folder in jobs["real"]:
         saved, as_shipped = saved_report(Path(folder))
         for name, rep in (("as saved", saved), ("t tests", as_shipped)):
-            print(json.dumps({"job": ["real", folder, name], **_finished(rep)}), flush=True)
+            fin = _finished(rep)
+            print(json.dumps({"job": ["real", folder, name], **observation(fin["report"], fin["md"], fin["prompts"],
+                                                                               False)}), flush=True)
     return 0
 
 
@@ -432,14 +519,6 @@ def _observe(tree: Path, jobs: dict) -> tuple[str, list[dict]]:
         raise SystemExit(f"observe failed in {tree}:\n{out.stderr[-3000:]}")
     rows = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
     return rows[0]["code"], rows[1:]
-
-
-def _without(text: str, lines: set[str]) -> str:
-    """text without the given lines and, when there are any, without the closing note under the controls and the
-    blank line before it."""
-    if lines:
-        text = text.replace(f"\n\n{impact.NOTE}\n", "\n")
-    return "\n".join(ln for ln in text.split("\n") if ln not in lines)
 
 
 def _body(md: str) -> str:
@@ -466,12 +545,15 @@ def _judge_tokens(rep: dict) -> int:
 
 
 def compare(base: dict, new: dict) -> tuple[list[str], int, int]:
-    """Differences between one job's observations on the base code and on this checkout's (none: the gate and
-    everything the change does not own are the same), how many lines the change added to the report, and how many
-    input tokens those lines added to the two judges' prompts. With no line added, nothing may differ at all."""
+    """Differences between one job's observations on the base code and on this checkout's (none: the gate, the
+    answers and everything the change does not own are the same), how many lines the change's report.md holds, and
+    how many input tokens the judges' prompts gained. control_impact must be the base's to the last number when the
+    base has one, and hold one entry per failed test when it does not. report.md and the judges' prompts must be the
+    same once each code's O23 additions are taken out, and this checkout's must be what it renders without
+    control_impact, plus one nested line per entry and the answer on each failed control's flag. With no entry,
+    nothing may differ at all."""
     b, n = base["report"], new["report"]
     entries = n.get("control_impact") or []
-    lines = {f"- {impact.line(e)}" for e in entries}
     cut = _judge_free if entries else (lambda rep: {k: v for k, v in rep.items() if k != "control_impact"})
     text = _body if entries else (lambda md: md)
     diffs = []
@@ -480,17 +562,21 @@ def compare(base: dict, new: dict) -> tuple[list[str], int, int]:
             ("status", b["status"], n["status"]), ("judge", b["judge"], n["judge"]),
             ("code checks", base["checks"], new["checks"]),
             ("writer prompt", base["prompts"].get("writer"), new["prompts"].get("writer")),
-            ("report.json", cut(b), cut(n)), ("report.md", text(base["md"]), text(_without(new["md"], lines))),
-            *((f"{role} prompt", base["prompts"].get(role),
-               [_without(p, lines) for p in new["prompts"].get(role, [])] or None) for role in JUDGES)):
+            ("report.json", cut(b), cut(n)), ("report.md", text(base["md_plain"]), text(new["md_plain"])),
+            *((f"{role} prompt", base["prompts_plain"].get(role), new["prompts_plain"].get(role)) for role in JUDGES)):
         if x != y:
             diffs.append(what)
-    if "control_impact" in b:
-        diffs.append("the base report already has control_impact")
-    if sum(ln in lines for ln in new["md"].split("\n")) != len(entries):
-        diffs.append("report.md does not hold one line per entry")
-    if new["md"].count(impact.NOTE) != bool(entries):
-        diffs.append("report.md does not hold the closing note once, and only with lines")
+    if "control_impact" in b and b["control_impact"] != n.get("control_impact"):
+        diffs.append("control_impact")
+    if new["md_plain"] != new["md_bare"]:
+        diffs.append("report.md holds more than the new lines and the flags' answers")
+    if sum(ln.startswith("  - ") for ln in new["md"].split("\n")) != len(entries):
+        diffs.append("report.md does not hold one nested line per entry")
+    answer = {}
+    for e in entries:
+        answer[e["control"]] = answer.get(e["control"], False) or e["could_change"]
+    if any(f"\n- control failed: {c} ({impact.FLAG[a]})\n" not in new["md"] for c, a in answer.items()):
+        diffs.append("a failed control's flag does not carry its answer")
     failed = len(_failed_tests(n))
     if failed != len(entries):
         diffs.append(f"{failed} failed framing or order tests but {len(entries)} lines")
@@ -532,7 +618,7 @@ def diff_main(argv: list[str]) -> int:
     print(f"jobs: {len(jobs['mock'])} mock runs, {len(jobs['real'])} saved real runs (each as saved and with t tests)")
     print()
     print("| Job | Gaps not clear | Controls failed | Status | Gate, writer prompt, judge result, report.json | "
-          "Lines added | Judge input tokens added | report.md and judge prompts |")
+          "Lines | Judge input tokens, new minus base | report.md and judge prompts |")
     print("|---|---|---|---|---|---|---|---|")
     bad = total = with_lines = unclear = 0
     for x, y in zip(base, new, strict=True):
@@ -549,15 +635,15 @@ def diff_main(argv: list[str]) -> int:
         same_text = x["md"] == y["md"] and all(x["prompts"].get(r) == y["prompts"].get(r) for r in JUDGES)
         print(f"| {job} | {n_unclear} | {', '.join(failed) or 'none'} | {rep['status']} | "
               f"{'same' if not diffs else 'DIFFERENT: ' + '; '.join(diffs)} | {n} | {tokens} | "
-              + ("byte for byte the same" if same_text else "the same without the new lines" if not diffs else "-")
+              + ("byte for byte the same" if same_text else "the same without each code's lines" if not diffs else "-")
               + " |")
     print()
-    print(f"{len(new)} jobs compared; {bad} differ; {with_lines} have new lines ({total} lines in all); "
+    print(f"{len(new)} jobs compared; {bad} differ; {with_lines} have lines ({total} lines in all); "
           f"{len(new) - with_lines} have none; {unclear} have a gap that is not clear")
-    print("In a job with new lines, \"same\" leaves out what the judges' longer prompt moves: their input tokens and "
+    print("In a job with lines, \"same\" leaves out what the judges' changed prompt moves: their input tokens and "
           "notional cost, the run's totals, and so the Cost section of report.md. In a job with none, nothing is "
           "left out.")
-    print("Writer prompts of the jobs with new lines (sha256, first 16; base then new): "
+    print("Writer prompts of the jobs with lines (sha256, first 16; base then new): "
           + ", ".join(f"{_digest(x['prompts']['writer'][0])} {_digest(y['prompts']['writer'][0])}"
                       for x, y in zip(base, new) if y["report"].get("control_impact")))
     return 1 if bad else 0

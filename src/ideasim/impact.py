@@ -3,8 +3,9 @@
 Not a gate. A framing or order test fails when the t interval of its shift leaves out 0 (controls.shift_test); that
 alone fails the control and flags the run. This module reads a finished report and says, for each failed test, whether
 a shift that size could change one of the report's conclusions about the offers, with the numbers behind the answer.
-report.json keeps the answers as "control_impact" and report.md shows each as a line under its control
-(report.render_md). Nothing else reads them: not the flags, not the judge's code checks, not the writer.
+report.json keeps the answers as "control_impact". report.md nests each as a line under its control (lines) and adds
+the control's answer to its flag (report.render_md); report.json's flags, the judge's code checks and the writer do
+not read them.
 
 A limit is the smallest shift of an offer's score at which one thing the report states about that offer changes:
 - order: half the gap to another offer. Shifts in opposite directions on the two swap their ranks at half the gap.
@@ -24,9 +25,10 @@ offer moving alone moves a gap by its size). A failed test could change somethin
 run's offers and stands in for all of them, so it takes the nearest limit of any offer.
 
 A limit is a size, not a direction: which way a report's score is off is not known from the sign of a test's shift.
-So the line names the move that reaches a limit without tying it to that sign: a verdict changes when its offer
-moves that far toward the median, a pair's ranks or clarity when its two offers move that far in opposite
-directions, and a gap between two other offers when one of them moves that far alone.
+So the line names the move that reaches a limit without tying it to that sign: a verdict changes when its offer's
+score moves that far toward the median (falls from above it, rises from below), a pair's ranks or clarity when its
+two offers move that far in opposite directions, and a gap between two other offers when one of them moves that far
+alone.
 
 O23 measured this as rule M1 (notes/control_rules.md, "Margin rules measured") with clear gaps only, at half the gap.
 scripts/control_rules_experiment.py keeps that rule through limits(o23=True) and takes its arithmetic from here.
@@ -39,10 +41,6 @@ TESTS = {"framing_flip": (("own", "own framing"), ("competitor", "competitor fra
          "order_wording": ((None, "reversed order and reworded questions"),)}
 MEDIANS = ("known-good", "known-bad")
 SHOWN = ("at", "gap", "mean", "value", "swap_at")
-QUESTION = "could this shift change a conclusion?"
-NOTE = ("A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, "
-        "or an offer's verdict. A failed control fails either way: the answer only says whether its shift could "
-        "change one.")
 
 
 def _gap(p: dict, o23: bool = False, other_way: str | None = None) -> list[dict]:
@@ -119,6 +117,15 @@ def _shown(limit: dict) -> dict:
     return {**out, "ci": [r2(x) for x in out["ci"]]} if "ci" in out else out
 
 
+def _limits(rep: dict) -> dict[str, list[dict]] | None:
+    """limits() of a report, or None when its results hold no reference medians."""
+    medians = ((rep.get("controls") or {}).get("results") or {}).get("known_bad_reference") or {}
+    if "good_median" not in medians:
+        return None
+    return limits({a["arm"]: a["mean"] for a in rep["arms"]}, rep["pairwise"], medians["good_median"],
+                  medians["bad_median"])
+
+
 def of_report(rep: dict) -> list[dict]:
     """One entry per failed framing or order test of a report: the control, the test and its target, the shift, the
     far bound of its interval and the interval's level, the nearest limit the target is held to, and could_change.
@@ -127,11 +134,9 @@ def of_report(rep: dict) -> list[dict]:
     reaches the limit into one that does not. Results that hold no such test (controls not run, a reference set
     that failed its manifest, the SPEC rules of reports saved before O21) give no entry."""
     res = (rep.get("controls") or {}).get("results") or {}
-    medians = res.get("known_bad_reference") or {}
-    if "good_median" not in medians:
+    lim = _limits(rep)
+    if lim is None:
         return []
-    lim = limits({a["arm"]: a["mean"] for a in rep["arms"]}, rep["pairwise"], medians["good_median"],
-                 medians["bad_median"])
     out = []
     for control, parts in TESTS.items():
         for target, info in sorted(((res.get(control) or {}).get("offers") or {}).items()):
@@ -147,34 +152,104 @@ def of_report(rep: dict) -> list[dict]:
     return out
 
 
-def line(e: dict) -> str:
-    """An entry of of_report as the sentence report.md shows under the failed control. It names the move that reaches
-    the limit, in no direction the limit does not hold (module docstring). When the nearest change is held for another
-    offer, the line says why that offer counts. When the nearest change is a gap's clarity and the far bound is short
-    of swapping the two offers, the line says the ranks would hold. A "no" ends by saying that the control still
-    fails: the answer is a reading aid, not a pass."""
-    n = e["nearest"]
-    names, other = " and ".join(n["offers"]), n.get("other_way")
-    move = (f"if {other}'s score alone moves that far" if other
-            else "if their scores move that far in opposite directions")
-    if n["change"] == "order":
-        what = (f"{names} swap ranks {move} ({'their' if other else 'half of their'} {n['gap']:.2f} gap"
-                + ("" if n["clear"] else ", which is not clear") + ")")
-    elif n["change"] == "clear":
-        now, then = ("clear now", "stops being clear") if n["clear"] else ("not clear now", "becomes clear")
-        what = (f"the difference between {names}, {now}, {then} {move} (its 95% interval is "
-                f"{n['ci'][0]:.2f} to {n['ci'][1]:.2f})")
-    else:
-        what = (f"{names}'s verdict changes if its score moves that far toward the {n['median']} median (mean "
-                f"{n['mean']:.2f}, {n['median']} median {n['value']:.2f})")
-    ranks = (f" Their ranks would still hold at {abs(e['far_bound']):.2f}: they swap only at {n['swap_at']:.2f}."
-             if n["change"] == "clear" and not reaches(e["far_bound"], n["swap_at"]) else "")
-    why = (f" The line counts {other} because an offer compared with {e['target']} can carry a shift as large, in "
-           "either direction." if other else "")
-    probe = (" A reference probe stands in for every offer, so the nearest change of any offer counts."
-             if e["target"].startswith(PROBE) else "")
-    return (f"{e['control']}, {e['target']}, {e['test']}: {QUESTION} "
-            f"{'Yes' if e['could_change'] else 'No'}. The shift is {e['shift']:+.2f}, and {e['far_bound']:+.2f} at "
-            f"the far end of its {100 * e['level']:.4g}% interval. "
-            f"That {'reaches' if e['could_change'] else 'is short of'} {n['at']:.2f}, where {what}.{ranks}{why}{probe}"
-            + ("" if e["could_change"] else " The control still fails."))
+YES = "Yes, could change a result:"
+NO = "No, failed but too small to change a result:"
+FLAG = {True: "yes, could change a result", False: "no, too small to change a result"}
+
+
+def _offer(target: str) -> str:
+    """An offer as report.md names it; the reference probe by a plain name."""
+    stem = target.removeprefix(PROBE)
+    if stem == target:
+        return target
+    return "probe offer" if stem == "probe-1" else f"probe offer {stem}"
+
+
+def _size(at: float) -> str:
+    return " at all" if at == 0 else f" {at:.2f} points"
+
+
+def _move(n: dict, size: str) -> str:
+    """How the two offers of a pair's limit move to reach it: in opposite directions, or one alone (other_way)."""
+    o = n.get("other_way")
+    return f"if {o} alone moves{size}" if o else f"if they move{size} in opposite directions"
+
+
+def _order(r: dict, at_risk: bool) -> tuple[str, str]:
+    """A ranking limit as a clause, and its short form for a line that repeats it."""
+    a, b = r["offers"]
+    if at_risk:
+        return (f"the ranking could change ({a} and {b} swap {_move(r, _size(r['at']))})",
+                "the ranking could change, as above")
+    return f"the ranking holds ({a} and {b} swap only {_move(r, _size(r['at']))})", "the ranking holds, as above"
+
+
+def _clear(n: dict, at_risk: bool) -> tuple[str, str]:
+    a, b = n["offers"]
+    what = f"{a}'s clear lead over {b}" if n["clear"] else f"the difference between {a} and {b}"
+    short = f"{what} {'is at risk' if at_risk else 'holds'}, as above"
+    if n["at"] == 0:
+        return f"{what} is on the edge of clear: a shift of any size could tip it {_move(n, '')}", short
+    then = "becomes no clear difference" if n["clear"] else "becomes clear"
+    return f"{what} {then} {'' if at_risk else 'only '}{_move(n, _size(n['at']))}", short
+
+
+def _verdict(n: dict, side: bool, at_risk: bool) -> tuple[str, str]:
+    """side: the offer is above the known-good median, or below the known-bad one, as the report's verdict says."""
+    (x,) = n["offers"]
+    only, size = "" if at_risk else "only ", _size(n["at"])
+    if n["median"] == "known-good":
+        now, then = ("LEAN YES", "NO") if side else ("NO", "LEAN YES")
+        return (f"{x}'s {now} turns {then} {only}if its score {'falls' if side else 'rises'}{size}",
+                f"{x}'s {now} {'is at risk' if at_risk else 'holds'}, as above")
+    where = "is no longer below" if side else "drops below"
+    return (f"{x} {where} the known-bad median {only}if its score {'rises' if side else 'falls'}{size}",
+            f"{x}'s place against the known-bad median {'is at risk' if at_risk else 'holds'}, as above")
+
+
+def _side(rep: dict, n: dict) -> bool:
+    """Whether a verdict limit's offer is above the known-good median (or below the known-bad one), as the report's
+    verdicts say; by their rule on the report's unrounded numbers when it has none (n's are rounded: 3.5125 and
+    3.5067 both print as 3.51)."""
+    (x,) = n["offers"]
+    v = {v["arm"]: v for v in rep.get("verdicts") or []}.get(x)
+    if v:
+        return v["verdict"] == "above known-good median" if n["median"] == "known-good" else bool(v["below_bad_median"])
+    mean = next(a["mean"] for a in rep["arms"] if a["arm"] == x)
+    ref = rep["controls"]["results"]["known_bad_reference"]
+    return mean > ref["good_median"] if n["median"] == "known-good" else mean < ref["bad_median"]
+
+
+def ranking(rep: dict, target: str) -> dict | None:
+    """The nearest ranking limit a tested offer is held to (the probe: any offer's), as the line prints it; None for a
+    report of one offer. Not part of control_impact: the line reads it from the report beside its entry."""
+    lim = _limits(rep)
+    orders = [x for x in target_limits(target, lim) if x["change"] == "order"] if lim else []
+    return _shown(min(orders, key=lambda x: (x["at"], "other_way" in x))) if orders else None
+
+
+def lines(rep: dict) -> list[tuple[dict, str]]:
+    """Each entry of rep["control_impact"] with the line report.md nests under its failed control, in report order.
+    The answer first; then what is at risk in the report's words, each with the size of the move that changes it
+    and the move, in no direction its limit does not hold (module docstring): the ranking, and the nearest change
+    when that is not the ranking. A clause the line above also holds is said in short, "as above"; a line that holds
+    the same clauses as the line above says "the same as above"."""
+    out, above = [], []
+    for e in sorted(rep.get("control_impact") or [], key=lambda e: e["control"]):
+        n, far = e["nearest"], e["far_bound"]
+        if n["change"] == "order":
+            clauses = [_order(n, e["could_change"])]
+        else:
+            mine = (_clear(n, e["could_change"]) if n["change"] == "clear"
+                    else _verdict(n, _side(rep, n), e["could_change"]))
+            r = ranking(rep, e["target"])
+            rank = _order(r, reaches(far, r["at"])) if r else None
+            clauses = [mine] if rank is None else [rank, mine] if reaches(far, r["at"]) else [mine, rank]
+        full = [f for f, _ in clauses]
+        body = "the same as above" if full == above else "; ".join(
+            short if f in above else f for f, short in clauses)
+        above = full
+        who = _offer(e["target"]) + ("" if len(TESTS[e["control"]]) == 1 else f", {e['test']}")
+        out.append((e, f"**{YES if e['could_change'] else NO}** {body}. Worst-case shift {abs(far):.2f} points "
+                        f"({who})."))
+    return out

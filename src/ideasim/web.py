@@ -98,6 +98,15 @@ def _inline(text: str) -> str:
     return "".join(out)
 
 
+def _indent(line: str) -> int:
+    return len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+
+
+def _sublist(items: list[str]) -> str:
+    """Items indented under a list item: one nested list, however deep their indent."""
+    return "<ul>" + "".join(f"<li>{_inline(x)}</li>" for x in items) + "</ul>" if items else ""
+
+
 def _cells(row: str) -> list[str]:
     return [c.strip() for c in row.strip().strip("|").split("|")]
 
@@ -112,7 +121,9 @@ def _table(rows: list[str]) -> str:
 
 
 def render_markdown(md: str) -> str:
-    """The markdown subset report.md uses (headings, lists, tables, bold, code) as an attribute-free HTML fragment.
+    """The markdown subset report.md uses (headings, lists with one level of nesting, tables, bold, code) as an
+    attribute-free HTML fragment. An item indented two columns or more past the first item of its list nests under the
+    item before it.
 
     Every input character is HTML-escaped before any tag is added, and no tag ever carries an attribute, so no input
     can produce a link, an image, a script or an event handler.
@@ -150,11 +161,15 @@ def render_markdown(md: str) -> str:
         m = _ITEM.fullmatch(s)
         if m:
             flush()
-            items = [m.group(1)]
+            top = _indent(lines[i - 1])
+            items: list[tuple[str, list[str]]] = [(m.group(1), [])]
             while i < len(lines) and (n := _ITEM.fullmatch(lines[i].strip())):
-                items.append(n.group(1))
+                if _indent(lines[i]) >= top + 2:
+                    items[-1][1].append(n.group(1))
+                else:
+                    items.append((n.group(1), []))
                 i += 1
-            out.append("<ul>" + "".join(f"<li>{_inline(x)}</li>" for x in items) + "</ul>")
+            out.append("<ul>" + "".join(f"<li>{_inline(x)}{_sublist(sub)}</li>" for x, sub in items) + "</ul>")
             continue
         para.append(_inline(s))
     flush()
