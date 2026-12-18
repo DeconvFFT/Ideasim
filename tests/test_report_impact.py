@@ -14,20 +14,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import control_rules_experiment as exp  # noqa: E402
 
-QUESTION = "could change a result"
-ANSWERS = ("**Yes, could change a result:** ", "**No, too small to change a result:** ")
+QUESTION = "Worst-case shift"  # every answer says it
 OLD_NOTE = "A conclusion, for the lines above, is the ranking of the offers"
 DETAIL = ("ref:probe/probe-1, reversed order and reworded questions: +0.18 against an identical re-run (97.5% CI +0.05 "
           "to +0.31), FAIL (order/wording effect); self-serve, reversed order and reworded questions: +0.37 against an "
           "identical re-run (97.5% CI +0.20 to +0.55), FAIL (order/wording effect)")
-ROW = ("- order_wording: FAIL. **Yes, could change a result:** worst-case shift 0.55 points (self-serve). The ranking "
+ROW = f"- order_wording: FAIL. Failed: {DETAIL}."
+SUB = ("  - **Could flip the ranking and end a clear lead.** Worst-case shift 0.55 points (self-serve). The ranking "
        "could flip: self-serve and done-for-you swap if they move 0.41 points in opposite directions (exceeded by "
        "0.14). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in "
-       f"opposite directions (exceeded by 0.25). Failed: {DETAIL}.")
-FLAG = ("- Ranking could flip: order/wording worst-case shift 0.55 points, past the 0.41-point move that swaps "
-        "self-serve and done-for-you (control failed: order_wording)")
-OPENING = ("**Failed checks:** The order/wording shift could swap self-serve and done-for-you (worst case 0.55 points, "
-           "past the 0.41-point move that does it).")
+       "opposite directions (exceeded by 0.25).")
+FLAG = "- Could flip the ranking and end a clear lead (control failed: order_wording)"
+OPENING = ("**Failed checks:** The order and wording shift could swap self-serve and done-for-you and end "
+           "self-serve's clear lead over done-for-you (worst case 0.55 points).")
 
 
 class Prompts(sim.MockSim):
@@ -61,13 +60,13 @@ def biased(tmp_path_factory):
 
 
 def _lines(md):
-    """The control rows that carry an answer."""
-    return [ln for ln in md.splitlines() if ln.startswith("- ") and any(a in ln for a in ANSWERS)]
+    """The answers: the sub-items of report.md."""
+    return [ln for ln in md.splitlines() if ln.startswith("  - ")]
 
 
-def test_each_failed_control_gets_its_answer_right_after_its_fail_with_the_worst_case_and_its_numbers(biased):
-    """Both order tests fail and both could change a result: the control's one answer speaks for the larger worst
-    case, self-serve's, and its failed results follow it."""
+def test_each_failed_control_gets_its_answer_under_its_row_with_the_worst_case_and_its_numbers(biased):
+    """Both order tests fail and both could change a result: the control's one answer, in a sub-item under its row,
+    speaks for the larger worst case, self-serve's; the row lists its failed results first."""
     rep, md, _ = biased
     assert rep["controls"]["results"]["order_wording"]["passed"] is False
     got = {e["target"]: e for e in rep["control_impact"]}
@@ -77,13 +76,14 @@ def test_each_failed_control_gets_its_answer_right_after_its_fail_with_the_worst
         assert e["control"] == "order_wording" and e["nearest"]["change"] == "clear" and e["nearest"]["clear"]
         assert e["could_change"] is (abs(e["far_bound"]) >= e["nearest"]["at"])
     assert rep["controls"]["results"]["order_wording"]["detail"] == DETAIL
-    assert _lines(md) == [ROW]
+    assert _lines(md) == [SUB]
     lines = md.splitlines()
+    assert lines[lines.index(ROW) + 1] == SUB
     assert FLAG in lines and "- control failed: order_wording" not in lines
     assert "control failed: order_wording" in rep["flags"] and not any(QUESTION in f for f in rep["flags"])
 
 
-def test_the_summary_opens_with_the_answer_in_the_flag_s_numbers(biased):
+def test_the_summary_opens_with_the_answer_and_its_worst_case(biased):
     _, md, _ = biased
     assert f"\n## Summary\n\n{OPENING}\n\n" in md
 
@@ -93,10 +93,10 @@ def test_no_closing_sentence_follows_the_controls(biased):
     lines = md.splitlines()
     top = lines.index("## Controls")
     last = max(i for i, ln in enumerate(lines) if i > top and ln.startswith("- ") and "FAIL" in ln)
-    assert lines[last] == ROW and lines[last + 1:last + 3] == ["", "## Judge"] and OLD_NOTE not in md
+    assert lines[last:last + 4] == [ROW, SUB, "", "## Judge"] and OLD_NOTE not in md
 
 
-def test_a_no_sits_right_after_its_control_s_fail_and_says_once_it_is_too_small(biased):
+def test_a_no_sits_under_its_control_s_row_and_says_once_it_is_too_small(biased):
     """Both intervals narrowed, the probe's to 0.10 to 0.20 and self-serve's to 0.10 to 0.15: short of 0.30, where the
     lead stops being clear. The answer speaks for the probe's, the larger."""
     from ideasim import impact
@@ -106,21 +106,20 @@ def test_a_no_sits_right_after_its_control_s_fail_and_says_once_it_is_too_small(
     offers["self-serve"].update(shift=0.125, lo=0.1, hi=0.15)
     rep["control_impact"] = impact.of_report(rep)
     lines = report.render_md(rep).splitlines()
-    assert _lines("\n".join(lines)) == [
-        "- order_wording: FAIL. **No, too small to change a result:** worst-case shift 0.20 points (measured on "
-        "reference offer probe-1, and assumed to apply to your offers). The ranking holds: self-serve and done-for-you "
-        "swap only if they move 0.41 points in opposite directions (0.21 to spare). self-serve's clear lead over "
-        "done-for-you becomes no clear difference only if they move 0.30 points in opposite directions (0.10 to "
-        f"spare). Failed: {DETAIL}."]
-    assert ("- Results hold: order/wording worst-case shift 0.20 points, short of the 0.30-point move that ends "
-            "self-serve's clear lead over done-for-you (control failed: order_wording)") in lines
+    no = ("  - **Too small to change a result.** Worst-case shift 0.20 points (measured on reference offer probe-1, "
+          "and assumed to apply to your offers). The ranking holds: self-serve and done-for-you swap only if they move "
+          "0.41 points in opposite directions (0.21 to spare). self-serve's clear lead over done-for-you becomes no "
+          "clear difference only if they move 0.30 points in opposite directions (0.10 to spare).")
+    assert _lines("\n".join(lines)) == [no] and lines[lines.index(ROW) + 1] == no
+    assert "- Too small to change a result (control failed: order_wording)" in lines
 
 
-def test_the_answer_is_in_its_control_s_list_item_on_the_local_page(biased):
+def test_the_answer_is_nested_in_its_control_s_list_item_on_the_local_page(biased):
     _, md, _ = biased
     page = web.render_markdown(md)
-    assert f"<li>{web._inline(ROW[2:])}</li>" in page and f"<li>{web._inline(FLAG[2:])}</li>" in page
-    assert page.count("<strong>Yes, could change a result:</strong>") == 1 and "<ul><li><strong>" not in page
+    assert f"<li>{web._inline(ROW[2:])}<ul><li>{web._inline(SUB[4:])}</li></ul></li>" in page
+    assert f"<li>{web._inline(FLAG[2:])}</li>" in page
+    assert page.count("<strong>Could flip the ranking and end a clear lead.</strong>") == 1
 
 
 def test_a_run_whose_tests_all_pass_has_no_such_line(tmp_path):
@@ -158,7 +157,7 @@ def test_both_judges_read_the_answers_the_owner_reads(biased):
     _, md, prompts = biased
     for role in ("judge", "judge_b"):
         (sent,) = prompts[role]
-        for ln in [ROW, FLAG, OPENING]:
+        for ln in [ROW, SUB, FLAG, OPENING]:
             assert ln in sent
 
 
@@ -174,19 +173,19 @@ def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_hav
     assert min(exp.margins_from_report(rep).values()) > abs(top["far_bound"]) > 1.0
     assert all(e["could_change"] for e in got.values())
     assert top["nearest"]["change"] == "clear" and top["nearest"]["at"] <= 0.05
-    assert re.search(r"[Tt]he difference between self-serve and done-for-you (becomes clear|is on the edge of clear)",
-                     md)
+    assert re.search(r"[Tt]he difference between self-serve and done-for-you becomes clear|No clear difference between "
+                     r"self-serve and done-for-you, but it is on the edge of clear", md)
     assert "No clear difference between self-serve and done-for-you" in md
 
 
 def test_a_report_saved_before_this_line_existed_renders_as_it_did(biased):
     """Without control_impact, report.md is the one with the answers taken out: the flag, the summary's opening
-    paragraph, and the answer after FAIL, with the results in the order the control wrote them."""
+    paragraph, and the answer under the row, whose results are in the order the control wrote them."""
     rep = copy.deepcopy(biased[0])
     del rep["control_impact"]
     before = report.render_md(rep)
     assert _lines(before) == [] and QUESTION not in before
     now = report.render_md(biased[0])
     now = (now.replace(f"{FLAG}\n", "- control failed: order_wording\n").replace(f"{OPENING}\n\n", "")
-           .replace(f"{ROW}\n", f"- order_wording: FAIL. {DETAIL}\n"))
+           .replace(f"{ROW}\n{SUB}\n", f"- order_wording: FAIL. {DETAIL}\n"))
     assert before == now

@@ -1,5 +1,6 @@
-"""scripts/control_impact.py makes the evidence for the report's "could change a result" answers: the answers of
-saved runs, and the check that the gate and the decisions are what they were at a base commit. These tests hold that
+"""scripts/control_impact.py makes the evidence for the report's answer to each failed framing or order control ("Could
+flip the ranking, ..." or "Too small to change a result"): the answers of saved runs, and the check that the gate and
+the decisions are what they were at a base commit. These tests hold that
 the check can fail, and that a saved run is read as the shipped controls judged it. Only the Claude call is mocked
 (MockSim)."""
 import copy
@@ -38,10 +39,11 @@ def _base(new, answers=True):
 
 def test_the_observation_takes_out_exactly_the_lines_and_the_flags_answers(new):
     assert new["md_plain"] == new["md_bare"] != new["md"]
-    assert "could change a result" not in new["md_plain"] and "- control failed: order_wording\n" in new["md_plain"]
+    assert "Worst-case shift" not in new["md_plain"] and "- control failed: order_wording\n" in new["md_plain"]
+    assert "Worst-case shift" in new["md"]
     for role in ("judge", "judge_b"):
         (sent,), (plain,) = new["prompts"][role], new["prompts_plain"][role]
-        assert "could change a result" in sent and "could change a result" not in plain
+        assert "Worst-case shift" in sent and "Worst-case shift" not in plain
 
 
 @pytest.mark.parametrize("answers", [True, False])
@@ -87,22 +89,24 @@ def _seen(new, md):
 
 
 def test_an_answer_out_of_place_is_a_difference(new):
-    """One answer per failed control right after its FAIL, its flag leading with it, the summary opening with it in
-    the flag's numbers, and nothing else changed in report.md."""
+    """One answer per failed control in a sub-item under its row, its flag leading with it, the summary opening with
+    it and its worst case, and nothing else changed in report.md."""
     base = _base(new)
     (a,) = impact.answers(new["report"])
     md = new["md"]
     assert ci.compare(base, new)[0] == []
-    twice = md.replace("\n## Judge\n", "\n- order_wording: FAIL. **Yes, could change a result:** x.\n\n## Judge\n")
-    assert ("report.md does not say each failed control's answer once, after its FAIL"
-            in ci.compare(base, _seen(new, twice))[0])
+    sub = f"  - {a['line']}\n"
+    assert sub in md
+    for wrong in (md.replace(sub, sub * 2), md.replace(sub, "").replace("\n## Judge\n", f"\n{sub}\n## Judge\n"),
+                  md.replace(sub, sub.replace("**Could flip", "**Too small? Could flip"))):
+        assert wrong != md
+        assert ("report.md does not say each failed control's answer once, under its FAIL"
+                in ci.compare(base, _seen(new, wrong))[0])
     bare = md.replace(f"- {a['flag']}\n", "- control failed: order_wording\n")
     assert "a failed control's flag does not carry its answer" in ci.compare(base, _seen(new, bare))[0]
-    other = md.replace("**Failed checks:** The order/wording shift could swap self-serve and done-for-you (worst case "
-                       "0.55 points", "**Failed checks:** The order/wording shift could swap self-serve and "
-                       "done-for-you (worst case 0.56 points")
+    other = md.replace("(worst case 0.55 points)", "(worst case 0.56 points)")
     assert other != md
-    assert ("the summary does not open with each failed control's answer and its flag's numbers"
+    assert ("the summary does not open with each failed control's answer and its worst case"
             in ci.compare(base, _seen(new, other))[0])
     moved = md.replace(" Failed: ref:probe/probe-1,", " Failed: x; ref:probe/probe-1,")
     assert moved != md and "report.md holds more than the answers" in ci.compare(base, _seen(new, moved))[0]
@@ -180,16 +184,20 @@ def test_the_check_on_saved_answers_reads_a_gap_between_two_other_offers_when_on
 
 SEED2_NEAR = {"at": 0.1347, "change": "verdict", "offers": ["done-for-you"], "mean": 2.5018, "median": "known-good",
               "value": 2.3671, "other_way": "done-for-you"}
-SEED2_LINE = ("**Yes, could change a result:** worst-case shift 0.29 points (self-serve, own framing). The ranking "
-              "holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 to "
-              "spare). done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16).")
-SEED2_ORDER = ("**Yes, could change a result:** worst-case shift 0.40 points (self-serve). The ranking could flip: "
-               "self-serve and done-for-you swap if they move 0.34 points in opposite directions (exceeded by 0.06). "
-               "done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.27).")
+SEED2_LINE = ("**Could end a clear lead and change a verdict.** Worst-case shift 0.29 points (self-serve, own "
+              "framing). The ranking holds: self-serve and done-for-you swap only if they move 0.34 points in opposite "
+              "directions (0.05 to spare). self-serve's clear lead over done-for-you becomes no clear difference if "
+              "they move 0.27 points in opposite directions (exceeded by 0.02). done-for-you's LEAN YES turns NO if "
+              "its score falls 0.13 points (exceeded by 0.16).")
+SEED2_ORDER = ("**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.40 points "
+               "(self-serve). Against the sizes given for the framing shift: the ranking of self-serve and "
+               "done-for-you (exceeded by 0.06), self-serve's clear lead over done-for-you (exceeded by 0.13), "
+               "done-for-you's LEAN YES (exceeded by 0.27).")
 
 
 def test_seed_2_s_lines_are_the_ones_these_checks_read():
-    """Real seed 2's two answers, from its means, gap and medians and its two failed tests on self-serve."""
+    """Real seed 2's two answers, from its means, gap and medians and its two failed tests on self-serve: the order
+    answer gives each result the framing answer states by name, with its own margin."""
     rep = {"arms": [{"arm": "self-serve", "mean": 3.1905}, {"arm": "done-for-you", "mean": 2.5018}],
            "pairwise": [{"a": "self-serve", "b": "done-for-you", "diff": 0.6888, "ci": [0.5454, 0.829], "clear": True}],
            "controls": {"results": {
@@ -241,8 +249,8 @@ def test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_betwee
     arms = _scores({"a": 3.0, "b": 2.4, "c": 2.35})
     rep = _saved(arms, good=10.0, bad=-10.0)
     near = {"at": 0.05, "change": "order", "offers": ["b", "c"], "gap": 0.05, "clear": False, "other_way": "b"}
-    text = ("**Yes, could change a result:** worst-case shift 0.10 points (a). The ranking could flip: b and c swap if "
-            "b alone moves 0.05 points (exceeded by 0.05).")
+    text = ("**Could flip the ranking.** Worst-case shift 0.10 points (a). The ranking could flip: b and c swap if b "
+            "alone moves 0.05 points (exceeded by 0.05).")
     ok, reads = ci.named_move(rep, arms, near, text, 0.0502, far=0.1)
     assert ok and any("c ranks first" in r for r in reads), reads
 
@@ -255,3 +263,76 @@ def test_the_check_on_saved_answers_reads_a_swapped_pair_s_clarity_with_the_new_
     rep = _saved(arms, good=10.0, bad=-10.0)
     after = ci.saved_statements(rep, arms, {"x"}, 1.0)
     assert after["x over y, x down and y the other way"].startswith("y ranks first, clear ["), after
+
+
+def _two(framing, order):
+    """Two offers 1.0 apart with a tight interval (its lead stays clear to about 0.45), b 0.1 above the known-good
+    median, and a framing and an order test failing on a with these far bounds: their saved answers, the report,
+    its limits and its two answers."""
+    arms = _scores({"a": 3.5, "b": 2.5})
+    rep = {"arms": [{"arm": "a", "mean": 3.5}, {"arm": "b", "mean": 2.5}], "seed": 1,
+           "pairwise": [{"a": "a", "b": "b", "diff": 1.0, "ci": [0.91, 1.09], "clear": True}],
+           "controls": {"results": {
+               "known_bad_reference": {"good_median": 2.4, "bad_median": 1.0},
+               "framing_flip": {"offers": {"a": {"own": {"shift": framing / 2, "lo": framing / 4, "hi": framing,
+                                                         "level": 0.9875, "passed": False}}}},
+               "order_wording": {"offers": {"a": {"shift": order / 2, "lo": order / 4, "hi": order, "level": 0.975,
+                                                  "passed": False}}}}}}
+    rep["control_impact"] = impact.of_report(rep)
+    lim = impact.limits({"a": 3.5, "b": 2.5}, rep["pairwise"], 2.4, 1.0)
+    return arms, rep, lim, impact.answers(rep)
+
+
+def test_a_result_named_against_another_answer_s_size_is_checked_against_the_move_that_answer_states():
+    """The order answer gives the ranking and b's verdict only by name and margin, against the framing answer's
+    sizes. The check on saved answers reads each move in the framing answer and each margin in the order answer: a
+    wrong margin, or a move no earlier answer states, is a disagreement."""
+    arms, rep, lim, (framing, order) = _two(0.2, 0.3)
+    assert framing["line"] == ("**Could change a verdict.** Worst-case shift 0.20 points (a, own framing). The ranking "
+                               "holds: a and b swap only if they move 0.50 points in opposite directions (0.30 to "
+                               "spare). b's LEAN YES turns NO if its score falls 0.10 points (exceeded by 0.10).")
+    assert order["line"] == ("**Could change a verdict.** Worst-case shift 0.30 points (a). Against the sizes given "
+                             "for the framing shift: the ranking of a and b (0.20 to spare), b's LEAN YES (exceeded "
+                             "by 0.20).")
+    (e,) = [e for e in rep["control_impact"] if e["control"] == "order_wording"]
+    earlier = framing["line"] + "\n"
+    assert ci._check_words(e, order["line"], earlier, rep, lim, arms, set())
+    assert not ci._check_words(e, order["line"].replace("(exceeded by 0.20)", "(exceeded by 0.10)"), earlier, rep,
+                               lim, arms, set())
+    assert not ci._check_words(e, order["line"].replace(", b's LEAN YES (exceeded by 0.20)", ""), earlier, rep, lim,
+                               arms, set())
+    assert not ci._check_words(e, order["line"], "", rep, lim, arms, set())
+
+
+ENTRIES = [{"control": "framing_flip", "could_change": False, "far_bound": 0.22},
+           {"control": "order_wording", "could_change": True, "far_bound": -0.41}]
+RANKED = ("# r\n\n## Summary\n\n**Failed checks:** The order and wording shift could swap x and y (worst case 0.41 "
+          "points). The framing shift is too small to change a result (worst case 0.22 points, 0.02 short of the 0.24 "
+          "points that would turn that verdict).\n\nText.\n\nFlags:\n"
+          "- Could flip the ranking (control failed: order_wording)\n- unusable worker replies: 1 not JSON\n"
+          "- Too small to change a result (control failed: framing_flip)\n\n## Controls\n\nCONTROLS: FAIL\n"
+          "- framing_flip: FAIL. x\n  - **Too small to change a result.** Worst-case shift 0.22 points (x).\n"
+          "- order_wording: FAIL. y\n  - **Could flip the ranking.** Worst-case shift 0.41 points (x).\n\n## Judge\n")
+
+
+def test_failed_controls_flags_out_of_their_rank_are_a_difference():
+    """The flag of a control that could flip the ranking comes before one too small to change a result, whatever
+    their names."""
+    assert ci._answers_in_place(RANKED, ENTRIES) == []
+    lines = RANKED.split("\n")
+    i, j = lines.index("- Could flip the ranking (control failed: order_wording)"), lines.index(
+        "- Too small to change a result (control failed: framing_flip)")
+    lines[i], lines[j] = lines[j], lines[i]
+    assert "the failed controls' flags are not ranked by what is at risk" in ci._answers_in_place("\n".join(lines),
+                                                                                                    ENTRIES)
+
+
+def test_without_its_answers_report_md_has_its_flags_back_in_finalise_s_order():
+    """finalise lists failed controls by name; report.md ranks them by what is at risk. Taking the answers out puts
+    each flag back as finalise wrote it, in its order, and leaves every other line where it was."""
+    rep = {"control_impact": ENTRIES, "controls": {"results": {"framing_flip": {"detail": "x"},
+                                                               "order_wording": {"detail": "y"}}}}
+    assert ci._plain(RANKED, rep) == (
+        "# r\n\n## Summary\n\nText.\n\nFlags:\n- control failed: framing_flip\n- unusable worker replies: 1 not JSON\n"
+        "- control failed: order_wording\n\n## Controls\n\nCONTROLS: FAIL\n- framing_flip: FAIL. x\n"
+        "- order_wording: FAIL. y\n\n## Judge\n")

@@ -1,21 +1,23 @@
-"""The answer for each failed framing or order control, as the owner reads it (owner decision O23, copy rounds 1 and 2).
+"""The answer for each failed framing or order control, as the owner reads it (owner decision O23, copy rounds 1 to 3).
 
-One answer per control, right after its FAIL: "Yes, could change a result:" or "No, too small to change a result:",
-then the worst case and whose test it was, then what is at risk in the report's own words (the ranking first, then a
-clear gap, then a verdict label as report.md prints it), each with the size in points of the move that changes it and
-how far the worst case falls short of it or goes past it. The control's results follow, the failed ones first. The
-flag leads with the result at risk and its numbers and ends with the control; the summary opens with every failed
-check in the same numbers. No method sentences, internal ids, closing definition or "as above". report.json's flags
-are untouched."""
+One answer per control, in a sub-item under its row: first what the shift could change, in bold ("Could flip the
+ranking, end a clear lead and change a verdict" or "Too small to change a result"), then the worst case and whose
+test it was, then each result it names in the report's own words (the ranking first, then clear gaps, then verdict
+labels as report.md prints them), each with the size in points of the move that changes it and how far the worst case
+falls short of it or goes past it. A result another control's answer states at the same size is named once, with
+only its margin in the second answer. The control's results stay on its row, the failed ones first. The flag says
+the answer in a few words and ends with the control, the failed controls ranked by what is at risk; the summary opens
+with every failed check, what it could change and its worst case. No method sentences, internal ids, closing
+definition or "as above". report.json's flags are untouched."""
 import re
 
 import pytest
 
 from ideasim import controls as controls_mod, impact, report
-from test_impact_moves import SD, SEED1, SEED2, _build, _controls, _failed, _scores
+from test_impact_moves import SD, SEED1, SEED2, _build, _controls, _failed, _parts, _scores
 
 PROBE = "ref:probe/probe-1"
-YES, NO = "**Yes, could change a result:** ", "**No, too small to change a result:** "
+NO = "**Too small to change a result.** "
 FAR = 100.0
 
 
@@ -80,108 +82,140 @@ def _said(name):
 
 
 def _clauses(line):
-    """The sentences after the worst case: what is at risk."""
-    m = re.fullmatch(r"\*\*[^*]+:\*\* worst-case shift \d+\.\d\d points \([^()]+\)\. (.+)\.", line)
+    """The sentences of a one-part answer after its worst case: the results it names, each with its margin."""
+    m = re.fullmatch(r"\*\*[^*]+\.\*\* Worst-case shift \d+\.\d\d points \([^()]+\)\. (.+)\.", line)
+    assert m and "Worst-case shift" not in m.group(1), line
     return m.group(1).split(". ")
 
 
+def _lead(text):
+    return re.match(r"\*\*([^*]+)\.\*\* ", text).group(1)
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_each_answer_opens_with_yes_or_no_then_the_worst_case(name):
+def test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case(name):
     said = _said(name)
     assert said
     for a in said:
-        assert a["line"].startswith((YES if a["could_change"] else NO) + "worst-case shift "), a["line"]
+        lead = _lead(a["line"])
+        assert lead.startswith("Could ") if a["could_change"] else lead == "Too small to change a result", a["line"]
+        assert a["line"].startswith(f"**{lead}.** Worst-case shift "), a["line"]
 
 
 def test_a_no_says_once_that_it_is_too_small_to_change_a_result():
     (a,) = _said("no")
     assert not a["could_change"]
-    assert a["line"].count("too small") == 1 and "still fails" not in a["line"] and "control" not in a["line"]
-    assert a["flag"].startswith("Results hold: ") and a["flag"].endswith(" (control failed: order_wording)")
+    assert a["line"] == (NO + "Worst-case shift 0.29 points (a). The ranking holds: a and b swap only if they move "
+                              "0.40 points in opposite directions (0.11 to spare). a's clear lead over b becomes no "
+                              "clear difference only if they move 0.30 points in opposite directions (0.01 to spare).")
+    assert a["line"].lower().count("too small") == 1 and "still fails" not in a["line"] and "control" not in a["line"]
+    assert a["flag"] == "Too small to change a result (control failed: order_wording)"
+    assert impact.summary(CASES["no"]).endswith(
+        " The order and wording shift is too small to change a result (worst case 0.29 points, 0.01 short of the "
+        "0.30 points that would end a's clear lead over b).")
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one(name):
+    for text in [a["line"] for a in _said(name)] + [impact.summary(CASES[name])]:
+        numbers = re.findall(r"\d+\.\d\d", text)
+        sized = re.findall(r"(\d+\.\d\d)(?: points| to spare| short of)|exceeded by (\d+\.\d\d)", text)
+        assert len(numbers) == len(sized), text
+        assert not re.search(r"(?<!\w)[+-]\d|\d%|\d\.\d{3}", text), text
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_a_flag_is_the_answer_in_a_few_words_with_no_number(name):
     for a in _said(name):
-        for text in (a["line"], a["flag"], a["sentence"]):
-            numbers = re.findall(r"\d+\.\d\d", text)
-            sized = re.findall(r"(\d+\.\d\d)(?: points|-point| to spare)|exceeded by (\d+\.\d\d)", text)
-            assert len(numbers) == len(sized), text
-            assert not re.search(r"(?<!\w)[+-]\d|\d%|\d\.\d{3}", text), text
+        assert a["flag"] == f"{_lead(a['line'])} (control failed: {a['control']})", a["flag"]
+        assert not re.search(r"\d", a["flag"]), a["flag"]
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line(name):
     banned = ("The line counts", "stands in", "ref:", "could this shift change a conclusion", "far end", "interval",
               "still fails", "A conclusion, for the lines above", "nearest", "limit", "mean ", "median (mean",
-              "toward the", "the other way", "t test", "CI", "as above", "same as", "probe offer")
-    for a in _said(name):
-        for text in (a["line"], a["flag"], a["sentence"]):
-            assert not [w for w in banned if w in text], text
+              "toward the", "the other way", "t test", "CI", "as above", "same as", "probe offer", "framing_flip",
+              "order_wording", "order/wording", "Results hold", "Yes,", "No,", "ranking holds;", "the ranking holds.")
+    for text in [a["line"] for a in _said(name)] + [impact.summary(CASES[name])]:
+        assert not [w for w in banned if w in text], text
 
 
-@pytest.mark.parametrize("name", ["edge of clear", "edge of a clear lead"])
-def test_a_size_of_zero_says_a_shift_of_any_size_could_tip_the_gap(name):
+@pytest.mark.parametrize("name, clause, summary", [
+    ("edge of clear", "No clear difference between a and b, but it is on the edge of clear: a shift of any size could "
+                      "tip it to clear if they move in opposite directions",
+     "could make the difference between a and b clear (worst case 0.20 points)"),
+    ("edge of a clear lead", "a's clear lead over b is on the edge of clear: a shift of any size could tip it to no "
+                             "clear difference if they move in opposite directions",
+     "could end a's clear lead over b (worst case 0.20 points)")])
+def test_a_size_of_zero_says_the_gap_is_on_the_edge_of_clear_in_the_report_s_words(name, clause, summary):
     (a,) = _said(name)
     assert a["parts"][0]["nearest"]["at"] == 0
-    lead = "a's clear lead over b" if name == "edge of a clear lead" else "The difference between a and b"
-    assert _clauses(a["line"])[-1] == (f"{lead} is on the edge of clear: a shift of any size could tip it if they "
-                                       "move in opposite directions")
-    assert "0.00" not in a["line"] + a["flag"] + a["sentence"] and "at all" not in a["line"]
-    assert "is on the edge of clear, so a shift of any size could tip it" in a["sentence"]
+    assert _clauses(a["line"])[-1] == clause
+    text = a["line"] + a["flag"] + impact.summary(CASES[name])
+    assert "0.00" not in text and "at all" not in text
+    assert f"The order and wording shift {summary}." in impact.summary(CASES[name])
 
 
 def test_a_tied_ranking_says_a_shift_of_any_size_could_swap_the_offers():
     (a,) = _said("tied")
     assert (a["parts"][0]["nearest"]["change"], a["parts"][0]["nearest"]["at"]) == ("order", 0.0)
-    assert a["line"] == (YES + "worst-case shift 0.20 points (a). The ranking is on the edge: a shift of any size "
-                               "could swap a and b if they move in opposite directions.")
-    assert a["flag"] == ("Ranking could flip: order/wording worst-case shift 0.20 points; the ranking is on the edge, "
-                         "so a shift of any size could swap a and b (control failed: order_wording)")
-    assert a["sentence"] == ("The order/wording shift could swap a and b (worst case 0.20 points; the ranking is on "
-                             "the edge, so a shift of any size could swap a and b).")
+    assert a["line"] == ("**Could flip the ranking and make a gap clear.** Worst-case shift 0.20 points (a). The "
+                         "ranking is on the edge: a shift of any size could swap a and b if they move in opposite "
+                         "directions. The difference between a and b becomes clear if they move 0.15 points in "
+                         "opposite directions (exceeded by 0.05).")
+    assert a["flag"] == "Could flip the ranking and make a gap clear (control failed: order_wording)"
+    assert impact.summary(CASES["tied"]).startswith(
+        "**Failed checks:** The order and wording shift could swap a and b and make the difference between a and b "
+        "clear (worst case 0.20 points).")
 
 
-@pytest.mark.parametrize("name, clause, edge", [
+@pytest.mark.parametrize("name, clause, summary", [
     ("on the known-good median", "b's NO is on the edge: a shift of any size could turn it LEAN YES if its score rises",
-     "b's NO is on the edge, so a shift of any size could turn it LEAN YES"),
+     "turn b's NO to LEAN YES"),
     ("on the known-bad median", "b is on the edge of the known-bad median: a shift of any size could take it below if "
                                 "its score falls",
-     "b is on the edge of the known-bad median, so a shift of any size could take it below")])
-def test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it(name, clause, edge):
+     "put b below the known-bad median")])
+def test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it(name, clause, summary):
     (a,) = _said(name)
     assert (a["parts"][0]["nearest"]["change"], a["parts"][0]["nearest"]["at"]) == ("verdict", 0.0)
-    assert a["line"] == (YES + "worst-case shift 0.20 points (b). The ranking holds: a and b swap only if they move "
-                               f"0.30 points in opposite directions (0.10 to spare). {clause}.")
-    assert a["flag"] == (f"Verdict could change: order/wording worst-case shift 0.20 points; {edge}; ranking holds "
-                         "(control failed: order_wording)")
-    assert a["sentence"].endswith(f"(worst case 0.20 points; {edge}); the ranking holds.")
+    assert a["line"] == ("**Could end a clear lead and change a verdict.** Worst-case shift 0.20 points (b). The "
+                         "ranking holds: a and b swap only if they move 0.30 points in opposite directions (0.10 to "
+                         "spare). "
+                         "a's clear lead over b becomes no clear difference if they move 0.20 points in opposite "
+                         f"directions (reached exactly). {clause}.")
+    assert a["flag"] == "Could end a clear lead and change a verdict (control failed: order_wording)"
+    assert impact.summary(CASES[name]).startswith(
+        f"**Failed checks:** The order and wording shift could end a's clear lead over b and {summary} (worst case "
+        "0.20 points).")
 
 
 def test_the_probe_is_named_as_a_reference_offer_whose_shift_is_assumed_to_apply_to_the_owner_s_offers():
     (a,) = _said("probe")
-    assert a["line"].startswith(YES + "worst-case shift 0.41 points (measured on reference offer probe-1, own "
-                                      "framing, and assumed to apply to your offers). ")
+    assert a["line"].startswith("**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift "
+                                "0.41 points (measured on reference offer probe-1, own framing, and assumed to apply "
+                                "to your offers). ")
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more(name):
     rep = CASES[name]
     for a in _said(name):
-        first = _clauses(a["line"])[0]
+        _, ((_, _, clauses, shared), *_) = _parts(a["line"])
         if len(rep["arms"]) < 2:
             assert "ranking" not in a["line"] and "swap" not in a["line"], a["line"]
+        elif clauses:
+            assert clauses[0][0].startswith(("The ranking holds: ", "The ranking could flip: ",
+                                             "The ranking is on the edge: ")), a["line"]
         else:
-            assert first.startswith(("The ranking holds: ", "The ranking could flip: ", "The ranking is on the edge: ")
-                                    ), a["line"]
-            assert sum("ranking" in c for c in _clauses(a["line"])) == 1, a["line"]
+            assert shared[0][1].startswith("the ranking of "), a["line"]
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it(name):
     for a in _said(name):
         worst = abs(a["parts"][0]["far_bound"])
-        for clause in _clauses(a["line"]):
+        for clause in _clauses(a["line"]) if "Against the sizes" not in a["line"] else []:
             size = re.search(r" (\d+\.\d\d) points", clause)
             if not size:
                 assert "a shift of any size" in clause, clause
@@ -195,15 +229,13 @@ def test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it
 def test_a_ranking_that_could_flip_reads_first_with_the_swap_its_size_and_how_far_past_it():
     (a,) = _said("ranking at risk")
     assert a["line"] == (
-        "**Yes, could change a result:** worst-case shift 0.40 points (a). The ranking could flip: a and b swap if "
-        "they move 0.40 points in opposite directions (reached exactly). a's clear lead over b becomes no clear "
-        "difference if they move 0.30 points in opposite directions (exceeded by 0.10).")
-
-
-def test_a_ranking_that_holds_says_how_far_the_swap_is_and_what_is_to_spare():
-    (a,) = _said("no")
-    assert ("The ranking holds: a and b swap only if they move 0.40 points in opposite directions (0.11 to spare)."
-            in a["line"])
+        "**Could flip the ranking and end a clear lead.** Worst-case shift 0.40 points (a). The ranking could flip: a "
+        "and b swap if they move 0.40 points in opposite directions (reached exactly). a's clear lead over b becomes "
+        "no clear difference if they move 0.30 points in opposite directions (exceeded by 0.10).")
+    assert a["flag"] == "Could flip the ranking and end a clear lead (control failed: order_wording)"
+    assert impact.summary(CASES["ranking at risk"]).startswith(
+        "**Failed checks:** The order and wording shift could swap a and b and end a's clear lead over b (worst case "
+        "0.40 points).")
 
 
 def test_a_gap_between_two_other_offers_names_the_offer_that_moves_alone():
@@ -214,24 +246,62 @@ def test_a_gap_between_two_other_offers_names_the_offer_that_moves_alone():
 def test_a_verdict_near_the_known_bad_median_says_so_in_the_report_s_words():
     (below,) = _said("below known-bad")
     (above,) = _said("above known-bad")
-    assert _clauses(below["line"])[1] == "b is no longer below the known-bad median if its score rises 0.05 points " \
-                                        "(exceeded by 0.15)"
-    assert _clauses(above["line"])[1] == "b drops below the known-bad median if its score falls 0.05 points " \
-                                        "(exceeded by 0.15)"
-    assert below["sentence"].startswith("The order/wording shift could lift b above the known-bad median ")
-    assert above["sentence"].startswith("The order/wording shift could put b below the known-bad median ")
+    assert _clauses(below["line"])[-1] == "b is no longer below the known-bad median if its score rises 0.05 points " \
+                                         "(exceeded by 0.15)"
+    assert _clauses(above["line"])[-1] == "b drops below the known-bad median if its score falls 0.05 points " \
+                                         "(exceeded by 0.15)"
+    assert impact.summary(CASES["below known-bad"]).startswith(
+        "**Failed checks:** The order and wording shift could end a's clear lead over b and lift b above the known-bad "
+        "median ")
+    assert impact.summary(CASES["above known-bad"]).startswith(
+        "**Failed checks:** The order and wording shift could end a's clear lead over b and put b below the known-bad "
+        "median ")
 
 
-def test_two_controls_that_put_the_same_result_at_risk_each_say_it_in_full():
+def test_two_controls_that_put_the_same_results_at_risk_state_them_once():
+    """Seed 2's numbers: the framing answer states each result with its size; the order answer, held to the same
+    sizes, gives each only by name with its own margin."""
     framing, order = _said("seed 2, both")
     assert framing["line"] == (
-        "**Yes, could change a result:** worst-case shift 0.29 points (self-serve, own framing). The ranking holds: "
-        "self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 to spare). "
-        "done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16).")
+        "**Could end a clear lead and change a verdict.** Worst-case shift 0.29 points (self-serve, own framing). The "
+        "ranking holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 "
+        "to spare). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.27 points in "
+        "opposite directions (exceeded by 0.02). done-for-you's LEAN YES turns NO if its score falls 0.13 points "
+        "(exceeded by 0.16).")
     assert order["line"] == (
-        "**Yes, could change a result:** worst-case shift 0.40 points (self-serve). The ranking could flip: "
-        "self-serve and done-for-you swap if they move 0.34 points in opposite directions (exceeded by 0.06). "
-        "done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.27).")
+        "**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.40 points (self-serve). "
+        "Against the sizes given for the framing shift: the ranking of self-serve and done-for-you (exceeded by "
+        "0.06), self-serve's clear lead over done-for-you (exceeded by 0.13), done-for-you's LEAN YES (exceeded by "
+        "0.27).")
+    (same,) = [a for a in _said("seed 2, the same twice") if a["control"] == "order_wording"]
+    assert same["line"] == (
+        "**Could end a clear lead and change a verdict.** Worst-case shift 0.30 points (self-serve). Against the sizes "
+        "given for the framing shift: the ranking of self-serve and done-for-you (0.04 to spare), self-serve's clear "
+        "lead over done-for-you (exceeded by 0.03), done-for-you's LEAN YES (exceeded by 0.17).")
+
+
+def test_a_result_another_answer_states_at_another_size_is_stated_again_with_its_own_move():
+    """Three offers, framing on a and order on c: a and b swap when they move 0.30 points in opposite directions
+    (a's test) or when a alone moves 0.60 (c's, which holds neither): both answers state it, each with its move."""
+    rep = _report(THREE, THREE_PAIRS, framing={"a": _own(0.1, 0.35)}, order={"c": _test(0.1, 0.65)})
+    framing, order = impact.answers(rep)
+    assert "The ranking could flip: a and b swap if they move 0.30 points in opposite directions (exceeded by " \
+           "0.05)." in framing["line"]
+    assert "The ranking could flip: a and b swap if a alone moves 0.60 points (exceeded by 0.05)." in order["line"]
+    assert "Against the sizes" not in order["line"]
+
+
+def test_the_summary_names_a_result_once_then_points_back_at_it():
+    """Seed 2's numbers, framing first: the order sentence refers to the lead and verdict the framing sentence
+    names, each alone of its kind there, and names the ranking, which is new."""
+    assert impact.summary(CASES["seed 2, the same twice"]) == (
+        "**Failed checks:** The framing shift could end self-serve's clear lead over done-for-you and turn "
+        "done-for-you's LEAN YES to NO (worst case 0.29 points). The order and wording shift could end that lead and "
+        "turn that verdict (worst case 0.30 points).")
+    assert impact.summary(CASES["seed 2, both"]) == (
+        "**Failed checks:** The order and wording shift could swap self-serve and done-for-you, end self-serve's clear "
+        "lead over done-for-you and turn done-for-you's LEAN YES to NO (worst case 0.40 points). The framing shift "
+        "could end that lead and turn that verdict (worst case 0.29 points).")
 
 
 SEVERAL = _report(S2, S2_PAIR, 2.3671, 1.8797,
@@ -246,10 +316,12 @@ def test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_neares
     worst case, since with two offers every test is held to the same statements."""
     framing, order = impact.answers(SEVERAL)
     assert len(SEVERAL["control_impact"]) == 5
-    assert framing["line"].startswith(YES + "worst-case shift 0.31 points (self-serve, competitor framing). ")
-    assert order["line"].startswith(YES + "worst-case shift 0.40 points (self-serve). ")
+    assert framing["line"].startswith("**Could end a clear lead and change a verdict.** Worst-case shift 0.31 points "
+                                      "(self-serve, competitor framing). ")
+    assert order["line"].startswith("**Could flip the ranking, end a clear lead and change a verdict.** Worst-case "
+                                    "shift 0.40 points (self-serve). ")
     for a in (framing, order):
-        assert a["line"].count("orst-case shift") == 1 and a["line"].count("could change a result") == 1
+        assert a["line"].count("Worst-case shift") == 1 and a["line"].count("**") == 2
 
 
 THREE = {"a": 3.0, "b": 2.4, "c": 1.9}
@@ -257,49 +329,49 @@ THREE_PAIRS = [_pair("a", "b", 0.6, (0.4, 0.8), True), _pair("a", "c", 1.1, (0.9
                _pair("b", "c", 0.5, (0.1, 0.9), True)]
 
 
-def test_with_three_offers_a_second_test_that_puts_something_else_at_risk_gets_its_own_worst_case():
-    """a's order test reaches b's clear lead over c moving b alone (0.10); c's, held to a's lead over b at its full
-    size with b alone moving, reaches that (0.20) but not c's own gaps. Both could change a result, and each says
-    its own."""
-    rep = _report(THREE, THREE_PAIRS, order={"a": _test(0.05, 0.15), "c": _test(0.1, 0.25)})
+def test_with_three_offers_a_second_test_speaks_only_for_results_at_risk_the_first_does_not_name():
+    """c's order test (worst case 0.25) could swap b and c and end b's clear lead over c; a's (0.22) could end that
+    lead too, moving b alone 0.10, and a's own lead over b at 0.20. The answer speaks for c's first, then for a's
+    with a's lead only: once each, and no sentence twice."""
+    rep = _report(THREE, THREE_PAIRS, order={"a": _test(0.05, 0.22), "c": _test(0.1, 0.25)})
     (a,) = impact.answers(rep)
-    parts = re.split(r" (?=Worst-case shift )", a["line"])
-    assert len(parts) == 2 and a["could_change"], a["line"]
-    assert {re.search(r"orst-case shift (\d\.\d\d) points \((\w)\)", x).groups() for x in parts} == {
-        ("0.15", "a"), ("0.25", "c")}
+    lead, parts = _parts(a["line"])
+    assert lead == "Could flip the ranking and end 2 clear leads" and a["could_change"], a["line"]
+    assert [(p[0], p[1]) for p in parts] == [(0.25, "c"), (0.22, "a")], a["line"]
+    assert [c for c, _ in parts[1][2]] == ["a's clear lead over b becomes no clear difference if they move 0.20 "
+                                           "points in opposite directions"], a["line"]
+    assert a["line"].count("b's clear lead over c") == 1
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control(name):
-    leads = ("Ranking could flip: ", "Clear lead could go: ", "Difference could turn clear: ",
-             "Verdict could change: ")
+def test_a_flag_leads_with_the_answer_and_ends_with_the_control(name):
     for a in _said(name):
-        e = a["parts"][0]
-        assert a["flag"].startswith(leads if a["could_change"] else ("Results hold: ",)), a["flag"]
-        assert f" worst-case shift {abs(e['far_bound']):.2f} points" in a["flag"]
+        assert a["flag"].startswith("Could " if a["could_change"] else "Too small to change a result ("), a["flag"]
         assert a["flag"].endswith(f" (control failed: {a['control']})")
-        assert sorted(re.findall(r"\d+\.\d\d", a["flag"])) == sorted(re.findall(r"\d+\.\d\d", a["sentence"]))
 
 
-def test_a_flag_names_the_result_it_could_change_and_says_when_the_ranking_holds():
+def test_a_flag_names_every_kind_of_result_its_answer_puts_at_risk():
     framing, order = _said("seed 2, both")
-    assert framing["flag"] == ("Verdict could change: framing worst-case shift 0.29 points, past the 0.13-point move "
-                               "that turns done-for-you's LEAN YES to NO; ranking holds (control failed: framing_flip)")
-    assert order["flag"] == ("Ranking could flip: order/wording worst-case shift 0.40 points, past the 0.34-point move "
-                             "that swaps self-serve and done-for-you (control failed: order_wording)")
-    (no,) = _said("no")
-    assert no["flag"] == ("Results hold: order/wording worst-case shift 0.29 points, short of the 0.30-point move "
-                          "that ends a's clear lead over b (control failed: order_wording)")
+    assert framing["flag"] == "Could end a clear lead and change a verdict (control failed: framing_flip)"
+    assert order["flag"] == ("Could flip the ranking, end a clear lead and change a verdict (control failed: "
+                             "order_wording)")
 
 
-
-def test_a_worst_case_that_reaches_a_size_exactly_is_as_large_as_it_on_the_flag_and_in_the_summary():
-    (a,) = _said("ranking at risk")
-    assert "(reached exactly)" in a["line"]
-    assert a["flag"] == ("Ranking could flip: order/wording worst-case shift 0.40 points, as large as the 0.40-point "
-                         "move that swaps a and b (control failed: order_wording)")
-    assert a["sentence"] == ("The order/wording shift could swap a and b (worst case 0.40 points, as large as the "
-                             "0.40-point move that does it).")
+def test_the_flags_and_summary_rank_failed_controls_by_what_is_at_risk():
+    """Flip the ranking, then another result, then a control with no answer, then too small; by name within each."""
+    def answer(flips, could):
+        return {"flips": flips, "could_change": could}
+    assert [impact.risk_rank(x) for x in (answer(True, True), answer(False, True), None, answer(False, False))] == [
+        0, 1, 2, 3]
+    flags = ["control failed: framing_flip", "unusable worker replies: 1 not JSON", "control failed: order_wording",
+             "control failed: degraded_variant"]
+    said = {"framing_flip": {"flips": False, "could_change": False, "flag": "Too small to change a result (control "
+                                                                             "failed: framing_flip)"},
+            "order_wording": {"flips": True, "could_change": True, "flag": "Could flip the ranking (control failed: "
+                                                                            "order_wording)"}}
+    assert report._flags(flags, said) == ["Could flip the ranking (control failed: order_wording)",
+                                          "unusable worker replies: 1 not JSON", "control failed: degraded_variant",
+                                          "Too small to change a result (control failed: framing_flip)"]
 
 
 # --- in report.md, from report.build ------------------------------------------------------------------------------
@@ -368,11 +440,12 @@ def test_a_verdict_label_is_the_one_report_md_prints_and_turns_into_the_other(wh
     rep, md = request.getfixturevalue(which)
     words = _verdict_words(md)
     seen = 0
-    for a in impact.answers(rep):
-        for text in (a["line"], a["flag"], a["sentence"]):
-            for x, now, then in re.findall(r"(\S+)'s (LEAN YES|NO) (?:turns|to) (NO|LEAN YES)", text):
-                assert words[x] == now and then != now, (text, words)
-                seen += 1
+    for text in [a["line"] for a in impact.answers(rep)] + [impact.summary(rep)]:
+        for x, now, then in re.findall(r"(\S+)'s (LEAN YES|NO) (?:turns|to) (NO|LEAN YES)", text):
+            assert words[x] == now and then != now, (text, words)
+            seen += 1
+        for x, now in re.findall(r"(\S+)'s (LEAN YES|NO) \(", text):
+            assert words[x] == now, (text, words)
     assert seen
 
 
@@ -381,51 +454,52 @@ def _row(md, name):
     return row
 
 
-def test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first(seed2):
+def test_the_answer_sits_in_a_sub_item_under_its_control_s_row_whose_failed_results_come_first(seed2):
     rep, md = seed2
+    lines = md.splitlines()
     for a in impact.answers(rep):
         detail = rep["controls"]["results"][a["control"]]["detail"].split("; ")
         failed = [x for x in detail if "FAIL" in x]
         passed = [x for x in detail if "FAIL" not in x]
         assert failed
-        assert _row(md, a["control"]) == (f"- {a['control']}: FAIL. {a['line']} Failed: {'; '.join(failed)}."
-                                          + (f" Passed: {'; '.join(passed)}." if passed else ""))
+        row = _row(md, a["control"])
+        assert row == (f"- {a['control']}: FAIL. Failed: {'; '.join(failed)}."
+                       + (f" Passed: {'; '.join(passed)}." if passed else ""))
+        assert lines[lines.index(row) + 1] == f"  - {a['line']}"
     assert "Passed: ref:probe/probe-1, own framing: " in _row(md, "framing_flip")
-    assert not [ln for ln in md.splitlines() if ln.startswith("  ")]
+    assert len([ln for ln in lines if ln.startswith("  ")]) == 2
 
 
 def test_no_closing_definition_follows_the_controls(seed2):
     _, md = seed2
     controls = md.split("## Controls\n", 1)[1].split("\n## ", 1)[0]
-    assert controls.rstrip().splitlines()[-1].startswith("- ")
+    assert controls.rstrip().splitlines()[-1].startswith("  - **Could ")
     assert "A conclusion" not in md and "fails either way" not in md
 
 
 def test_a_failed_control_s_flag_carries_its_answer_in_report_md_only(seed1, seed2):
     rep1, md1 = seed1
     rep2, md2 = seed2
-    assert ("- Results hold: framing worst-case shift 0.22 points, short of the 0.24-point move that turns "
-            "done-for-you's LEAN YES to NO (control failed: framing_flip)") in md1.splitlines()
-    assert ("- Verdict could change: framing worst-case shift 0.29 points, past the 0.13-point move that turns "
-            "done-for-you's LEAN YES to NO; ranking holds (control failed: framing_flip)") in md2.splitlines()
-    assert ("- Ranking could flip: order/wording worst-case shift 0.40 points, past the 0.34-point move that swaps "
-            "self-serve and done-for-you (control failed: order_wording)") in md2.splitlines()
+    assert "- Too small to change a result (control failed: framing_flip)" in md1.splitlines()
+    flags = md2.split("\nFlags:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert flags[:2] == ["- Could flip the ranking, end a clear lead and change a verdict (control failed: "
+                         "order_wording)",
+                         "- Could end a clear lead and change a verdict (control failed: framing_flip)"]
     for rep in (rep1, rep2):
         assert [f for f in rep["flags"] if f.startswith("control failed: ")] == [
             f"control failed: {k}" for k, r in sorted(rep["controls"]["results"].items()) if not r["passed"]]
-        assert not any("could" in f or "hold" in f or "points" in f for f in rep["flags"])
+        assert not any("ould" in f or "small" in f or "points" in f for f in rep["flags"])
 
 
-def test_the_summary_opens_with_every_failed_check_in_its_flag_s_numbers(seed1, seed2):
-    """Built from the report, not by the writer: a check that could change a result comes first."""
+def test_the_summary_opens_with_every_failed_check_what_it_could_change_and_its_worst_case(seed1, seed2):
+    """Built from the report, not by the writer: the check that could flip the ranking comes first."""
     _, md1 = seed1
     _, md2 = seed2
     assert "\n## Summary\n\n**Failed checks:** The framing shift is too small to change a result (worst case 0.22 " \
-           "points, short of the 0.24-point move that would turn done-for-you's LEAN YES to NO).\n\n" in md1
-    assert "\n## Summary\n\n**Failed checks:** The framing shift could turn done-for-you's LEAN YES to NO (worst " \
-           "case 0.29 points, past the 0.13-point move that does it); the ranking holds. The order/wording shift " \
-           "could swap self-serve and done-for-you (worst case 0.40 points, past the 0.34-point move that does " \
-           "it).\n\n" in md2
+           "points, 0.02 short of the 0.24 points that would turn done-for-you's LEAN YES to NO).\n\n" in md1
+    assert ("\n## Summary\n\n**Failed checks:** The order and wording shift could swap self-serve and done-for-you, "
+            "end self-serve's clear lead over done-for-you and turn done-for-you's LEAN YES to NO (worst case 0.40 "
+            "points). The framing shift could end that lead and turn that verdict (worst case 0.29 points).\n\n") in md2
 
 
 def test_the_summary_puts_a_check_that_could_change_a_result_before_one_that_cannot(seed2):
@@ -433,7 +507,7 @@ def test_the_summary_puts_a_check_that_could_change_a_result_before_one_that_can
     rep = {**rep, "control_impact": [dict(e, could_change=e["control"] == "order_wording")
                                      for e in rep["control_impact"]]}
     para = impact.summary(rep)
-    assert para.index("The order/wording shift could") < para.index("The framing shift is too small")
+    assert para.index("The order and wording shift could") < para.index("The framing shift is too small")
 
 
 def test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_in_the_summary(seed2):
@@ -444,6 +518,7 @@ def test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_i
     md = report.render_md(rep)
     assert "- control failed: degraded_variant" in md.splitlines()
     assert "- degraded_variant: FAIL. x" in md.splitlines()
+    assert md.splitlines()[md.splitlines().index("- degraded_variant: FAIL. x") + 1].startswith(("- ", ""))
     assert impact.summary(rep).endswith(" The degraded variant check failed.")
 
 
@@ -451,6 +526,7 @@ def test_a_report_without_answers_renders_no_answer_and_plain_flags(seed2):
     rep, _ = seed2
     bare = {k: v for k, v in rep.items() if k != "control_impact"}
     md = report.render_md(bare)
-    assert "could change a result" not in md and "too small to change" not in md and "Failed checks" not in md
-    assert "- control failed: framing_flip" in md.splitlines()
+    assert "Worst-case shift" not in md and "too small to change" not in md and "Failed checks" not in md
+    assert "- control failed: framing_flip" in md.splitlines() and not [ln for ln in md.splitlines()
+                                                                      if ln.startswith("  - ")]
     assert _row(md, "framing_flip") == f"- framing_flip: FAIL. {rep['controls']['results']['framing_flip']['detail']}"
