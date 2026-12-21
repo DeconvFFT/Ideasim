@@ -333,6 +333,16 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   survey does not publish how answers go together, so that part is assumed; the generator only rules out people who
   could not exist. The harness's default panel is a made-up table of machine-learning roles, travellers and students,
   so `backtest evaluate` now refuses it for a paid run on a real set, before any call.
+- **Panel, rebuilt (2026-12-21, still before any item was scored).** This table replaces the one in the entry above;
+  the rest of that entry stands. A review found that the 80 added rows made one person in five a manager, where the
+  survey counts 4.3%, and that some rows were hard to believe. The file now holds 20,000 rows, all in the survey's own
+  role shares, with nobody added: 863 of them manage developers, at least 12 in each of the 19 domains, so a filter
+  for leads in one domain finds the 4 people a segment asks for. The domain column is now
+  `one_of_the_orgs_rust_domains`, because people named several domains for one organisation. File sha256
+  `5e3cd776…5b597417`; the reasons, the size included, are in `scripts/make_rust_developer_population.py`. Two things
+  about who is asked changed with it. The planner sees how many rows hold each value. And a segment that fewer people
+  fit than planned asks each of them once, not the same person several times; each report names such a segment, and
+  `metrics.md` counts the runs that had one.
 - **Split, proposed (2026-12-21, waiting for the owner; section 4 still says 0.4 / 0.3 / 0.3).** Freezing is one-way,
   and the pre-declared split puts 21 and 21 items in the sealed test. 0.2 / 0.2 / 0.6 puts 42 and 42 there. Each gate
   comparison then passes this often when the swarm is really better than a baseline of AUROC 0.69:

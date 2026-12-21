@@ -6,6 +6,7 @@ from collections import Counter
 import numpy as np
 
 from . import impact, ssr, stats
+from .gateway import one_line
 from .plan import json_data
 
 REPLY_LABELS = {"empty": "empty", "not_json": "not JSON", "cut_off": "cut off at max_tokens",
@@ -121,6 +122,17 @@ def build(ctx, base: dict, scores: dict, controls: dict) -> dict:
     }
 
 
+def thin_segments(people: list[dict]) -> list[str]:
+    """A caveat naming each segment (plan.segment_people) that asked fewer people than planned; none when all filled."""
+    thin = [f"{one_line(s['segment'], 80)} ({s['distinct_rows']} of {s['planned']})" for s in people
+            if 0 < s["distinct_rows"] < s["planned"]]
+    if not thin:
+        return []
+    return [f"Fewer people than planned fit these segments, and each was asked once: {', '.join(thin)}. One person "
+            "moves such a segment more, and an interval from a handful of people is too narrow to trust, so read it as a "
+            "question to ask real people."]
+
+
 def writer_prompt(rep: dict) -> str:
     data = {k: rep[k] for k in ("arms", "pairwise", "claims", "controls")}
     return "Write the summary.\n<data>\n" + json_data(data) + "\n</data>"
@@ -139,6 +151,11 @@ def finalise(rep: dict) -> None:
         flags.append(f"scorer not qualified: Spearman {q.get('spearman')} on the blind set (bar 0.75, rising means)")
     for b in rep.get("plan_blockers") or []:
         flags.append(f"the planner reports a problem with this study: {b}")
+    for s in rep.get("segment_people") or []:
+        if not s["asked"]:
+            flags.append(f"nobody was asked for the planned segment {one_line(s['segment'], 80)!r}: no one in the "
+                         "grounding table fits its filter, so this report says nothing about them. Interview them for "
+                         "real, or run again with a --grounding table that holds them")
     for role, counts in sorted((rep.get("model_replies") or {}).items()):
         parts = [f"{n} {REPLY_LABELS.get(k, k)}" for k, n in sorted(counts.items()) if n]
         if parts:
@@ -203,7 +220,10 @@ def render_md(rep: dict) -> str:
     L += ["## Segment leads (low confidence)", "", "| Offer | Segment | Mean | 95% CI | n |", "|---|---|---|---|---|"]
     for s in rep["segments"]:
         L.append(f"| {s['arm']} | {s['segment']} | {s['mean']:.2f} | {s['ci'][0]:.2f} to {s['ci'][1]:.2f} | {s['n']} |")
-    L += ["", "## Who to interview for real", ""] + [f"- {t['kind']} ({t['segment']})" for t in rep["interview_targets"]]
+    unasked = {s["segment"] for s in rep.get("segment_people") or [] if not s["asked"]}
+    L += ["", "## Who to interview for real", ""]
+    L += [f"- {t['kind']} ({t['segment']}{', not asked in this run' if t['segment'] in unasked else ''})"
+          for t in rep["interview_targets"]]
     c = rep["controls"]
     L += ["", "## Controls", ""]
     if c.get("status") == "not run":

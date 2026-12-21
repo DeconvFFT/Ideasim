@@ -189,7 +189,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
                            "MEMORY.md); run without memory_dir")
     ctx = Context(cfg, gw)
     # strict: nothing can run without a plan, so a cut-off, refused or empty reply stops the run and says which
-    raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
+    raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text(), cfg.per_segment),
                   system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True, seed=cfg.seed)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
@@ -205,6 +205,8 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
         controls = controls_mod.run_all(ctx, base, scores)
 
     rep = report_mod.build(ctx, base, scores, controls)
+    rep["segment_people"] = plan_mod.segment_people(ctx.plan, ctx.grounding, cfg.per_segment, ctx.personas)
+    rep["caveats"] += report_mod.thin_segments(rep["segment_people"])
     rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
                              run_id=ctx.run_id, seed=cfg.seed).strip()
     if cfg.judge and cfg.controls:

@@ -946,7 +946,7 @@ def test_an_offer_name_or_column_with_a_less_than_sign_maps_back_from_its_fenced
     raw["segments"] = [{"name": "Spenders", "filter": {col: ["yes"]}, "n_weight": 1}]
     plan = plan_mod.validate(raw, idea, gr)
     assert plan["segments"][0]["filter"] == {"spend<100": ["yes"]}
-    assert [p["row"] for p in plan_mod.sample_personas(plan, gr, 2, seed=1)] == ["1", "1"]
+    assert [p["row"] for p in plan_mod.sample_personas(plan, gr, 2, seed=1)] == ["1"]
 
 
 def test_a_value_that_is_already_spelled_like_a_fenced_one_keeps_its_own_rows():

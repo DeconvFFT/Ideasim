@@ -115,8 +115,13 @@ O20): the old fixture gives a blocker on every seed, and the model check's task 
 
 Passed: $0.40 at list price, 27,952 tokens, 25 to 31 s a call. Every old-fixture blocker is the problem the first
 run found: no grounding column picks out the buyer the brief names (seed 0 adds the offers' uneven framing). The six
-calls wrote 0 cache tokens, which confirms O18 on real calls. Replaying the recording through the committed script
-(`--backend recorded:runs/model-check/o20/o20.rec.jsonl`) gives the same rows and exit 0.
+calls wrote 0 cache tokens, which confirms O18 on real calls. Replaying the recording through the script of that day
+(`--backend recorded:runs/model-check/o20/o20.rec.jsonl`) gave the same rows and exit 0.
+
+These recordings belong to the planner prompt of that day. Since 2026-12-21 the prompt also shows how many rows hold
+each value, so the replay above now stops at once with `MissingRecording: no recording for role=planner` and exit 1.
+The planner calls of the two 2026-12-16 seeds no longer replay either. Use the results above as they stand, or measure
+again into a new file: `--backend record:` on an old one pays for its planner calls again.
 
 ### The first run, on the old fixture (seed 0)
 
