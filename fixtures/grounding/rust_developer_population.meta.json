@@ -1,0 +1,5 @@
+{
+  "fidelity": "rows drawn from published survey shares, not real people; how the answers go together is assumed",
+  "source": "2025 State of Rust survey, rust-lang/surveys at e8a4cb1, via scripts/make_rust_developer_population.py",
+  "licence": "MIT OR Apache-2.0 (rust-lang/surveys)"
+}
