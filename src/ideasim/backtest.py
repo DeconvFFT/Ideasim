@@ -7,7 +7,8 @@ change refuses to run. Before scoring, a leakage probe asks every model that rea
 the outcome; items it names correctly are dropped, with the reason recorded. Five predictors then score the chosen
 split: the hybrid swarm (ideasim.run.run as shipped), the all-Opus swarm (same code, every role pinned to the planner
 model through the gateway's pins override), one frontier call on the brief, the dev category base rate, and seeded
-random. Swarm scores become probabilities by Platt scaling fitted on dev only.
+random. Swarm scores become probabilities by Platt scaling fitted on dev only; AUROC and Spearman keep the swarm's own
+order even when that fit would turn it round (swarm_order).
 
 The sealed test may be scored once. A hash-chained ledger next to the set, started at freeze, enforces it, and a forced
 re-score needs a written reason that is logged and closes the gate. Every model call happens before the ledger opens,
@@ -839,6 +840,16 @@ def platt_fit(scores, labels, ridge: float = 1e-6, iters: int = 100) -> Platt:
     return Platt(float(w[0]), float(w[1]), mu, sd)
 
 
+def swarm_order(preds: dict, calibration: dict) -> dict:
+    """What to rank each swarm by when its probabilities run against its own order: one minus the probability.
+
+    AUROC and Spearman measure the swarm's own order. The dev calibration may stretch it, never turn it round, but a
+    dev split that went the wrong way gives a negative slope, and a swarm that ranks at AUROC 0.85 then reads as 0.15.
+    Empty when every slope is zero or more: the probability keeps the order, and nothing changes. Brier always takes
+    the calibrated probability."""
+    return {k: 1 - np.asarray(preds[k], float) for k, c in calibration.items() if c["slope"] < 0}
+
+
 # ---------------------------------------------------------------- statistics
 
 @dataclass(frozen=True)
@@ -1098,23 +1109,26 @@ def _diff_dict(d: stats.Diff) -> dict:
 
 
 def score_predictors(preds: dict, y, value=None, seed: int = 0, n_boot: int = 2000, alpha: float = 0.05,
-                     reference: str = "hybrid", metrics=METRICS, per_predictor: bool = True) -> dict:
+                     reference: str = "hybrid", metrics=METRICS, per_predictor: bool = True,
+                     ranks: dict | None = None) -> dict:
     """Metrics with CIs per predictor, and paired comparisons of `reference` against each other predictor. Every
     difference is oriented so that positive means the reference is better. This is the code path the
     simulation-based calibration checks; per_predictor=False skips the per-predictor intervals (the slow part) when
-    only the comparisons are needed."""
+    only the comparisons are needed. AUROC and Spearman read only the order of a predictor's values: `ranks` gives the
+    values to order by for a predictor whose probabilities do not keep its own order (swarm_order)."""
     y = np.asarray(y, int)
     target = y if value is None else np.asarray(value, float)
     P = {k: np.asarray(v, float) for k, v in preds.items()}
+    R = P | {k: np.asarray(v, float) for k, v in (ranks or {}).items()}
     out: dict = {"predictors": {}, "comparisons": {}}
     for name in sorted(P) if per_predictor else ():
         blk = {}
         if "auroc" in metrics:
-            blk["auroc"] = auroc_ci(P[name], y, _sub(seed, name, "auroc"), n_boot, alpha).as_dict()
+            blk["auroc"] = auroc_ci(R[name], y, _sub(seed, name, "auroc"), n_boot, alpha).as_dict()
         if "brier" in metrics:
             blk["brier"] = brier_ci(P[name], y, _sub(seed, name, "brier"), n_boot, alpha).as_dict()
         if "spearman" in metrics:
-            blk["spearman"] = spearman_ci(P[name], target, _sub(seed, name, "spearman"), n_boot, alpha).as_dict()
+            blk["spearman"] = spearman_ci(R[name], target, _sub(seed, name, "spearman"), n_boot, alpha).as_dict()
         out["predictors"][name] = blk
     if reference in P:
         r = P[reference]
@@ -1123,15 +1137,15 @@ def score_predictors(preds: dict, y, value=None, seed: int = 0, n_boot: int = 20
                 continue
             c, pa = {}, 1.0
             if "auroc" in metrics:
-                d = paired_auroc(r, P[name], y, _sub(seed, reference, name, "auroc"), n_boot, alpha)
+                d = paired_auroc(R[reference], R[name], y, _sub(seed, reference, name, "auroc"), n_boot, alpha)
                 c["auroc"], pa = _diff_dict(d), d.p
             if "brier" in metrics:  # baseline loss minus reference loss: positive = reference better
                 c["brier"] = _diff_dict(stats.paired_diff((P[name] - y) ** 2, (r - y) ** 2,
                                                           seed=_sub(seed, reference, name, "brier"), n_boot=n_boot,
                                                           alpha=alpha))
             if "spearman" in metrics:
-                c["spearman"] = _diff_dict(paired_spearman(r, P[name], target, _sub(seed, reference, name, "sp"),
-                                                           n_boot, alpha))
+                c["spearman"] = _diff_dict(paired_spearman(R[reference], R[name], target,
+                                                           _sub(seed, reference, name, "sp"), n_boot, alpha))
             c["beats"] = bool("auroc" in c and pa < ACCEPT_P)
             out["comparisons"][name] = c
     return out
@@ -1893,10 +1907,11 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     has_value = all(i.outcome_value is not None for i in scored)
     value = np.array([i.outcome_value for i in scored]) if has_value else None
     preds = {k: [prob[k][i] for i in ids] for k in active}
+    ranks = swarm_order(preds, calib)
     failures = {k: costs[k]["failures"] for k in active}
     n_pos, n_neg = int(y.sum()), int(y.size - y.sum())
     check = (selfcheck(n_pos, n_neg, cfg.selfcheck_worlds, cfg.seed, min(cfg.n_boot, 1000),
-                       observed={k: preds[k] for k in ("hybrid",) + GATE_BASELINES if k in preds},
+                       observed={k: ranks.get(k, preds[k]) for k in ("hybrid",) + GATE_BASELINES if k in preds},
                        fpr_worlds=cfg.selfcheck_fpr_worlds)
              if cfg.selfcheck_worlds > 0 else {"status": "not run"})
 
@@ -1910,7 +1925,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                     force_reason=cfg.force_reason)
     writing = False
     try:
-        sc = score_predictors(preds, y, value, cfg.seed, cfg.n_boot)
+        sc = score_predictors(preds, y, value, cfg.seed, cfg.n_boot, ranks=ranks)
         for k in active:
             sc["predictors"][k]["failures"] = failures[k]
         gt = gate(cfg.split, fs.synthetic, bool(sealed and sealed["forced"]), sc["comparisons"],
@@ -2019,6 +2034,11 @@ def render_md(m: dict) -> str:
             p, c = m["predictors"][name], m["cost"][name]
             L.append(f"| {name} | {_ci(p['auroc'])} | {_ci(p['brier'], 3)} | {_ci(p['spearman'])} | {p['failures']} "
                      f"| {c['usd_per_run']:.4f} | {c['tokens_per_run']:.0f} |")
+    for name, c in m["calibration"].items():
+        if c["slope"] < 0:
+            L += ["", f"{name}: on the dev split higher swarm scores went with failure, so the fitted calibration "
+                  "turns the swarm's order round. AUROC and Spearman rank by the swarm's own order (one minus the "
+                  "calibrated probability); Brier uses the calibrated probability itself."]
     if m["comparisons"]:
         L += ["", "## Hybrid versus each baseline (positive favours the hybrid)", "",
               "AUROC is the pre-registered primary metric, compared with the paired DeLong test with a t reference "

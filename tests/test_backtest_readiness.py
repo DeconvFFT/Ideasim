@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ideasim import backtest as bt, cli, gateway as g, sim
+from ideasim import backtest as bt, cli, gateway as g, sim, stats
 from test_cli import _bt_copy, _cli, _printed_path, _real_set
 from test_crates_backtest_build import build, full
 
@@ -381,3 +381,48 @@ def test_the_probe_replays_under_any_cap_too(tmp_path, capsys, claude, real):
     asked = len(claude.asked)
     rc, _, err = _cli(capsys, *argv, "--budget-usd", "0.000001")
     assert rc == 0 and len(claude.asked) == asked, err
+
+
+# ---------------------------------------------------------------- calibration cannot turn the swarm's order round
+
+def _ranked(tmp_path: Path, dev_agrees: bool) -> Path:
+    """A frozen real-looking set on which the swarm ranks the validation split perfectly. On dev it ranks as well, or
+    exactly the wrong way: the good and the bad offers have changed places there."""
+    sd = _real_set(tmp_path / "real-v1")
+    rows = [json.loads(x) for x in (sd / bt.ITEMS_NAME).read_text().splitlines()]
+    fractions = (0.4, 0.4, 0.2)
+    dev = bt.split_ids([bt.parse_item(r) for r in rows], 1, fractions)["dev"]
+    briefs = {r["outcome"]: r["brief"].split("## Arm: main")[1] for r in rows}
+    for r in rows:
+        if r["id"] in dev and not dev_agrees:
+            r["brief"] = r["brief"].split("## Arm: main")[0] + "## Arm: main" + briefs[1 - r["outcome"]]
+    (sd / bt.ITEMS_NAME).write_text(bt.dump_items([bt.parse_item(r) for r in rows]))
+    bt.freeze(sd, seed=1, fractions=fractions)
+    return sd
+
+
+@pytest.mark.parametrize("dev_agrees", [True, False])
+def test_a_dev_split_ranked_the_wrong_way_moves_brier_but_not_auroc_or_spearman(tmp_path, capsys, dev_agrees):
+    """Platt's slope is fitted on dev. When dev goes the other way it is negative, and ranking by the calibrated
+    probability reported a swarm that ranks at AUROC 0.85 as 0.15."""
+    sd = _ranked(tmp_path, dev_agrees)
+    rc, out, err = _evaluate(capsys, sd, "--split", "validation", "--predictors", "hybrid,single_call,base_rate",
+                             "--backend", "mock", "--grounding", RUST, "--selfcheck-worlds", "20",
+                             "--selfcheck-fpr-worlds", "200")
+    assert rc == 0, err
+    m, page = _results(out)
+    rows = [json.loads(x) for x in _printed_path(out, "metrics:").with_name("predictions.jsonl").read_text()
+            .splitlines()]
+    rows = [r for r in rows if r["predictor"] == "hybrid" and r["split"] == "validation"]
+    score, y, p = ([r[k] for r in rows] for k in ("score", "outcome", "probability"))
+    assert (m["calibration"]["hybrid"]["slope"] > 0) is dev_agrees
+    got = {k: v["value"] for k, v in m["predictors"]["hybrid"].items() if k in bt.METRICS}
+    assert got["auroc"] == stats.auroc(score, y) == 1.0
+    assert got["spearman"] == pytest.approx(stats.spearman(score, y), abs=1e-6)
+    assert got["brier"] == pytest.approx(sum((a - b) ** 2 for a, b in zip(p, y)) / len(y), abs=1e-6)
+    assert (got["brier"] > 0.5) is not dev_agrees  # still the calibrated probability, however wrong it is
+    for base in ("single_call", "base_rate"):
+        for metric in ("auroc", "spearman"):
+            ahead = got[metric] - m["predictors"][base][metric]["value"]
+            assert m["comparisons"][base][metric]["diff"] == pytest.approx(ahead, abs=2e-6)
+    assert ("hybrid: on the dev split higher swarm scores went with failure" in page) is not dev_agrees
