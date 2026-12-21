@@ -1433,7 +1433,7 @@ class BacktestConfig:
 def _row(name: str, split: str, it: Item) -> dict:
     return {"id": it.id, "split": split, "predictor": name, "outcome": it.outcome, "outcome_value": it.outcome_value,
             "score": None, "probability": None, "ok": True, "error": None, "run_id": None, "controls": None,
-            "scorer": None,
+            "scorer": None, "segments_unasked": None, "segments_thin": None,
             "usd": 0.0, "tokens": 0}
 
 
@@ -1442,6 +1442,19 @@ def _usage(row: dict, gw: gw_mod.Gateway, runs: list) -> None:
     runs.append((by_role, {r: gw.model_for(r) for r in by_role}))
     row["usd"] = r6(gw.total_usd())
     row["tokens"] = int(gw.spent_tokens)
+
+
+def _short_segments(people: list[dict]) -> dict:
+    """A run's planned segments (plan.segment_people) that asked nobody, and those that asked fewer than planned."""
+    return {"segments_unasked": [s["segment"] for s in people if not s["asked"]],
+            "segments_thin": [s["segment"] for s in people if 0 < s["asked"] < s["planned"]]}
+
+
+def _items_short(rows: list[dict]) -> dict:
+    """Which of a swarm's scored items had such a segment. The dev split's count too: they set the calibration."""
+    ran = [r for r in rows if r["ok"]]
+    return {"runs": len(ran), "unasked": sorted(r["id"] for r in ran if r["segments_unasked"]),
+            "thin": sorted(r["id"] for r in ran if r["segments_thin"])}
 
 
 def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spend: _Spend, out: Path,
@@ -1466,7 +1479,7 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
         else:
             c = res.report.get("controls", {})
             row.update(score=r6(max(a["mean"] for a in res.report["arms"])), run_id=res.run_id,
-                       scorer=res.report.get("embedder"),
+                       scorer=res.report.get("embedder"), **_short_segments(res.report["segment_people"]),
                        controls=None if c.get("status") != "run" else
                        {"passed": bool(c.get("passed")),
                         "results": {k: bool(v.get("passed")) for k, v in sorted(c.get("results", {}).items())}})
@@ -1799,6 +1812,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                           "by_category": {k: r6(v) for k, v in base.by_category.items()}, "fitted_on": "dev"},
             "predictors": sc["predictors"], "comparisons": sc["comparisons"],
             "acceptance": {k: {"accepted": c["beats"], "p": c["auroc"]["p"]} for k, c in sc["comparisons"].items()},
+            "segments": {k: _items_short([r for r in rows if r["predictor"] == k]) for k in SWARMS if k in active},
             "control_pass_rate": control, "cost": costs, "cost_target": cost_target,
             "selfcheck": check, "sealed": sealed_info, "gate": gt, "m6_gate": gt["open"],
         }
@@ -1830,6 +1844,21 @@ def _ci(v: dict, nd: int = 2) -> str:
 
 def _dci(c: dict) -> str:
     return f"{c['diff']:+.3f} ({c['ci'][0]:+.3f} to {c['ci'][1]:+.3f}), p {c['p']:.3f}"
+
+
+def _who_was_asked(s: dict) -> str:
+    """One swarm's line of the summary, from _items_short."""
+    if not s["unasked"] and not s["thin"]:
+        return f"the panel filled every planned segment in all {s['runs']} runs."
+    said = []
+    if s["unasked"]:
+        said.append(f"in {len(s['unasked'])} of {s['runs']} runs nobody in the panel fits one of the planned segments, "
+                    f"so those scores leave its people out: {', '.join(s['unasked'])}.")
+    if s["thin"]:
+        said.append(f"in {len(s['thin'])} of {s['runs']} runs fewer people than planned fit a segment, so it counts "
+                    "for less in those scores (metrics.json lists them).")
+    return " ".join([*said, "predictions.jsonl names the segments, and each run's report.md says what to do about "
+                     "them."])
 
 
 def render_md(m: dict) -> str:
@@ -1902,6 +1931,8 @@ def render_md(m: dict) -> str:
             L.append(f"- {name}: {c['rate']:.2f} of runs passed all controls (95% CI {c['ci'][0]:.2f} to "
                      f"{c['ci'][1]:.2f}, n {c['n']}); by control: "
                      + ", ".join(f"{k} {v:.2f}" for k, v in c["by_control"].items()) + ".")
+    L += ["", "## Who was asked (swarm runs, the dev split's too)", ""]
+    L += [f"- {name}: {_who_was_asked(s)}" for name, s in m["segments"].items()]
     lk = m["leakage"]
     L += ["", "## Leakage probe", "",
           f"Models probed: {', '.join(lk['models'])}. {lk['n_probed']} items probed, {lk['n_dropped']} dropped "
