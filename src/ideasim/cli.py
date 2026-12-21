@@ -10,15 +10,17 @@
                                                the M4 backtest harness
   ideasim serve                                read-only web UI on 127.0.0.1
 
-Every command runs inside the egress guard (loopback, the model endpoint and the `claude` binary only), and every
-model call goes through the gateway with its pinned models. A command whose backend would use the owner's Claude
-subscription (claude-cli, the default, and record:<file>) refuses to start without --spend-ok.
+Every command runs inside the egress guard, which holds this Python process to loopback and the model endpoint and lets
+it start only the `claude` program. The guard cannot see what that program sends: an OS firewall or the environment's
+network allowlist is what limits it (egress.py). Every model call goes through the gateway with its pinned models. A
+command whose backend would use the owner's Claude subscription (claude-cli, the default, and record:<file>) refuses to
+start without --spend-ok.
 
 Exit codes: 0 done. 1 done, and the answer is no: an approval found its proposal stale, a gate is closed, or a
-self-check found problems. 2 a usage error, a run that would spend without --spend-ok, a refused review decision, or
-the UI could not start. 3 a budget stop.
-4 the report is blocked. 5 refused by the backtest harness, or stopped by a model or model-server error. 6 an
-unexpected error (a bug or an unforeseen failure; the traceback is printed): never read it as a closed gate.
+self-check found problems. 2 a usage error, a run that would spend without --spend-ok, a refused review decision, or the
+UI could not start. 3 a budget stop, or a stop after repeated failed calls. 4 the report is blocked. 5 refused by the
+backtest harness, or stopped by a model or model-server error. 6 an unexpected error (a bug or an unforeseen failure;
+the traceback is printed): never read it as a closed gate.
 """
 from __future__ import annotations
 
