@@ -426,3 +426,21 @@ def test_a_dev_split_ranked_the_wrong_way_moves_brier_but_not_auroc_or_spearman(
             ahead = got[metric] - m["predictors"][base][metric]["value"]
             assert m["comparisons"][base][metric]["diff"] == pytest.approx(ahead, abs=2e-6)
     assert ("hybrid: on the dev split higher swarm scores went with failure" in page) is not dev_agrees
+
+
+# ---------------------------------------------------------------- the table the owner reads keeps its intervals
+
+def test_every_predictors_row_shows_the_interval_of_every_metric(tmp_path, capsys):
+    """metrics.json was tested and the table was not: with every interval gone from it, no test failed."""
+    rc, out, err = _cli(capsys, "backtest", "evaluate", _bt_copy(tmp_path), *QUICK, "--backend", "mock", "--out",
+                        tmp_path / "out")
+    assert rc == 0, err
+    m, page = _results(out)
+    table = page.split("## Metrics (95% CIs)")[1].split("\n## ")[0]
+    rows = {c[0].strip(): c[1:] for x in table.splitlines() if x.startswith("| ") and (c := x.strip("|").split("|"))}
+    assert set(m["predictors"]) == set(bt.PREDICTORS) == set(rows) - {"Predictor"}
+    for name, metrics in m["predictors"].items():
+        for metric, digits, cell in zip(bt.METRICS, (2, 3, 2), rows[name]):
+            lo, hi = metrics[metric]["ci"]
+            shown = f"{metrics[metric]['value']:.{digits}f} ({lo:.{digits}f} to {hi:.{digits}f})"
+            assert cell.strip().rstrip("*") == shown, f"{name} {metric}"
