@@ -573,15 +573,17 @@ def test_every_comparison_orders_a_swarm_by_its_own_scores_and_brier_by_its_prob
 
 # ---------------------------------------------------------------- the table the owner reads keeps its intervals
 
-def test_every_predictors_row_shows_the_interval_of_every_metric(tmp_path, capsys):
-    """metrics.json was tested and the table was not: with every interval gone from it, no test failed."""
+def test_the_table_shows_the_interval_of_every_metric_of_the_plan_s_five_predictors(tmp_path, capsys):
+    """metrics.json was tested and the table was not: with every interval gone from it, or with the single call dropped
+    from the harness's own list of predictors, no test failed. The five are written out here for that reason."""
     rc, out, err = _cli(capsys, "backtest", "evaluate", _bt_copy(tmp_path), *QUICK, "--backend", "mock", "--out",
                         tmp_path / "out")
     assert rc == 0, err
     m, page = _results(out)
     table = page.split("## Metrics (95% CIs)")[1].split("\n## ")[0]
     rows = {c[0].strip(): c[1:] for x in table.splitlines() if x.startswith("| ") and (c := x.strip("|").split("|"))}
-    assert set(m["predictors"]) == set(bt.PREDICTORS) == set(rows) - {"Predictor"}
+    five = {"hybrid", "all_opus", "single_call", "base_rate", "random"}
+    assert set(m["predictors"]) == set(rows) - {"Predictor"} == five
     for name, metrics in m["predictors"].items():
         for metric, digits, cell in zip(bt.METRICS, (2, 3, 2), rows[name]):
             lo, hi = metrics[metric]["ci"]
