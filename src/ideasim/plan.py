@@ -190,20 +190,39 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:24] or "seg"
 
 
+def _fits(segment: dict, grounding: Grounding) -> list[dict]:
+    f = segment.get("filter") or {}
+    return [r for r in grounding.rows if all(r[c] in v for c, v in f.items())]
+
+
 def sample_personas(plan: dict, grounding: Grounding, per_segment: int, seed: int) -> list[dict]:
+    """per_segment * n_weight different rows for each segment, or every row that fits, once, when fewer do.
+
+    A thin segment is not topped up by asking its rows again, because every interval in the report counts an answer as
+    another person's. The four saved real runs did top up (71 of their 312 answers were repeats), and two answers from
+    one row agreed more than answers from two rows of a segment: intraclass correlation 0.14 over the four runs, about
+    0.4 in one. Simulated on those runs' segments, a 95% interval on an offer's mean then held the true mean 91 to 94%
+    of the time at 0.14, and 87 to 93% at 0.4. With each row asked once it held it 93 to 94% of the time throughout,
+    for 23% fewer paid answers, and the mean's standard error grew by at most 0.008 on the 1 to 5 scale at 0.14. The
+    price is that a thin segment counts for less in an offer's mean than its n_weight says; segment_people tells the
+    report.
+    """
     rng = random.Random(seed)
     out = []
     for s in plan["segments"]:
-        f = s.get("filter") or {}
-        pool = [r for r in grounding.rows if all(r[c] in v for c, v in f.items())]
-        if not pool:
-            continue
-        n = per_segment * s["n_weight"]
-        picks = rng.sample(pool, n) if n <= len(pool) else [rng.choice(pool) for _ in range(n)]
-        for i, r in enumerate(picks):
+        pool = _fits(s, grounding)
+        for i, r in enumerate(rng.sample(pool, min(per_segment * s["n_weight"], len(pool)))):
             traits = {k: v for k, v in r.items() if k != "id"}
             out.append({"id": f"{_slug(s['name'])}-{i:02d}", "segment": s["name"], "row": r["id"],
                         "traits": traits})
     if not out:
         raise PlanError("no persona matched any segment filter")
     return out
+
+
+def segment_people(plan: dict, grounding: Grounding, per_segment: int, personas: list[dict]) -> list[dict]:
+    """For each planned segment: the people it planned to ask, the table's rows that fit it, the people asked and the
+    different rows among them."""
+    rows = {s["name"]: [p["row"] for p in personas if p["segment"] == s["name"]] for s in plan["segments"]}
+    return [{"segment": s["name"], "planned": per_segment * s["n_weight"], "matched_rows": len(_fits(s, grounding)),
+             "asked": len(rows[s["name"]]), "distinct_rows": len(set(rows[s["name"]]))} for s in plan["segments"]]

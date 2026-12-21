@@ -205,6 +205,8 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
         controls = controls_mod.run_all(ctx, base, scores)
 
     rep = report_mod.build(ctx, base, scores, controls)
+    rep["segment_people"] = plan_mod.segment_people(ctx.plan, ctx.grounding, cfg.per_segment, ctx.personas)
+    rep["caveats"] += report_mod.thin_segments(rep["segment_people"])
     rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
                              run_id=ctx.run_id, seed=cfg.seed).strip()
     if cfg.judge and cfg.controls:
