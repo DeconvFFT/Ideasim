@@ -493,7 +493,9 @@ def build_parser() -> argparse.ArgumentParser:
     be.add_argument("set_dir")
     common(be)  # --budget-usd caps each swarm run; --budget-usd-total caps the whole backtest
     be.add_argument("--split", choices=["dev", "validation", "test"], default="validation")
-    be.add_argument("--budget-usd-total", type=float, default=100.0)
+    be.add_argument("--budget-usd-total", type=float, default=100.0,
+                    help="cap on the money the whole backtest spends (default 100); a reply replayed from a recording "
+                         "costs nothing")
     be.add_argument("--predictors", type=_names, default=("hybrid", "all_opus", "single_call", "base_rate", "random"),
                     help="comma list; the gate reads hybrid, single_call and base_rate; all_opus is the cost "
                          "comparison (the dearest predictor)")

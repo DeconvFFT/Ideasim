@@ -340,3 +340,44 @@ def test_an_error_that_is_not_the_plans_fault_still_stops_the_run(tmp_path, clau
     with pytest.raises(TypeError, match="a bug"):
         bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", grounding_path=RUST,
                                       scorer="hashing", selfcheck_worlds=0), g.ClaudeCLIBackend())
+
+
+# ---------------------------------------------------------------- the dollar cap counts money, not replays
+
+def test_a_recorded_run_replays_under_any_cap_and_still_says_what_an_item_costs_to_ask(tmp_path, capsys, claude, real):
+    """Every validation or test command replays the dev split and the leak probe first. A $15 cap on about $14 of new
+    calls stopped the run, because the replayed ones were counted at their old price."""
+    argv = ("--split", "dev", "--predictors", "hybrid,single_call,base_rate", "--grounding", RUST, "--backend")
+    rc, out, err = _evaluate(capsys, real, *argv, f"record:{tmp_path / 'r.jsonl'}")
+    assert rc == 0, err
+    asked, (m, _) = len(claude.asked), _results(out)
+    price = m["cost"]["hybrid"]["usd_total"]
+    cap = price / m["cost"]["hybrid"]["runs"] / 100  # a hundredth of what one item costs to ask
+    rc, out, err = _evaluate(capsys, real, *argv, f"record:{tmp_path / 'r.jsonl'}", "--budget-usd-total", cap)
+    assert rc == 0 and len(claude.asked) == asked, err
+    assert _results(out)[0]["cost"] == m["cost"] and price > 0
+
+
+def test_the_cap_still_stops_new_calls_after_any_number_of_replays():
+    held = [True] * 5 + [False] * 5
+
+    def reply(req):  # 5M cached input tokens: $1.00 on the planner's model
+        return g.Reply("x", 5_000_000, 0, cache_read_tokens=5_000_000, replayed=held.pop(0))
+
+    spend = bt._Spend(1.5)
+    gw = spend.gateway(reply, 100.0, None)
+    for _ in range(6):
+        gw.call("planner", "p", system="s")
+    assert spend.spent() == pytest.approx(1.0) and gw.total_usd() == pytest.approx(6.0)
+    with pytest.raises(g.BudgetExceeded, match="backtest budget"):
+        gw.call("planner", "p", system="s")
+    assert len(held) == 4  # the seventh call was never made
+
+
+def test_the_probe_replays_under_any_cap_too(tmp_path, capsys, claude, real):
+    argv = ("backtest", "probe", real, "--backend", f"record:{tmp_path / 'r.jsonl'}", "--spend-ok", "--out",
+            tmp_path / "out")
+    assert _cli(capsys, *argv)[0] == 0
+    asked = len(claude.asked)
+    rc, _, err = _cli(capsys, *argv, "--budget-usd", "0.000001")
+    assert rc == 0 and len(claude.asked) == asked, err

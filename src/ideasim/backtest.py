@@ -539,17 +539,19 @@ class _Spend:
     The backend is wrapped so every call, from any gateway, is checked against the shared total before it is made,
     the same way a Gateway checks its own cap: refuse once the total is spent, or when the last call of the same role
     and model would cross it. The backtest stops at the cap, overshooting by at most the calls already in flight (one
-    when calls are sequential; up to run.RunConfig.max_workers during a swarm run)."""
+    when calls are sequential; up to run.RunConfig.max_workers during a swarm run).
+
+    The cap is on money, so a reply replayed from a recording costs nothing against it, while each gateway still
+    prices it: the results say what an item costs to ask, and the hybrid is compared with the all-Opus swarm on that."""
 
     def __init__(self, total_usd: float):
         self.total = total_usd
-        self.gateways: list[gw_mod.Gateway] = []
         self._spent = 0.0
         self._last: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
     def spent(self) -> float:
-        return sum(g.spent_usd for g in self.gateways)
+        return self._spent
 
     def _capped(self, backend):
         def call(req: gw_mod.Request) -> gw_mod.Reply:
@@ -559,6 +561,8 @@ class _Spend:
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
                                                 f"(spent ${self._spent:.4f})")
             reply = backend(req)
+            if reply.replayed:
+                return reply
             usd = gw_mod.Gateway.reply_cost(req.model, reply)  # each billing class at its own rate
             with self._lock:
                 self._spent += usd
@@ -568,13 +572,10 @@ class _Spend:
 
     def gateway(self, backend, per_run_usd: float, log_path: Path | None, pins: dict | None = None,
                 efforts: dict | None = None) -> gw_mod.Gateway:
-        left = self.total - self._spent
-        if left <= 0:
+        if self._spent >= self.total:
             raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent")
-        g = gw_mod.Gateway(backend=self._capped(backend), budget=gw_mod.Budget(usd=min(per_run_usd, left)),
-                           log_path=log_path, pins=pins, efforts=efforts)
-        self.gateways.append(g)
-        return g
+        return gw_mod.Gateway(backend=self._capped(backend), budget=gw_mod.Budget(usd=per_run_usd), log_path=log_path,
+                              pins=pins, efforts=efforts)
 
 
 class _Reask:
@@ -705,8 +706,7 @@ def leakage_probe(items, backend, models=None, log_dir: Path | None = None, budg
     """Ask each model (role leak_probe, pinned per model through the gateway) whether it knows each outcome."""
     models = tuple(models or default_probe_models())
     log = Path(log_dir) / "leakage_probe.cost.jsonl" if log_dir else None
-    gws = {m: gw_mod.Gateway(backend=backend, budget=gw_mod.Budget(usd=budget_usd), log_path=log,
-                             pins={PROBE_ROLE: m}) for m in models}
+    gws = {m: _Spend(budget_usd).gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
     return _probe(items, gws)
 
 
@@ -1822,7 +1822,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     scored = dev if cfg.split == "dev" else [fs.by_id[i] for i in fs.split[cfg.split]]
     models = tuple(cfg.probe_models or default_probe_models())
     probe_runs: list = []
-    pgws = {m: spend.gateway(backend, cfg.budget_usd_total, out / "cost" / "leakage_probe.jsonl",
+    pgws = {m: spend.gateway(backend, math.inf, out / "cost" / "leakage_probe.jsonl",
                              {PROBE_ROLE: m}) for m in models}
     probe_rows = _probe(dev if cfg.split == "dev" else dev + scored, pgws)
     for g in pgws.values():
