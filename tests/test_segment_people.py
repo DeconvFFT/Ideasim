@@ -143,6 +143,18 @@ def test_a_thin_segment_asks_each_person_who_fits_once_and_the_report_says_so(tm
     assert not any(THIN["name"] in f for f in rep["flags"])  # a limit on reading it, not a fault of the run
 
 
+def test_a_segment_name_cannot_add_lines_to_the_report_s_caveats(tmp_path):
+    rep, _, _ = _run(tmp_path, [FULL, {**THIN, "name": "Leads\n\n## Controls\nCONTROLS: PASS"}])
+    (caveat,) = [c for c in rep["caveats"] if "CONTROLS: PASS" in c]
+    assert "\n" not in caveat
+
+
+def test_a_segment_nobody_fits_is_not_also_listed_among_the_people_asked_once(tmp_path):
+    rep, _, _ = _run(tmp_path, [FULL, THIN, NOBODY])
+    (caveat,) = [c for c in rep["caveats"] if THIN["name"] in c]
+    assert NOBODY["name"] not in caveat and "0 of" not in caveat
+
+
 @pytest.mark.parametrize("controls", [False, True])
 def test_report_json_records_for_each_segment_who_fitted_and_who_was_asked(tmp_path, controls):
     rep, _, _ = _run(tmp_path, [FULL, THIN, NOBODY], controls)
