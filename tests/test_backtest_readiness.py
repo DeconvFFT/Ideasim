@@ -85,26 +85,51 @@ RUST = DEMO.with_name("rust_developer_population.csv")
 GATE = ("--predictors", "hybrid,single_call,base_rate", "--selfcheck-worlds", "20", "--selfcheck-fpr-worlds", "1000")
 
 
+class Claude:
+    """What the paid backend was asked. `bad` spoils one venture's calls of one role: (role, venture id, what comes
+    back), an exception to raise or the text of a reply."""
+
+    def __init__(self):
+        self.asked: list[g.Request] = []
+        self.bad: tuple[str, str, Exception | str] | None = None
+
+    def spoilt(self, req: g.Request) -> bool:
+        return self.bad is not None and req.role == self.bad[0] and _room(self.bad[1]) in req.prompt
+
+
 @pytest.fixture
-def claude(monkeypatch) -> list:
-    """Every request the paid backend was sent; the scripted stand-in answers in its place."""
-    asked = []
+def claude(monkeypatch) -> Claude:
+    """The scripted stand-in, answering in the paid backend's place."""
+    box = Claude()
 
     class StandIn(sim.MockSim):
         def __call__(self, req):
-            asked.append(req)
-            return super().__call__(req)
+            box.asked.append(req)
+            if not box.spoilt(req):
+                return super().__call__(req)
+            if isinstance(box.bad[2], Exception):
+                raise box.bad[2]
+            return g.Reply(box.bad[2], 100, 10)
 
     monkeypatch.setattr(g, "ClaudeCLIBackend", StandIn)
-    return asked
+    return box
 
 
 @pytest.fixture
 def real(tmp_path) -> Path:
-    """A frozen set of real-looking ventures: 8 dev items, 4 validation items, 8 in the sealed test."""
+    """A frozen set of real-looking ventures: 8 dev items, 4 validation items, 8 in the sealed test. Each offer names a
+    room of its own, so every prompt says which venture it is about."""
     sd = _real_set(tmp_path / "real-v1")
+    rows = [json.loads(x) for x in (sd / bt.ITEMS_NAME).read_text().splitlines()]
+    for r in rows:
+        r["brief"] = r["brief"].replace("\nA tool: ", f"\nA tool for {_room(r['id'])} ")
+    (sd / bt.ITEMS_NAME).write_text(bt.dump_items([bt.parse_item(r) for r in rows]))
     bt.freeze(sd, seed=1, fractions=(0.4, 0.2, 0.4))
     return sd
+
+
+def _room(venture: str) -> str:
+    return f"room {int(venture[2:])}:"
 
 
 def _scorings(sd: Path) -> list:
@@ -137,7 +162,7 @@ def test_a_script_that_does_not_name_its_backend_cannot_score_a_real_sets_sealed
         bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="test", grounding_path=RUST,
                                       scorer="hashing", per_segment=1, controls=False, selfcheck_worlds=20),
                     g.ClaudeCLIBackend())
-    assert claude == [] and _scorings(real) == [] and not (tmp_path / "o").exists()
+    assert claude.asked == [] and _scorings(real) == [] and not (tmp_path / "o").exists()
 
 
 @pytest.mark.parametrize("panel", ["made up", "unlabelled"])
@@ -156,7 +181,7 @@ def test_a_paid_run_on_real_ventures_refuses_a_panel_that_does_not_say_what_it_i
     """Copy the made-up table without its sidecar and nothing says it is made up any more: 224 paid calls went out."""
     rc, _, err = _evaluate(capsys, real, "--split", "dev", "--predictors", "hybrid,base_rate", "--backend",
                            "claude-cli", "--grounding", _bare_copy(tmp_path, sidecar))
-    assert (rc, claude) == (5, []) and "panel.meta.json" in err and "--grounding" in err
+    assert (rc, claude.asked) == (5, []) and "panel.meta.json" in err and "--grounding" in err
     assert not (real.parent / "out").exists()
 
 
@@ -165,13 +190,13 @@ def test_a_script_gets_the_same_panel_refusal_as_the_command(tmp_path, claude, r
     with pytest.raises(bt.BacktestError, match="made-up"):
         bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", scorer="hashing",
                                       per_segment=1, controls=False, selfcheck_worlds=0), g.ClaudeCLIBackend())
-    assert claude == [] and not (tmp_path / "o").exists()
+    assert claude.asked == [] and not (tmp_path / "o").exists()
 
 
 def test_a_run_that_asks_no_panel_neither_checks_nor_names_one(tmp_path, capsys, claude, real):
     rc, out, err = _evaluate(capsys, real, "--split", "dev", "--predictors", "single_call,base_rate", "--backend",
                              "claude-cli", "--grounding", tmp_path / "no-such-table.csv")
-    assert rc == 0 and claude, err
+    assert rc == 0 and claude.asked, err
     m, page = _results(out)
     assert m["panel"] is None and "\nPanel: none asked" in page
 
@@ -209,4 +234,109 @@ def test_a_panel_that_cannot_be_read_is_refused_by_name(tmp_path, capsys, claude
     panel.write_text(table)
     rc, _, err = _evaluate(capsys, real, "--split", "dev", "--predictors", "hybrid,base_rate", "--backend",
                            "claude-cli", "--grounding", panel)
-    assert (rc, claude) == (5, []) and f"cannot read the panel {panel}" in err and "Traceback" not in err
+    assert (rc, claude.asked) == (5, []) and f"cannot read the panel {panel}" in err and "Traceback" not in err
+
+
+# ---------------------------------------------------------------- one failed call must not spend the one scoring
+
+SPOILT = {
+    "a worker call that fails": ("worker", g.GatewayError("claude CLI error: overloaded"), "overloaded"),
+    "a reply that holds no plan": ("planner", "I would rather not plan this.", "PlanError"),
+    "a plan of the wrong shape": ("planner", '{"segments": ["Rust developers"], "questions": []}', "PlanError"),
+    "segments that are only names": ("planner", json.dumps({"segments": ["Rust developers"], "questions": [
+        {"id": "q1", "kind": "intent", "text": "Would you use it?"},
+        {"id": "q2", "kind": "objection", "text": "What stops you?"}]}), "AttributeError"),
+    "a single call with no number": ("baseline", "It could go either way.", "no probability"),
+}
+
+
+@pytest.mark.parametrize("fault", SPOILT)
+def test_one_failed_prediction_stops_before_the_sealed_test_opens_and_a_rerun_pays_only_for_it(tmp_path, capsys,
+                                                                                               claude, real, fault):
+    """It used to be scored with the dev base rate in its place, which closes the gate, and the one scoring was gone:
+    a plain rerun is refused and a forced one cannot open the gate."""
+    role, reply, reason = SPOILT[fault]
+    venture = bt.load_frozen(real).split["test"][0]
+    claude.bad = (role, venture, reply)
+    argv = (*GATE, "--split", "test", "--backend", f"record:{tmp_path / 'r.jsonl'}", "--grounding", RUST)
+    rc, out, err = _evaluate(capsys, real, *argv)
+    assert (rc, out) == (5, "") and _scorings(real) == [], err
+    predictor = "single_call" if role == "baseline" else "hybrid"
+    assert f"{predictor}, {venture}: " in err and reason in err and err.count("\n  ") == 1  # the one that failed
+    assert "sealed test was not opened" in err and "--reask-unusable" in err and "pays only for what failed" in err
+
+    answered = {q.key() for q in claude.asked if not claude.spoilt(q)}
+    claude.bad, claude.asked = None, []
+    rc, out, err = _evaluate(capsys, real, *argv, "--reask-unusable")
+    assert rc == 0 and _scorings(real) == ["opened", "scored"], err
+    assert all(v["failures"] == 0 for v in _results(out)[0]["predictors"].values())
+    assert claude.asked and not answered & {q.key() for q in claude.asked}  # nothing already answered is paid for again
+
+
+def test_a_failed_dev_prediction_of_the_hybrid_stops_the_sealed_run_too(tmp_path, capsys, claude, real):
+    """The dev runs calibrate the hybrid's scores, and one that failed can be had for the price of itself."""
+    venture = bt.load_frozen(real).split["dev"][0]
+    claude.bad = ("worker", venture, g.GatewayError("claude CLI error: overloaded"))
+    rc, _, err = _evaluate(capsys, real, *GATE, "--split", "test", "--backend", f"record:{tmp_path / 'r.jsonl'}",
+                           "--grounding", RUST)
+    assert rc == 5 and f"hybrid, {venture}: " in err and _scorings(real) == []
+
+
+@pytest.mark.parametrize("backend, says", [("claude-cli", "kept no recording"), ("recorded:", "asks no model")])
+def test_a_stopped_sealed_run_without_a_recording_to_add_to_says_what_a_rerun_costs(tmp_path, capsys, claude, real,
+                                                                                    backend, says):
+    claude.bad = ("baseline", bt.load_frozen(real).split["test"][0], "It could go either way.")
+    argv = (*GATE, "--split", "test", "--grounding", RUST, "--backend")
+    if backend == "recorded:":
+        _evaluate(capsys, real, *argv, f"record:{tmp_path / 'r.jsonl'}")
+        backend += str(tmp_path / "r.jsonl")
+    rc, _, err = _evaluate(capsys, real, *argv, backend)
+    assert rc == 5 and says in err and "record:" in err and _scorings(real) == []
+
+
+def test_only_an_unusable_reply_is_asked_again_once_a_run_and_replays_stay_the_same(tmp_path, capsys, claude, real):
+    """A planner reply that is no plan is in the recording like any other, so every rerun met it again."""
+    rec, venture = tmp_path / "r.jsonl", bt.load_frozen(real).split["dev"][0]
+    argv = ("--split", "dev", "--predictors", "hybrid,base_rate", "--grounding", RUST, "--backend")
+
+    def run(*more) -> tuple[int, int, list[bytes]]:
+        """Failed predictions, paid calls and the results' bytes of one run."""
+        before = len(claude.asked)
+        rc, out, err = _evaluate(capsys, real, *argv, *more)
+        assert rc == 0, err
+        d = _printed_path(out, "metrics:").parent
+        results = [(d / f).read_bytes() for f in ("predictions.jsonl", "metrics.json", "metrics.md")]
+        return json.loads(results[1])["cost"]["hybrid"]["failures"], len(claude.asked) - before, results
+
+    claude.bad = ("planner", venture, "I would rather not plan this.")
+    first = run(f"record:{rec}")
+    assert first[0] == 1
+    assert run(f"record:{rec}") == run(f"recorded:{rec}") == (1, 0, first[2])  # replayed, not asked again
+    assert run(f"record:{rec}", "--reask-unusable")[:2] == (1, 1)  # still no plan: one new call, not a loop
+    claude.bad = None
+    held = rec.read_text()
+    failed, paid, results = run(f"record:{rec}", "--reask-unusable")
+    assert failed == 0 and paid == len(rec.read_text().splitlines()) - len(held.splitlines())
+    assert rec.read_text().startswith(held)  # the unusable replies stay on record
+    assert run(f"recorded:{rec}") == run(f"record:{rec}", "--reask-unusable") == (0, 0, results)
+
+
+@pytest.mark.parametrize("backend", ["mock", "claude-cli", "recorded:"])
+def test_asking_again_needs_a_recording_that_can_ask(tmp_path, capsys, claude, real, backend):
+    if backend == "recorded:":
+        (rec := tmp_path / "r.jsonl").write_text("")
+        backend += str(rec)
+    rc, _, err = _evaluate(capsys, real, "--split", "dev", "--backend", backend, "--grounding", RUST,
+                           "--reask-unusable")
+    assert (rc, claude.asked) == (5, []) and "record:<file>" in err and not (real.parent / "out").exists()
+
+
+def test_an_error_that_is_not_the_plans_fault_still_stops_the_run(tmp_path, claude, real, monkeypatch):
+    """A plan of the wrong shape is a failed item. The same error anywhere else is a fault in the harness."""
+    def broken(rc, gw):
+        raise TypeError("a bug")
+
+    monkeypatch.setattr(bt.run_mod, "run", broken)
+    with pytest.raises(TypeError, match="a bug"):
+        bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", grounding_path=RUST,
+                                      scorer="hashing", selfcheck_worlds=0), g.ClaudeCLIBackend())

@@ -310,8 +310,8 @@ def _bt_evaluate(args, bt) -> int:
                             budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
                             force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
                             selfcheck_worlds=args.selfcheck_worlds, selfcheck_fpr_worlds=args.selfcheck_fpr_worlds,
-                            efforts=dict(args.effort or []) or None)
-    bt.preflight(cfg)
+                            efforts=dict(args.effort or []) or None, reask_unusable=args.reask_unusable)
+    bt.preflight(cfg, backend)
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
         m = bt.evaluate(replace(cfg, out_dir=out), backend)
     print(m["gate"]["words"])
@@ -498,6 +498,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma list; the gate reads hybrid, single_call and base_rate; all_opus is the cost "
                          "comparison (the dearest predictor)")
     be.add_argument("--grounding", default=str(DEFAULT_GROUNDING))
+    be.add_argument("--reask-unusable", action="store_true",
+                    help="with --backend record:<file>, ask once more for a recorded reply that could not be used (a "
+                         "plan that does not hold together, a single call with no number); the rest is replayed")
     be.add_argument("--seed", type=int, default=0)
     be.add_argument("--per-segment", type=int, default=4)
     be.add_argument("--no-controls", action="store_true")

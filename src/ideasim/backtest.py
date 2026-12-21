@@ -577,6 +577,49 @@ class _Spend:
         return g
 
 
+class _Reask:
+    """A recording that asks again for a reply the run could not use. Such a reply is recorded like any other (a plan
+    that does not hold together, a single call with no number), so a rerun would meet it again for ever.
+
+    A replayed reply that failed its item is asked for once more in a run, through the recording, so the new reply
+    takes its place in later replays and the old one stays in the file. A reply is judged unusable by its shape alone,
+    before any label is read, so asking again cannot favour an outcome."""
+
+    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; a persona may answer anything
+
+    def __init__(self, recording: gw_mod.RecordedBackend):
+        self.recording = recording
+        self._last: tuple[gw_mod.Request, gw_mod.Reply] | None = None  # None while a call is out, and after an error
+        self._again: set[str] = set()
+
+    def __call__(self, req: gw_mod.Request) -> gw_mod.Reply:
+        self._last = None
+        if req.key() in self._again:
+            self._again.discard(req.key())
+            reply = self.recording.fallback(req)
+            self.recording.record(req, reply)
+        else:
+            reply = self.recording(req)
+        self._last = req, reply
+        return reply
+
+    def reject(self) -> bool:
+        """The item failed. Whether the last reply was a replayed one it could not use, now due to be asked again."""
+        if self._last is None or not self._last[1].replayed or self._last[0].role not in self.ROLES:
+            return False
+        self._again.add(self._last[0].key())
+        return True
+
+
+def _attempt(one, it: Item, backend) -> tuple[dict, gw_mod.Gateway]:
+    """one(it): the item's row and the gateway its calls went through. An item that failed on a replayed reply is run
+    once more when the run may ask for that reply again; the first attempt stays in the cost log only."""
+    row, gw = one(it)
+    if not row["ok"] and isinstance(backend, _Reask) and backend.reject():
+        row, gw = one(it)
+    return row, gw
+
+
 # ---------------------------------------------------------------- leakage probe
 
 PROBE_SYSTEM = ("You answer questions about real ventures from memory. If you do not specifically remember what "
@@ -1431,6 +1474,7 @@ class BacktestConfig:
     predictors: tuple[str, ...] = PREDICTORS
     scorer: str = "auto"  # passed to run.RunConfig: "auto" is the product scorer; "hashing" is fast for mocks
     efforts: dict[str, str] | None = None  # role -> effort level for every predictor's calls (gateway.Gateway.efforts)
+    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that failed its item (_Reask)
 
 
 def _row(name: str, split: str, it: Item) -> dict:
@@ -1451,8 +1495,8 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                 runs: list) -> list[dict]:
     pins = all_opus_pins() if name == "all_opus" else None
     (out / "briefs").mkdir(parents=True, exist_ok=True)
-    rows = []
-    for it in items:
+
+    def one(it: Item) -> tuple[dict, gw_mod.Gateway]:
         path = out / "briefs" / f"{it.id}.md"
         path.write_text(it.brief)
         gw = spend.gateway(backend, cfg.budget_usd_run, out / "cost" / f"{name}.jsonl", pins, cfg.efforts)
@@ -1464,7 +1508,11 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
             res = run_mod.run(rc, gw)
         except gw_mod.BudgetExceeded:
             raise
-        except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError) as e:
+        except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError, AttributeError, TypeError,
+                OverflowError) as e:
+            # A plan of the wrong shape breaks the run before any persona is asked. Later, the last three are bugs.
+            if isinstance(e, (AttributeError, TypeError, OverflowError)) and set(gw.by_role()) != {"planner"}:
+                raise
             row.update(ok=False, error=f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}")
         else:
             c = res.report.get("controls", {})
@@ -1473,14 +1521,18 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                        controls=None if c.get("status") != "run" else
                        {"passed": bool(c.get("passed")),
                         "results": {k: bool(v.get("passed")) for k, v in sorted(c.get("results", {}).items())}})
+        return row, gw
+
+    rows = []
+    for it in items:
+        row, gw = _attempt(one, it, backend)
         _usage(row, gw, runs)
         rows.append(row)
     return rows
 
 
 def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend, out: Path, runs: list) -> list[dict]:
-    rows = []
-    for it in items:
+    def one(it: Item) -> tuple[dict, gw_mod.Gateway]:
         gw = spend.gateway(backend, cfg.budget_usd_run, out / "cost" / "single_call.jsonl", efforts=cfg.efforts)
         row = _row("single_call", split, it)
         try:
@@ -1494,6 +1546,11 @@ def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend,
             row.update(ok=False, error=row["error"] or "reply had no probability in [0, 1]")
         else:
             row.update(score=r6(p), probability=r6(p))
+        return row, gw
+
+    rows = []
+    for it in items:
+        row, gw = _attempt(one, it, backend)
         _usage(row, gw, runs)
         rows.append(row)
     return rows
@@ -1670,7 +1727,36 @@ def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
     return kept
 
 
-def preflight(cfg: BacktestConfig) -> tuple[FrozenSet, Ledger, dict | None]:
+def _can_ask(backend) -> bool:
+    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
+    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
+
+
+def failed_predictions(rows: list[dict], backend) -> str | None:
+    """Why the sealed test must not be opened on these predictions, and what to do; None when every prediction the gate
+    compares came through. One failed prediction closes the gate, and the test is scored once, so scoring it then would
+    waste it. The hybrid's dev predictions count too: they calibrate its scores."""
+    bad = [r for r in rows if not r["ok"] and r["predictor"] in ("hybrid",) + GATE_BASELINES]
+    if not bad:
+        return None
+    if _can_ask(backend):
+        rerun = ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
+                 "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
+    elif isinstance(backend, gw_mod.RecordedBackend):
+        rerun = ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
+                 "with --spend-ok and --reask-unusable: it pays only for what failed")
+    else:
+        rerun = ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
+                 "record:<file> for it, so that a later rerun pays only for what failed")
+    n = len(bad)
+    return ("the sealed test was not opened, so this run did not use up its one scoring: "
+            f"{n} prediction{'' if n == 1 else 's'} the gate compares failed, and scoring with a failed prediction "
+            "closes the gate.\n" +
+            "\n".join(f"  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:20]) +
+            (f"\n  and {n - 20} more" if n > 20 else "") + f"\n{rerun}.")
+
+
+def preflight(cfg: BacktestConfig, backend) -> tuple[FrozenSet, Ledger, dict | None]:
     """Everything that can refuse a backtest before it costs or writes anything: the configuration, the frozen set, its
     ledger, who would answer, and which panel would be asked. Returns the set, its ledger and the panel (None when no
     swarm is asked, since only a swarm asks one). evaluate starts here, so a script is held to the same refusals as the
@@ -1682,6 +1768,8 @@ def preflight(cfg: BacktestConfig) -> tuple[FrozenSet, Ledger, dict | None]:
         raise BacktestError(f"unknown or empty predictors: {unknown}")
     if cfg.selfcheck_worlds > 0 and cfg.selfcheck_fpr_worlds < 1:
         raise BacktestError("selfcheck_fpr_worlds must be at least 1 when the self-check runs")
+    if cfg.reask_unusable and not _can_ask(backend):
+        raise BacktestError("--reask-unusable replaces a reply in a recording, so it needs --backend record:<file>")
     fs = load_frozen(cfg.set_dir)
     ledger = Ledger(Path(cfg.set_dir) / LEDGER_NAME)
     if cfg.ledger_path is not None and Path(cfg.ledger_path).resolve() != ledger.path.resolve():
@@ -1718,10 +1806,12 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
 
     Order matters for the sealed test. Every model call (probe and predictors) and the self-check come first; they
     read no sealed label beyond the probe's answer check and the class counts, so a budget stop, an error or a kill
-    there leaves the ledger untouched. Then the ledger opens, predictions are compared with the labels, the outputs are
-    written, and the ledger records the scoring. An error after the ledger opens but before any output is written is
-    recorded as an abort and does not count as a scoring."""
-    fs, ledger, panel = preflight(cfg)
+    there leaves the ledger untouched, and so does a failed prediction, which would close the gate
+    (failed_predictions). Then the ledger opens, predictions are compared with the labels, the outputs are written, and
+    the ledger records the scoring. An error after the ledger opens but before any output is written is recorded as an
+    abort and does not count as a scoring."""
+    fs, ledger, panel = preflight(cfg, backend)
+    ask = _Reask(backend) if cfg.reask_unusable else backend
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     if panel:
@@ -1752,9 +1842,9 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     for name in active:
         runs: list = []
         if name in SWARMS:
-            dev_rows = _swarm_rows(name, dev, "dev", cfg, backend, spend, out, runs)
-            split_rows = dev_rows if cfg.split == "dev" else _swarm_rows(name, scored, cfg.split, cfg, backend,
-                                                                         spend, out, runs)
+            dev_rows = _swarm_rows(name, dev, "dev", cfg, ask, spend, out, runs)
+            split_rows = dev_rows if cfg.split == "dev" else _swarm_rows(name, scored, cfg.split, cfg, ask, spend, out,
+                                                                         runs)
             fit = [r for r in dev_rows if r["ok"]]
             if len({r["outcome"] for r in fit}) < 2:
                 raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling")
@@ -1767,7 +1857,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                 r["probability"] = r6(pl.apply([r["score"]])[0]) if r["ok"] else None
             rows += dev_rows + ([] if cfg.split == "dev" else split_rows)
         elif name == "single_call":
-            split_rows = _single_rows(scored, cfg.split, cfg, backend, spend, out, runs)
+            split_rows = _single_rows(scored, cfg.split, cfg, ask, spend, out, runs)
             rows += split_rows
         else:
             rp = random_probs([i.id for i in scored], cfg.seed) if name == "random" else {}
@@ -1781,6 +1871,8 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
         costs[name] = _cost(runs)
         prob[name] = {r["id"]: (r["probability"] if r["ok"] else base.global_rate) for r in split_rows}
         costs[name]["failures"] = sum(not r["ok"] for r in split_rows)
+    if cfg.split == "test" and (failed := failed_predictions(rows, backend)):
+        raise BacktestError(failed)
 
     control = {}
     for name in SWARMS:
