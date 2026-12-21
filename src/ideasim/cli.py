@@ -241,8 +241,16 @@ def _print_split(fs) -> None:
 
 
 def _bt_freeze(args, bt) -> int:
-    d = Path(args.set_dir)
-    fingerprint = bt.freeze(d, seed=args.seed, fractions=args.fractions)
+    d, fractions = Path(args.set_dir), args.fractions
+    if fractions is None:
+        fractions = bt.DEFAULT_FRACTIONS
+        # A frozen set's own refusal says more than this one would, so it is left to bt.freeze.
+        if not (d / bt.MANIFEST_NAME).exists() and not all(i.synthetic for i in bt.load_items(d / bt.ITEMS_NAME)):
+            raise bt.BacktestError(
+                f"nothing was frozen. {d.name} holds real ventures, and a freeze cannot be undone, so its split has to "
+                "be spelled out: add --fractions DEV,VALIDATION,TEST, three shares that add up to 1 "
+                "(0.5,0.25,0.25 has the right form). The third is the sealed test, which is scored only once")
+    fingerprint = bt.freeze(d, seed=args.seed, fractions=fractions)
     fs = bt.load_frozen(d)
     print(f"frozen {fs.name}: {len(fs.items)} {'synthetic' if fs.synthetic else 'real'} items, fingerprint "
           f"{fingerprint[:16]}, split seed {args.seed}")
@@ -466,7 +474,9 @@ def build_parser() -> argparse.ArgumentParser:
                                       "and start the sealed-test ledger (once per set)")
     bf.add_argument("set_dir")
     bf.add_argument("--seed", type=int, required=True)
-    bf.add_argument("--fractions", type=_fractions, default=(0.4, 0.3, 0.3), help="dev,validation,test")
+    bf.add_argument("--fractions", type=_fractions, help="shares for dev,validation,test, such as 0.5,0.25,0.25: "
+                    "needed for a set of real ventures, since a freeze cannot be undone (a synthetic set defaults to "
+                    "0.4,0.3,0.3)")
     bf.set_defaults(fn=_backtest(_bt_freeze))
     bv = bs.add_parser("split", aliases=["verify"], help="check that a frozen set is unchanged; show its split and "
                                                          "whether the sealed test was scored")

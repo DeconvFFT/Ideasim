@@ -15,7 +15,8 @@ Stages, in build order. Each reads the raw store first, so a stopped stage resum
              runs the licence check on the drawn items (--spdx-texts for packages without a licence file), redraws
              if a licence text does not match, and writes set/items.jsonl, set/licences/ and final.json.
              Refuses a set under 75 cases or 75 controls (owner's answer 3) unless --min-per-class says less.
-             Then: ideasim backtest freeze DIR/set --seed <split seed>.
+             Then: ideasim backtest freeze DIR/set --seed <split seed> --fractions DEV,VALIDATION,TEST, with the three
+             shares the owner approved: a freeze cannot be undone, so no share is filled in here.
   recompute  After 2027-03-14: every label again from the archive alone; writes recompute.json.
 --dry-run prints the planned requests of every stage from what the folder already holds, and makes none.
 """
@@ -191,7 +192,7 @@ def stage_final(out, client, leakage, spdx_dir=None, min_per_class: int = MIN_PE
                                                  if checks[n]["licence_text_source"] == "spdx"),
               "licence_unrecognised": sorted(items_mod.item_id(n) for n in names
                                              if checks[n]["check"] == "unrecognised"),
-              "freeze": f"ideasim backtest freeze {set_dir} --seed {split_seed}"}
+              "freeze": f"ideasim backtest freeze {set_dir} --seed {split_seed} --fractions DEV,VALIDATION,TEST"}
     items_mod.write_text(out / "final.json", json.dumps(report, indent=1, sort_keys=True) + "\n")
     return report
 
