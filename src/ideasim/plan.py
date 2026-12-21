@@ -190,6 +190,18 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:24] or "seg"
 
 
+def _id_stems(names: list[str]) -> list[str]:
+    """What each segment's persona ids start with. No two are the same, because a run keeps one answer per id: two
+    segments sharing ids would overwrite each other's answers. Different names can shorten to one slug (it keeps 24
+    characters, and only letters a to z, digits and dashes), so every segment after the first with a slug adds its
+    place in the plan, after a dot, which no slug holds."""
+    stems = []
+    for n, name in enumerate(names, 1):
+        slug = _slug(name)
+        stems.append(f"{slug}.{n}" if slug in stems else slug)
+    return stems
+
+
 def _fits(segment: dict, grounding: Grounding) -> list[dict]:
     f = segment.get("filter") or {}
     return [r for r in grounding.rows if all(r[c] in v for c, v in f.items())]
@@ -209,12 +221,11 @@ def sample_personas(plan: dict, grounding: Grounding, per_segment: int, seed: in
     """
     rng = random.Random(seed)
     out = []
-    for s in plan["segments"]:
+    for s, stem in zip(plan["segments"], _id_stems([s["name"] for s in plan["segments"]]), strict=True):
         pool = _fits(s, grounding)
         for i, r in enumerate(rng.sample(pool, min(per_segment * s["n_weight"], len(pool)))):
             traits = {k: v for k, v in r.items() if k != "id"}
-            out.append({"id": f"{_slug(s['name'])}-{i:02d}", "segment": s["name"], "row": r["id"],
-                        "traits": traits})
+            out.append({"id": f"{stem}-{i:02d}", "segment": s["name"], "row": r["id"], "traits": traits})
     if not out:
         raise PlanError("no persona matched any segment filter")
     return out

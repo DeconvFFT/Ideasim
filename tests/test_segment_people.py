@@ -24,13 +24,17 @@ NOBODY = {"name": "Students at big companies", "filter": {"role": ["student"], "
           "n_weight": 1, "interview_target": "a student with a big employer"}
 
 
-def _run(tmp_path, segments, controls=False):
-    """A mock run whose planner answers with these segments; also every request the run made."""
+def _run(tmp_path, segments, controls=False, says=None):
+    """A mock run whose planner answers with these segments; also every request the run made. says: what a person
+    answers, from their traits, in place of the mock's own reply."""
     inner, asked = sim.MockSim(), []
 
     def backend(req):
         asked.append(req)
         r = inner(req)
+        if req.role == "worker" and says:
+            traits = json.loads(re.search(r"PROFILE_JSON: (.*)", req.system).group(1))["traits"]
+            return g.Reply(json.dumps(dict.fromkeys(json.loads(r.text), says(traits))), 1, 1)
         if req.role != "planner":
             return r
         return g.Reply(json.dumps({**json.loads(r.text), "segments": segments}), r.input_tokens, r.output_tokens)
@@ -73,6 +77,34 @@ def test_a_run_tells_the_planner_its_own_number_of_people(tmp_path):
     _, _, asked = _run(tmp_path, [FULL])
     prompt = next(r.prompt for r in asked if r.role == "planner")
     assert "4 different people" in " ".join(prompt.split())
+
+
+# --- segments whose names look alike ---
+
+@pytest.mark.parametrize("small, big", [
+    ("Professional Rust developers at startups", "Professional Rust developers at large firms"),  # alike at the start
+    ("Leads", "LEADS!"),
+    ("小さな会社の開発者", "大企業の開発者"),  # no letter that a persona id keeps
+])
+def test_every_answer_counts_when_two_segment_names_look_alike(tmp_path, small, big):
+    rep, _, asked = _run(tmp_path, [{"name": small, "filter": {"company_size": ["1-50"]}, "n_weight": 1},
+                                    {"name": big, "filter": {"company_size": ["500+"]}, "n_weight": 1}],
+                         says=lambda t: "I would definitely buy this today, yes." if t["company_size"] == "1-50" else
+                         "No, I would never buy this.")
+    mean = {(s["segment"], s["arm"]): s["mean"] for s in rep["segments"]}
+    assert len([r for r in asked if r.role == "worker"]) == 8 * len(rep["arms"])
+    for arm in rep["arms"]:
+        yes, no = mean[small, arm["arm"]], mean[big, arm["arm"]]
+        assert yes > 4 and no < 2 and arm["n"] == 8
+        assert arm["mean"] == pytest.approx((yes + no) / 2, abs=1e-3)
+
+
+def test_no_two_people_share_an_id_and_a_segment_keeps_the_ids_it_had_unless_its_name_is_taken():
+    names = ["Leads", "leads!", "Leads 4", "LEADS", "Leads.2", "開発者", "学生", "seg"]
+    plan = {"segments": [{"name": n, "filter": {}, "n_weight": 1} for n in names]}
+    ids = [p["id"] for p in plan_mod.sample_personas(plan, TABLE, 2, 0)]
+    assert len(set(ids)) == len(ids) == 2 * len(names)
+    assert {"leads-00", "leads-01", "leads-4-00", "leads-2-00", "seg-00"} <= set(ids)  # as at commit cfdb911
 
 
 # --- a segment nobody fits ---
