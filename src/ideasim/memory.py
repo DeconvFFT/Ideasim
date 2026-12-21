@@ -9,8 +9,10 @@ Layout under `root`:
 
 Every note carries evidence: (run id, event offset, a quote that appears in that event). Notes from seed docs,
 tool output or web pages keep their source type and can never be promoted into MEMORY.md. Nor can a run or owner
-note that repeats such data: one whose topic, body or any evidence quote shares LAUNDER_SPAN or more characters
-verbatim with a seed, tool or web chunk (a persona that obeys an injected seed line repeats it in run data).
+note that repeats such data: one whose topic, body or any evidence quote shares LAUNDER_SPAN or more characters in a
+row with a seed, tool or web chunk, capitals and spacing aside (a persona that obeys an injected seed line repeats it
+in run data). A shorter line, or the same thing in other words, passes this check: what stops it is the owner, who
+approves every promotion the dream pass proposes.
 
 A change that alters what MEMORY.md lists marks it dirty (meta key MEMORY_DIRTY_KEY) in the change's own transaction;
 the render after the commit clears the mark, and opening a store with the mark set renders MEMORY.md again. So a
@@ -32,7 +34,7 @@ SOURCE_TYPES = ("owner", "run", "seed", "tool", "web")
 PROMOTABLE = ("owner", "run")
 MEMORY_MAX_LINES = 200
 MEMORY_MAX_BYTES = 25 * 1024
-LAUNDER_SPAN = 40                    # characters a promoted note may not share verbatim with seed, tool or web data
+LAUNDER_SPAN = 40                    # characters in a row a promoted note may not share with seed, tool or web data
 MEMORY_DIRTY_KEY = "memory_md.dirty"  # meta key: set while MEMORY.md may be behind the store
 
 SCHEMA = """
@@ -124,12 +126,11 @@ def _slug(s: str) -> str:
 
 
 def _grams(text: str) -> set[str]:
-    """Every LAUNDER_SPAN-character run of a text, as written and with runs of whitespace folded to one space. Two
-    texts share LAUNDER_SPAN or more characters verbatim (in either form) exactly when their sets meet."""
-    out: set[str] = set()
-    for t in {text, " ".join(text.split())}:
-        out.update(t[i:i + LAUNDER_SPAN] for i in range(len(t) - LAUNDER_SPAN + 1))
-    return out
+    """Every LAUNDER_SPAN-character run of a text without its capitals, with its spacing as written and with runs of
+    whitespace folded to one space. Two texts share LAUNDER_SPAN or more characters in a row (in either form) exactly
+    when their sets meet."""
+    low = text.casefold()
+    return {t[i:i + LAUNDER_SPAN] for t in (low, " ".join(low.split())) for i in range(len(t) - LAUNDER_SPAN + 1)}
 
 
 class MemoryStore:
@@ -289,9 +290,9 @@ class MemoryStore:
 
     def data_overlap(self, texts) -> dict | None:
         """The first chunk of seed, tool or web data (any chunk not ingested as run or owner data) that shares
-        LAUNDER_SPAN or more characters verbatim with one of `texts`, as {source_type, doc_path, idx}; None when no
-        chunk does. Runs of whitespace count as one space on both sides: a persona repeating a seed line rarely keeps
-        its line breaks. Read only."""
+        LAUNDER_SPAN or more characters in a row with one of `texts`, as {source_type, doc_path, idx}; None when no
+        chunk does. On both sides capitals do not count and a run of whitespace is one space: a persona repeating a
+        seed line may shout it, and rarely keeps its line breaks. Read only."""
         rows = self.db.execute(
             f"SELECT source_type, doc_path, idx, text FROM chunks WHERE source_type NOT IN "
             f"({','.join('?' * len(PROMOTABLE))}) ORDER BY id", PROMOTABLE).fetchall()
@@ -301,9 +302,8 @@ class MemoryStore:
         if not grams:
             return None
         for r in rows:
-            for t in {r["text"], " ".join(r["text"].split())}:
-                if any(t[i:i + LAUNDER_SPAN] in grams for i in range(len(t) - LAUNDER_SPAN + 1)):
-                    return {"source_type": r["source_type"], "doc_path": r["doc_path"], "idx": r["idx"]}
+            if not grams.isdisjoint(_grams(r["text"])):
+                return {"source_type": r["source_type"], "doc_path": r["doc_path"], "idx": r["idx"]}
         return None
 
     def promotion_refusal(self, topic: str, body: str, quotes: list[str]) -> str | None:
@@ -312,8 +312,8 @@ class MemoryStore:
         hit = self.data_overlap([topic, body, *quotes])
         if hit is None:
             return None
-        return (f"shares {LAUNDER_SPAN} or more characters verbatim with {hit['source_type']} data "
-                f"({hit['doc_path']}, chunk {hit['idx']})")
+        return (f"shares {LAUNDER_SPAN} or more characters in a row, capitals and spacing aside, with "
+                f"{hit['source_type']} data ({hit['doc_path']}, chunk {hit['idx']})")
 
     def _refuse_data(self, what: str, topic: str, body: str, quotes: list[str]) -> None:
         why = self.promotion_refusal(topic, body, quotes)
