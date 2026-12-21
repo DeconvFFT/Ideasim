@@ -114,9 +114,11 @@ def _domain_column() -> str:
 def test_a_domain_is_shown_as_one_of_the_organisation_s_and_keeps_its_share_of_the_ticks():
     column = _domain_column()
     assert "one_of" in column  # the model reads a profile as "column: value"
-    users = [r for r in TABLE.rows if r["org_rust_use"] in ("production", "experimented")]
-    assert _off_by(users, column, gen.ORG_DOMAIN) < 1
-    assert all(r[column] == NA for r in TABLE.rows if r not in users)
+    has_one = {True: [], False: []}
+    for r in TABLE.rows:
+        has_one[r["org_rust_use"] in ("production", "experimented")].append(r)
+    assert _off_by(has_one[True], column, gen.ORG_DOMAIN) < 1
+    assert {r[column] for r in has_one[False]} == {NA}
 
 
 def test_the_report_s_grounding_line_says_what_the_shares_leave_out():
