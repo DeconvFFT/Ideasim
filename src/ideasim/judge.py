@@ -88,29 +88,25 @@ def absolute_claims(text: str) -> list[str]:
 
 # --- the order a summary sentence puts the offers in ------------------------------------------------------------------
 # A sentence is read in three steps: each offer's name becomes @0, @1, ... in the report's rank order; the words that
-# carry order become tags; short patterns over offers and tags say who is ahead of whom. A sentence that no pattern
-# reads, or that two patterns read differently, is left to the model judges, because a false block costs the owner the
-# report. tests/test_judge_order.py counts the misses and the false blocks.
+# carry order become tags; short patterns over offers and tags say who is ahead of whom. A false block costs the owner
+# the report, so a pattern counts only when every other word around it is one this check knows (_PLAIN). A phrase nobody
+# thought of here ("fell short of the best score", "once Basic plan is set aside") is then left to the model judges, not
+# misread. tests/test_judge_order.py and tests/test_judge_order_places.py count the misses and the false blocks.
 
 _LIKED = (r"(?:appealing|attractive|popular|promising|compelling|desirable|wanted|preferred|persuasive|convincing|"
           r"(?:purchase |buying )?(?:intent|interest|demand|enthusiasm))")
-_METRIC = (r"(?:(?:overall|average|mean|purchase|buying) )*(?:intent|scores?|mean|average|ratings?|rank(?:ing)?|"
+_METRIC = (r"(?:(?:overall|average|mean|purchase|buying) ){0,3}(?:intent|scores?|mean|average|ratings?|rank(?:ing)?|"
            r"results?|interest|demand|appeal|performer)")
 _NOUN = rf"(?:{_METRIC}|offers?|options?|candidate|choice|pick|bet|contender|one)"
-# What may follow "in", "on", "for" and the like when the sentence is still about the whole ranking. Anything else
-# ("among students", "on price") narrows it to something the report's order says nothing about.
-_WHOLE = (r"(?:(?:the |this |our |an? |all |every |both |of )*(?:\d[\d.]*|overall|mean|average|purchase|buying|intent|"
-          r"scores?|run|test(?:ed)?|simulation|study|ranking|simulated|personas?|offers?|options?|two|three|four|five|"
-          r"scale|list|table|field|start|try|you|we|everything)\b|@|"
-          r"(?:the |a )?(?:highest|lowest|best|strongest|top|<(?:BEST|LAST)>))")
-_NARROW = rf"(?:on|in|at|for|with|among|amongst|when|once|after|before|if|under|to) (?!{_WHOLE})"
-_NEXT = (r"(?=$| (?:$|[,.;(]|\d|(?:by|and|as|but|here|overall|is|was|were|goes|went|belongs|came)\b|"
-         rf"(?:of|on|in|at|for|with|among|to) {_WHOLE}))")
-_VERB = r"(?:ranks?|ranked|came|comes|finish(?:es|ed)|plac(?:es|ed)|is|was|took|takes)"
-_OWN = r"(?<!'s )(?<!its )(?<!their )"  # "its highest score came from ..." compares an offer with itself
-_ENDS = rf"(?:-(?:scoring|ranked|rated|performing))?(?: {_NOUN})?{_NEXT}"
+_VERB = r"(?:ranks?|ranked|came(?: in)?|comes(?: in)?|finish(?:es|ed)|plac(?:es|ed)|is|was|took|takes)"
+_OWN = r"(?<!'s )"  # "X's best score in this run was 3" compares an offer with itself
+_TOP = rf"(?:highest|strongest|best|greatest|top|most {_LIKED})"
+# What may follow a superlative or a comparative and its noun; "the greater range" and "the best way" say another thing.
+_STOP = (r"(?= (?:$|[,.!?@<\d]|(?:and|but|by|in|on|of|for|with|at|to|than|among|across|is|was|went|goes|belongs|came|"
+         r"overall|compared|relative|versus|vs|against)\b))")
+_ENDS = rf"(?:-(?:scoring|ranked|rated|performing))?(?: {_NOUN})?{_STOP}"
 
-# Most specific first. A tag stops a pattern from stepping over a negation or a change of subject.
+# Most specific first.
 _TAGS = [(tag, re.compile(rf"(?<![\w'@-])(?:{words})(?![\w'-])")) for tag, words in (
     ("LEVEL", r"no (?:\w+ ){0,2}differences? between|nothing (?:to )?separates?|tied|neck and neck|level|"
               r"a (?:\w+ )?tie"),
@@ -118,99 +114,125 @@ _TAGS = [(tag, re.compile(rf"(?<![\w'@-])(?:{words})(?![\w'-])")) for tag, words
                r"surpassed|edged out|overtaken|led) by|trail(?:s|ed|ing)?(?: behind)?|lag(?:s|ged|ging)?(?: behind)?|"
                r"los(?:es?|t|ing)(?: out)? to|underperform(?:s|ed)?|f(?:alls?|ell) (?:short of|behind)|"
                r"c(?:ame|omes?) up short (?:of|against)|(?:could not|cannot|couldn't|can't) (?:match|keep up with)|"
-               r"inferior to|failed to (?:beat|match|outscore|outperform)|behind"),
+               r"inferior to|failed to (?:beat|match|outscore|outperform)|second (?:only )?to|(?:close )?behind"),
     ("BELOW", r"below"),
-    ("BEST", rf"{_OWN}(?:highest|strongest|best|greatest|top|most {_LIKED}){_ENDS}|"
-             rf"(?:the )?(?:top|first|number one) (?:spot|place){_NEXT}|(?:came out |on )(?:on )?top{_NEXT}|"
-             rf"came out ahead{_NEXT}|"
-             rf"(?:takes?|took|has|had|holds?|held) the (?:lead|edge|advantage|upper hand){_NEXT}|"
-             rf"(?:topped|tops|leads?|led) the (?:ranking|list|table|field|pack){_NEXT}|"
-             rf"(?:winner|favou?rite|front-?runner|won|wins){_NEXT}|{_VERB} (?:in )?first(?! and foremost){_NEXT}"),
-    ("LAST", rf"{_OWN}(?:lowest|weakest|worst|poorest|least {_LIKED}){_ENDS}|(?:last place|bottom){_NEXT}|"
-             rf"{_VERB} (?:in )?last{_NEXT}"),
-    ("SECOND", rf"(?:the )?runner-up{_NEXT}|{_VERB} (?:in )?(?:the )?second(?: place|-best|-ranked)?{_NEXT}"),
+    ("SECOND", rf"(?:the )?runner-up{_STOP}|(?:the )?second[ -]{_TOP}{_ENDS}|second place{_STOP}|"
+               rf"{_VERB} (?:in )?(?:the )?second(?: place|-ranked)?{_STOP}"),
+    # Said of one matchup as often as of the whole ranking.
+    ("WON", rf"(?:(?:came out |on )(?:on )?top|came out ahead){_STOP}(?! of (?!the (?:ranking|list|table)))|"
+            rf"(?:takes?|took|has|had|holds?|held) the (?:lead|edge|advantage|upper hand){_STOP}|the offer to beat|"
+            rf"(?:winner|favou?rite|front-?runner|(?:won|wins)(?: (?:the|this) (?:test|run))?){_STOP}(?! against)"),
+    ("BEST", rf"(?:top|first|number one) (?:spot|place){_STOP}|{_OWN}{_TOP}{_ENDS}(?! of @)|"
+             rf"(?:topped|tops|leads?|led) the (?:ranking|list|table|field|pack){_STOP}|"
+             rf"{_VERB} (?:in )?first{_STOP}"),
+    ("LAST", rf"{_OWN}(?:lowest|weakest|worst|poorest|least {_LIKED}){_ENDS}(?! of @)|(?:last place|bottom){_STOP}|"
+             rf"{_VERB} (?:in )?last{_STOP}"),
     ("AHEAD", r"beats?|beating|out(?:perform|rank|sell|class|pace|shine)(?:s|ed|ing)?|outscor(?:es?|ed|ing)|outsold|"
               r"outshone|top(?:s|ped)|defeat(?:s|ed)|eclips(?:es|ed)|surpass(?:es|ed)|exceed(?:s|ed)|edge[sd]? out|"
-              r"(?:lead|advantage|edge) over|overt(?:akes|ook)|pull(?:s|ed) (?:away from|ahead of|ahead)|"
-              r"w(?:ins|on) (?:over|against)|(?:superior|preferable|preferred) (?:to|over)|favou?red over|clear of|"
-              r"ahead(?: of)?"),
+              r"(?:lead|advantage|edge|upper hand|winner|favou?rite|front-?runner|"
+              r"(?:(?:better|best|stronger|top) )?(?:choice|pick|bet)) over|"
+              r"(?:winner|won|wins) (?:over|against)|(?:came out )?on top of|overt(?:akes|ook)|"
+              r"pull(?:s|ed) (?:away from|ahead of|ahead)|(?:superior|preferable|preferred) (?:to|over)|"
+              r"favou?red over|clear of|ahead(?: of)?"),
     ("ABOVE", r"above|>"),
     ("LEADS", r"leads|led"),
     ("PICK", r"prefer(?:s|red)?|favou?r(?:s|ed)?|chose|picked|lean(?:s|ed)? (?:to|towards?)|in favou?r of"),
     ("THAN", r"than|compared (?:with|to)|relative to|versus|vs|against"),
-    ("MORE", rf"(?:higher|better|stronger|greater|more {_LIKED})(?: {_NOUN})?"),
-    ("LESS", rf"(?:lower|worse|weaker|less {_LIKED})(?: {_NOUN})?"),
+    ("MORE", rf"(?:higher|better|stronger|greater|more {_LIKED}){_ENDS}|more(?= <THAN>)"),
+    ("LESS", rf"(?:lower|worse|weaker|less {_LIKED}){_ENDS}|less(?= <THAN>)"),
     ("NOT", r"(?:(?:did|does|do|has|have) )?(?:not|never)|(?:did|does|do|has|have|is|was|are|were)n't"),
-    ("UNSURE", r"no|nor|neither|nobody|none|cannot|\w+n't|without|whether|if|unless|until|would|could|might|may|should|"
-               r"some|few|several|many|those|who|whose|because|despite|except|rather|only"),
-    ("TOPIC", r"pric\w*|cost\w*|fees?|expensive|cheap\w*|charg\w*|contracts?|objections?|complain\w*|worr\w*|concerns?|"
-              r"effort|work|hours?|time|setup|onboarding|commitment|shift\w*|mov\w*|var(?:y|ied|ies)|range|risk\w*|"
-              r"trust\w*"),
 )]
 
-_WORDS = r"(?:(?:[a-z'][\w.%'/+-]*|[\d$][\w.%/+-]*) ){0,8}?"  # plain words: no tag, offer or punctuation
+_ADVERBS = r"clearly|easily|comfortably|decisively|convincingly|significantly|definitely|strongly"
+# The words that may stand between an offer and what is said of it. A noun here would make another thing the subject.
+_LINKS = (rf"'s|that|is|was|were|has|had|did|does|got|gets|earned|earns|received|took|takes|came|comes|ran|finished|"
+          r"placed|ranked|ranks|rated|scored?|scores|posted|showed|shows|achieved|holds|held|drew|draws|sits|stands|"
+          r"remains|(?:looks|looked)(?: like)?|(?:emerged|ranked|rated) as|"
+          r"(?:offer|one|option|candidate|came out|finished) with|out|in|at(?= (?:the|\d))|the|an?|your|our|"
+          rf"{_ADVERBS}|by far|far|well|much|clear|runaway|wide|large|big|small|slight|narrow|slightly|narrowly|"
+          r"marginally|just|also|still|both|each|on average|mean|average|of(?= \d)|"
+          r"and(?= (?:is|was|has|had|came|took|got)\b)|\d[\d.]*(?:-points?)?|points?|purchase|buying|intent|interest")
+_LINK = rf"(?:(?:{_LINKS}) )*?"
+# No "they", "these", "that run", "now" or "then": they point at something said before, such as a check that changed
+# the offers or a group of personas.
+_PLAIN = frozenset(
+    "a an the your our and all both each every overall of on by for with at among across to in as over is are was "
+    "were be has had have did does do so also still out scored score scores scoring got gets earned earns drew draws "
+    "took takes came comes ran finished ranked ranks rated rate put puts placed gave give gives found finds showed "
+    "shows said liked looks looked like emerged posted received holds held went goes belongs sits stands followed "
+    "start test tested testing mean average averages averaged purchase buying intent interest demand appeal point "
+    "points result results ranking rank table scale zero offer offers option options candidate choice pick bet "
+    "numbers data run simulation study persona personas simulated buyers panel lead gap margin difference ci interval "
+    "confidence range large big small slight narrow wide clear runaway far well much slightly narrowly marginally "
+    "just effectively statistically 's".split()
+    + _ADVERBS.split("|"))
+_PHRASES = re.compile(
+    r"\bto test(?: with real people)?(?: first)?(?= [,.]| $|$)|\bif you can only test one\b|\bin fact\b|"
+    r"\bwhat stands out is how\b|\bthe one\b|^(?:the )?order (?:is|was)\b|^there (?:is|was)\b|"
+    rf"\bas (?:{_LIKED}|high|highly|good|strong|strongly) as\b|\bfirst(?= , @)|"
+    r"\bthis (?:test|run|simulation|study|ranking)\b|(?<=\d )that\b|\bit (?:is|was)(?= @)")
+_COUNTS = {2: "two", 3: "three", 4: "four", 5: "five"}
+_MID = r"(?:(?:the|both|either|all|for|in|with|by|\d[\d.]*|points?) )*?"
 _BY = (r"(?:(?:by|\d[\d.]*|points?|on|in|to|for|the|a|this|these|our|overall|average|mean|purchase|intent|personas|"
-       r"simulated|test|run|scale|well) ){0,8}?")
-_ADVERB = r"(?:(?:\w+ly|still|also|now|far|well) )?"  # "platform leads" is a job, not a verb
-_IS = r"(?:is|was|were|goes to|went to|belongs to|came from|for|with) (?:\w+ ){0,2}"
-_AS = rf"as (?:{_LIKED}|high|highly|well|much|good|strong|strongly) as {_WORDS}"
+       r"simulated|test|run|scale) )*?")
+# From a superlative to its offer: "the best offer of the two is X", "highest for X", "the top score went to X".
+_TO = (r"(?:(?:[a-z\d][\w.%-]* )*?(?:is|was|goes to|went to|belongs to|came from|for) "
+       r"(?:(?:clearly|still|for) )?|with )")
+_NOT_ITS = r"(?! (?:is |was |\d|and (?:the )?<))"  # "X scored 1.2, the highest was 4.7": not said of X
 _A, _B = r"@(?P<a>\d+|\*|-) ", r"@(?P<b>\d+|\*|-) "  # @* is every other offer, @- is none
-# Each pattern and what it says: a>b (a is ahead of b), a over the one other offer, or a's place in the ranking.
+_X = r"@(?P<a>\d+) "  # an offer by name
+# Each pattern and what it says: a>b (a is ahead of b), a over the one other offer, or a's place in the ranking. The
+# first that fits a part of a sentence is its reading.
 _PATTERNS = [(re.compile(pattern), says) for pattern, says in (
-    (rf"{_A}{_WORDS}(?P<cue><(?:AHEAD|ABOVE)>) {_WORDS}{_B}", "a>b"),
-    (rf"{_A}{_WORDS}(?P<cue><(?:BEHIND|BELOW)>) {_WORDS}{_B}", "b>a"),
-    (rf"{_A}{_ADVERB}(?P<cue><LEADS>) {_WORDS}{_B}", "a>b"),
-    (rf"{_A}{_WORDS}(?P<cue><MORE>) {_BY}<THAN> {_WORDS}{_B}", "a>b"),
-    (rf"{_A}{_WORDS}(?P<cue><LESS>) {_BY}<THAN> {_WORDS}{_B}", "b>a"),
-    (rf"(?P<cue><MORE>) {_WORDS}{_A}<THAN> {_WORDS}{_B}", "a>b"),
-    (rf"(?P<cue><LESS>) {_WORDS}{_A}<THAN> {_WORDS}{_B}", "b>a"),
-    (rf"(?P<cue><PICK>) (?:the )?{_A}(?:over|to|<THAN>|instead of) {_WORDS}{_B}", "a>b"),
-    (rf"(?:ranking|order) (?:is|was) (?P<cue>){_A}(?:first )?(?:, )?(?:and |then |followed by )?{_B}", "a>b"),
-    (rf"{_A}(?P<cue><NOT>) {_WORDS}{_AS}{_B}", "b>a"),
+    (rf"{_A}{_LINK}(?P<cue><(?:AHEAD|ABOVE|LEADS)>) {_MID}{_B}", "a>b"),
+    (rf"{_A}{_LINK}(?P<cue><(?:BEHIND|BELOW)>) {_MID}{_B}", "b>a"),
+    (rf"{_A}{_LINK}(?P<cue><MORE>) {_BY}<THAN> {_MID}{_B}", "a>b"),
+    (rf"{_A}{_LINK}(?P<cue><LESS>) {_BY}<THAN> {_MID}{_B}", "b>a"),
+    (rf"(?P<cue><MORE>) {_BY}{_A}<THAN> {_MID}{_B}", "a>b"),
+    (rf"(?P<cue><LESS>) {_BY}{_A}<THAN> {_MID}{_B}", "b>a"),
+    (rf"(?P<cue><PICK>) {_A}(?:over|to|<THAN>|instead of) {_MID}{_B}", "a>b"),
+    (rf"(?:ranking|order) (?:is|was) (?P<cue>){_A}(?:first )?(?:, )?(?:and |then |followed by )*{_B}", "a>b"),
+    (rf"{_A}(?P<cue><NOT>) {_LINK}as (?:{_LIKED}|high|highly|well|much|good|strong|strongly) as {_MID}{_B}", "b>a"),
     (rf"{_A}(?P<cue><NOT>) <AHEAD> {_B}", "not a>b"),
     (rf"(?P<cue><LEVEL>) {_A}and {_B}", "a=b"),
-    (rf"{_A}and {_B}(?:are|were|came out|finished|scored) (?:\w+ ){{0,2}}(?P<cue><LEVEL>)", "a=b"),
-    (r"(?:the two|both|they)(?: offers| options)? (?:are|were|is) (?:\w+ ){0,2}(?P<cue><LEVEL>)", "both level"),
-    (rf"{_A}{_WORDS}(?P<cue><AHEAD>){_NEXT}", "a leads"),
-    (rf"{_A}{_ADVERB}(?P<cue><LEADS>){_NEXT}", "a leads"),
-    (rf"{_A}{_WORDS}(?P<cue><MORE>){_NEXT}", "a>other"),
-    (rf"{_A}(?:was|were|is|are) (?P<cue><PICK>){_NEXT}", "a>other"),
-    (rf"(?P<cue><PICK>) (?:the )?@(?P<a>\d+){_NEXT}", "a>other"),
-    (rf"{_A}{_WORDS}(?P<cue><(?:BEHIND|LESS)>){_NEXT}", "other>a"),
-    (rf"{_A}{_WORDS}(?:, )?(?:the )?(?P<cue><BEST>)", "first"),
-    (rf"(?P<cue><BEST>) {_WORDS}{_IS}@(?P<a>\d+)\b", "first"),
-    (rf"{_A}{_WORDS}(?P<cue><SECOND>)", "second"),
-    (rf"{_A}{_WORDS}(?:, )?(?:the )?(?P<cue><LAST>)", "last"),
-    (rf"(?P<cue><LAST>) {_WORDS}{_IS}@(?P<a>\d+)\b", "last"),
+    (rf"{_A}and {_B}(?:are|were|came out|finished|scored) (?:\w+ )?(?P<cue><LEVEL>)", "a=b"),
+    (r"(?:the two|both)(?: offers| options)? (?:are|were) (?:\w+ )?(?P<cue><LEVEL>)", "both level"),
+    (rf"{_X}{_LINK}(?:, )?(?:the )?(?P<cue><BEST>){_NOT_ITS}", "first"),
+    (rf"(?P<cue><BEST>) {_TO}{_X}(?!(?:is|was) )", "first"),
+    (rf"{_X}{_LINK}(?:, )?(?:the )?(?P<cue><(?:WON|LEADS)>){_NOT_ITS}", "won"),
+    (rf"(?P<cue><WON>) {_TO}{_X}", "won"),
+    (rf"{_X}{_LINK}(?P<cue><SECOND>)", "second"),
+    (rf"(?P<cue><SECOND>) {_TO}{_X}", "second"),
+    (rf"{_X}{_LINK}(?:, )?(?:the )?(?P<cue><LAST>){_NOT_ITS}", "last"),
+    (rf"(?P<cue><LAST>) {_TO}{_X}(?!(?:is|was) )", "last"),
+    (rf"{_A}[^@]*?, (?:(?:{_ADVERBS}|far|well|just|\d[\d.]*|points?) )*(?P<cue><(?:AHEAD|ABOVE)>) {_MID}{_B}", "a>b"),
+    (rf"{_A}[^@]*?, (?:(?:{_ADVERBS}|far|well|just|\d[\d.]*|points?) )*(?P<cue><(?:BEHIND|BELOW)>) {_MID}{_B}", "b>a"),
+    (rf"{_X}{_LINK}(?P<cue><(?:AHEAD|MORE|PICK)>)(?! (?:<|the |an? |\d))", "a>other"),
+    (rf"(?P<cue><PICK>) {_X}", "a>other"),
+    (rf"(?P<cue><MORE>) {_TO}{_X}(?!(?:is|was|<THAN>) )", "a>other"),
+    (rf"{_X}{_LINK}(?P<cue><(?:BEHIND|LESS)>)(?! (?:<|the |an? |\d))", "other>a"),
+    (rf"(?P<cue><LESS>) {_TO}{_X}(?!(?:is|was|<THAN>) )", "other>a"),
 )]
 
 # A sentence about these is about something else: a control, the reference offers, one group of personas.
 _ELSEWHERE = re.compile(r"\b(?:fram(?:ed?|ing)|friend|competitors?|re-?run|re-?order\w*|re-?word\w*|wording|degraded|"
                         r"known-(?:good|bad)|reference|segments?|groups?|controls?|quality checks?)\b")
-_OTHERS = re.compile(r"\b(?:(?:all|both|each|every|any) )?(?:of )?(?:the )?"
-                     r"(?:(?:other|remaining)(?: two| three| four)? (?:offers?|options?|ones?)|"
-                     r"other (?:two|three|four)|others|rest|alternatives?)\b|\bevery offer\b|\beverything(?: else)?\b")
 _NOTHING = re.compile(r"\b(?:nothing|no(?: other)? (?:offer|option|one)|none(?: of (?:them|the offers|@\*))?)"
                       r"(?: else)?\b")
-_OPINION = re.compile(r"\b(?:rate[sd]?|rank(?:s|ed)?|scored?|put|placed?|found|gave|judged|liked|considered)\b|"
-                      r"<PICK>")
-_EVERYONE = re.compile(r"\b(?:personas|buyers|panel|numbers|results?|simulation|data|scores?|ranking|gap|difference|"
-                       r"margin|evidence|run|they|it|we)\b|@\d")
-_SETTLED = re.compile(r"\b(?:clear(?:ly)?|(?<!so )far|easily|well|decisive(?:ly)?|convincing(?:ly)?|comfortabl[ey]|"
-                      r"significant(?:ly)?|runaway|definite(?:ly)?|strongly|much)\b")
-_BY_FAR = re.compile(r"(?:by )?(?:an? |the )?(?:clear|wide|widest|large|big|comfortable)(?: \w+)? margin|clearly|"
-                     r"easily|decisively|comfortably|by far")
-# Says that a gap is not settled. The usual caveat ("they do not predict how many real people will buy") does not.
-_HEDGED = re.compile(r"\b(?:not|no|never|\w+n't|cannot) (?:[\w'-]+ ){0,4}(?:clear\w*|significant\w*|established|"
-                     r"certain|reliabl[ey]|conclusive\w*|separate[sd]?|distinguish\w*|differences?|"
-                     r"tell (?:them|the two|which))\b|"
-                     r"(?<!not )(?<!n't )\b(?:includ|cross|span|contain|straddl)\w* (?:zero|0)\b|\boverlap\w*|"
-                     r"(?<!not )(?<!not just )(?<!not only )\bnoise\b|\b(?:by|be|to) chance\b|\btoo close\b|"
-                     r"\btie[ds]?\b|\b(?:statistically|are|is) level\b|\bneck and neck\b|"
-                     r"\b(?:inconclusive|unclear|uncertain)\b")
-_PLACES = {"first": 1, "second": 2, "last": 0}  # last: the number of offers
-_COMMON = {"a", "an", "i", "it", "the", "one", "first", "second", "last", "best", "top", "offer", "both", "other"}
+# A gap stated as sure or large: "clearly beats", "far ahead", "by a wide margin", "and the gap is not just noise".
+_SURE_BEFORE = re.compile(rf"\b(?:{_ADVERBS})\b|\b(?:clear|runaway|wide|large|big|far|well|much)"
+                          r"(?: (?:the|\d[\d.]*(?:-points?)?|points?))* $")
+_SURE_AFTER = re.compile(rf"(?:{_ADVERBS}|by far) (?:$|[,.])|by (?:an? |the )?(?:clear|wide|large|big) margin|"
+                         r"[^@]*?, and (?:the|that|this) (?:gap|lead|difference) is (?:clear|real|significant|"
+                         r"<NOT> (?:just |only )?noise) ")
+_PLACES = {"first": 1, "won": 1, "second": 2, "last": 0}  # last: the number of offers
+_COMMON = _PLAIN | {"i", "it", "one", "first", "second", "last", "best", "top", "other"}
 _SENTENCE_END = re.compile(r"(?<=[.!?])(?<!vs\.)[*_\"”)]*\s+|\n\s*(?:\n|[-*#•]|\d+\.\s)")
+_JOIN = re.compile(r"(?<!<LEVEL> @\d) (?:, (?:(?:and|then|with|followed by) )*|and (?:then )?|then |followed by )"
+                   r"(?=@\d)")
+# What follows a comma and may limit what came before it: a condition, one group, or another offer set aside.
+_LIMITS = re.compile(r"(?:(?:and|or|but) )?(?:among|amongst|on|in|at|for|under|with|without|when|if|once|only|just|not|"
+                     r"except|unless|after|before|until|to|by|@\d+) ")
 
 
 def _plain_name(name: str) -> str:
@@ -225,7 +247,12 @@ def _mask(sentence: str, names: list[str]) -> str:
         name = r"[\s_-]+".join(re.escape(part) for part in _plain_name(names[i]).split())
         t = re.sub(rf"(?<![\w@-]){name}(?![\w-])", f" @{i} ", t)
     t = re.sub(r"\([^()@]{0,200}\)", " ", re.sub(r"[*_`#\"“”]", "", t))
-    t = _NOTHING.sub(" @- ", _OTHERS.sub(" @* ", t))
+    # With three offers "the other offer" could be either one; "the other two" is the rest.
+    rest = r"offers?|options?|ones?" if len(names) == 2 else r"offers|options|ones"
+    t = re.sub(rf"\b(?:(?:all|both|each|every|any) )?(?:of )?(?:the )?(?:(?:other|remaining)"
+               rf"(?: {_COUNTS.get(len(names) - 1, '-')})? (?:{rest})|other {_COUNTS.get(len(names) - 1, '-')}|others|"
+               r"rest)\b|\bevery offer\b|\beverything(?: else)?\b", " @* ", t)
+    t = _NOTHING.sub(" @- ", t)
     t = " ".join(re.sub(r"([,;:()—–]|(?<= )-(?= )|[.!?](?=\s|$))", r" \1 ", t).split()) + " "
     t = re.sub(rf"(?:\b(?:the|our) )?@(\d+) (?:'s )?(?:{_NOUN}|plan|version|service|package|product) (?!than)",
                r"@\1 ", t)
@@ -233,87 +260,114 @@ def _mask(sentence: str, names: list[str]) -> str:
     return re.sub(r"\bthe @", "@", t)
 
 
-def _clauses(sentence: str, topic: int | None, n: int) -> list[str]:
-    """A masked sentence's clauses, tagged; none when it is not about how the offers rank overall. `topic` is the
-    offer the sentence before was about, which "it" stands for; with two offers and one named, "it" is the other."""
+def _clauses(sentence: str, topic: int | None, n: int) -> list[tuple[str, set[int], set[int]]]:
+    """A masked sentence's clauses, tagged, each with the offers it compares (all of them, or the two it names: "of X
+    and Y, X ...", "against Y, X ...") and the offers named earlier in the sentence. None when the sentence is not
+    about how the offers rank overall. "It" stands for the one offer named earlier in the sentence, else for `topic`,
+    the offer the sentence before was about."""
     if _ELSEWHERE.search(sentence):
         return []
     s = re.sub(r"^@(\d+) : ", r"@\1 ", sentence)
-    s = re.sub(r" , not @\d+ ,", "", s)
-    s = re.sub(r" , (@\d+) , (?!and\b|@|then\b)", r" \1 ", s)
-    s = re.sub(r"(@\d+) , (?:which|who|that) ", r"\1 ", s)
-    s = re.sub(r"(@\d+) , (?:the|an?|our|at|with|despite) [^@,.]{1,60} , ", r"\1 ", s)
-    but = r"while|whereas|although|though"
-    out = []
-    for c in re.split(rf" (?:[;:()—–-]|, (?:but|yet|so|{but})|{but}) ", s):
-        c = re.sub(r"^(?:and|but|so|then) ", "", c.strip() + " ")
+    s = re.sub(r"(@\d+) , (?:which|who|that) ", r"\1 ; \1 ", s)
+    s = re.sub(r"(@\d+) , (?:(?:the|an?|our|despite) [^@,.]{1,60}|at [\d.]+) , ", r"\1 ", s)
+    s = re.sub(r"^the (?:[\w-]+ ){1,3}, (@\d+) , ", r"\1 ", s)
+    s = re.sub(rf"^((?:the )?(?:{_TOP} {_NOUN}|winner|runner-up)) : (?=@)", r"\1 is ", s)
+    but = r"while|whereas|although|though|but(?! (?:only|just|not) )"
+    out, earlier = [], set()
+    for c in re.split(rf" (?:[;:()—–-]|, (?:yet|so|{but})|{but}) ", s):
+        c = re.sub(r"^(?:and|but|so) ", "", c.strip() + " ")
+        c = re.sub(r"^of @\* tested , ", "", c)
         named = {int(x) for x in re.findall(r"@(\d+)", c)}
-        beside = re.match(r"(?:unlike|compared (?:with|to)|relative to|against|versus|next to) (@\d+) , "
-                          r"(.*?)(?= [,.]|$)", c)
-        opening = re.match(r"(?!(?:it|its|this offer|that offer) )([^@,]*) , ", c)
-        if beside:  # "Compared with X, Y scored higher" is "Y scored higher than X"
-            c = f"{beside[2]} than {beside[1]} {c[beside.end():].strip()} "
-        elif opening and re.match(_NARROW, opening[1] + " "):
-            continue
-        elif opening:
-            c = c[opening.end():]
-        it = 1 - min(named) if n == 2 and len(named) == 1 else topic
+        it = topic if not earlier else min(earlier) if len(earlier) == 1 else None
         if it is not None:
-            c = re.sub(r"^(?:it|this offer|that offer) (?!(?:is|was) @)", f"@{it} ", c)
-            c = re.sub(r"^its (?=(?:[\w.-]+ ){0,3}(?:lead|advantage|edge) over )", f"@{it} ", c)
+            c = re.sub(r"^((?:[^@,]* , )?)(?:it|this offer|that offer) (?!(?:is|was) @)", rf"\1@{it} ", c)
+        field = set(range(n))
+        two = re.match(r"(?:between|of|out of) @(\d+) (?:and|or) @(\d+) , ", c)
+        one = re.match(r"(?:against|unlike|compared (?:with|to)|relative to|versus|next to) @(\d+) , (?=@(\d+) )", c)
+        aside = re.match(r"(?=@(\d+) )@\d+ (, not @(\d+) ,) ", c)
+        if two or one:
+            m = two or one
+            c, field = c[m.end():], {int(m[1]), int(m[2])}
+        elif aside:
+            c, field = c.replace(aside[2] + " ", "", 1), {int(aside[1]), int(aside[3])}
+        c = re.sub(r"((?:,|and) (?:(?:and|then|with) )*@\d+) (second|last) ", r"\1 came \2 ", c)
         for tag, words in _TAGS:
             c = words.sub(f"<{tag}>", c)
-        out.append(" ".join(c.split()) + " ")
+        out.append((" ".join(c.split()) + " ", field, set(earlier)))
+        earlier |= named
     return out
 
 
-def _orders(clause: str, n: int) -> list[tuple[str, str, str | None, bool]]:
+def _unknown(clause: str, n: int) -> int:
+    """Where the first word starts that is not an offer, a tag, a plain word or a number, else the clause's end."""
+    words = re.finditer(r"\S+", _PHRASES.sub(lambda m: " " * len(m[0]), clause))
+    return next((w.start() for w in words
+                 if not (w[0] in _PLAIN or w[0][0] in "@<" or w[0] in (",", ".", "!", "?", _COUNTS.get(n))
+                         or re.fullmatch(r"\d[\d.]*(?:%|-points?|-\d[\d.]*)?", w[0]))), len(clause))
+
+
+def _orders(clause: str, field: set[int], n: int) -> list[tuple[str, str, str | None, bool]]:
     """What a tagged clause says of the offers, as (kind, a, b, settled): a "ahead" of b, "level" with it or "not
-    ahead" of it, or a's place ("first", "second", "last"; b is None). `settled`: stated as a sure or large lead."""
-    found: dict[int, dict] = {}
-    for pattern, says in _PATTERNS:
-        for m in pattern.finditer(clause):
-            before, after = clause[:m.start()].rsplit(", ", 1)[-1], clause[m.end():].lstrip()
-            opinion = _OPINION.search(before + m[0] if "<PICK>" in m[0] else before)
-            if (re.search(r"<(?:NOT|UNSURE|TOPIC)>", before) or re.match(_NARROW, after)
-                    or (opinion and not _EVERYONE.search(before))):
+    ahead" of it, or a's place (one of _PLACES; b is None). `settled`: stated as a sure or large lead."""
+    parts, start = [], 0
+    for join in _JOIN.finditer(clause):  # "X came first, Y second" is two parts; "X and Y both beat Z" is one
+        if "<" in clause[start:join.start()]:
+            parts.append((start, join.start() + 1))
+            start = join.end()
+    reads, unknown = [], _unknown(clause, n)
+    for lo, hi in [*parts, (start, len(clause))]:
+        part = clause[lo:hi]
+        for pattern, says in _PATTERNS:
+            m = pattern.search(part)
+            if not m:
+                continue
+            before, after = part[:m.start()], part[m.end():].lstrip()
+            joint = re.search(r"(?:@\d+ (?:, )?)+(?:and )$", before)
+            stop = clause.find(" , ", lo + m.end() - 1)
+            if stop >= 0 and _LIMITS.match(clause, stop + 3):
+                stop = clause.find(" , ", stop + 3)
+            if (re.search(r"[@<]", before[:joint.start()] if joint else before)
+                    or unknown < (stop if stop >= 0 else len(clause))):
                 continue
             a, b = m.groupdict().get("a"), m.groupdict().get("b")
-            if says in _PLACES:
-                read = (says, a, None)
-            elif says == "a leads" and n > 2:
-                read = ("first", a, None)
-            elif says in ("a leads", "a>other", "other>a", "both level"):  # these name one offer, or neither
-                if n != 2 or (a or "0") not in "01":
+            settled = bool(_SURE_BEFORE.search(part[m.start():m.start("cue")])
+                           or _SURE_AFTER.match(clause[lo + m.end():].lstrip()))
+            if b is not None:
+                kind, a, b = {"a>b": ("ahead", a, b), "b>a": ("ahead", b, a), "a=b": ("level", a, b),
+                              "not a>b": ("not ahead", a, b)}[says]
+            elif says == "both level":
+                if n != 2:
                     continue
-                a = a or "0"
-                other = str(1 - int(a))
-                read = ("ahead", other, a) if says == "other>a" else ("ahead", a, other)
-                read = ("level", *read[1:]) if says == "both level" else read
-            elif a == b:
-                continue
+                kind, a, b = "level", "0", "1"
             else:
-                read = {"a>b": ("ahead", a, b), "b>a": ("ahead", b, a), "a=b": ("level", a, b),
-                        "not a>b": ("not ahead", a, b)}[says]
-            settled = _SETTLED.search(" ".join(clause[:m.start("cue")].split()[-3:])) or _BY_FAR.match(after)
-            found.setdefault(m.start("cue"), {}).setdefault(read, bool(settled))
-    return [(*read, settled) for reads in found.values() if len(reads) == 1 for read, settled in reads.items()]
+                rival = field - {int(a)}
+                alone = len(set(re.findall(r"@[\d*]+", part))) == 1 and not re.match(r"by \d", after)
+                if joint or (len(rival) != 1 and not (says in _PLACES and alone)):
+                    continue
+                if says in _PLACES and len(field) == n:
+                    kind = says
+                else:
+                    (other,) = rival
+                    kind, a, b = ("ahead", a, str(other)) if says in ("first", "won", "a>other") else (
+                        "ahead", str(other), a)
+            reads.append((kind, a, b, settled))
+            break
+    return reads
 
 
 def order_reasons(rep: dict) -> list[str]:
     """Why the summary's order of the offers is not the report's, one reason a sentence: it puts an offer ahead of
     one that scored higher, gives it the wrong place, calls two offers level (or one not ahead) against a clear gap,
-    or states a gap the report calls not clear while saying nowhere that it is not clear. A report whose offers' names
-    are plain words of such a sentence ("a", "best", "1") is not read: they could not be told apart."""
+    or states as sure or large ("clearly", "by far") a gap the report calls not clear. A plain "scored higher" over
+    such a gap is true of the means, and there is no list of the ways to say that it is not settled, so it is left to
+    the model judges. A report whose offers' names are plain words of such a sentence ("a", "best", "1") is not read:
+    they could not be told apart."""
     arms = rep.get("arms", [])
     names, mean, n = [a["arm"] for a in arms], [a["mean"] for a in arms], len(arms)
     plain = {_plain_name(name) for name in names}
-    if n < 2 or len(plain) < n or any(p in _COMMON or not re.search(r"[^\W\d]", p) for p in plain):
+    if len(plain) < n or any(p in _COMMON or not re.search(r"[^\W\d]", p) for p in plain):
         return []
     clear = {(p["a"], p["b"]): p["clear"] for p in rep.get("pairwise", [])}
-    sentences = [s for s in _SENTENCE_END.split(rep.get("summary", "")) if s.strip()]
-    masked = [_mask(s, names) for s in sentences]
-    hedged = any(_HEDGED.search(m) for m in masked)
 
     def pair(kind: str, a: int, b: int, settled: bool) -> str | None:
         x, y, found = names[a], names[b], f"({mean[a]:.2f} against {mean[b]:.2f})"
@@ -325,9 +379,9 @@ def order_reasons(rep: dict) -> list[str]:
                     if is_clear and mean[a] > mean[b] else None)
         if mean[a] < mean[b]:
             return f"puts {x} ahead of {y}, but this run scored {y} higher ({mean[b]:.2f} against {mean[a]:.2f})"
-        if is_clear or (hedged and not settled):
+        if is_clear or not settled:
             return None
-        return f"puts {x} ahead of {y}, but this run found no clear difference between them {found}"
+        return f"puts {x} clearly ahead of {y}, but this run found no clear difference between them {found}"
 
     def place(a: int, said: int, settled: bool) -> str | None:
         first, last = 1 + sum(m > mean[a] for m in mean), sum(m >= mean[a] for m in mean)  # equal means share places
@@ -339,7 +393,7 @@ def order_reasons(rep: dict) -> list[str]:
 
     def wrong(kind: str, a: str, b: str | None, settled: bool) -> str | None:
         if kind in _PLACES:
-            return place(int(a), _PLACES[kind] or n, settled) if a.isdigit() else None
+            return place(int(a), _PLACES[kind] or n, settled)
         if a.isdigit() and b.isdigit():
             return pair(kind, int(a), int(b), settled)
         if kind != "ahead" or not (a.isdigit() or b.isdigit()):
@@ -348,9 +402,15 @@ def order_reasons(rep: dict) -> list[str]:
             return place(int(a), 1 if b == "*" else n, settled)
         return place(int(b), n if a == "*" else 1, settled)
 
-    reasons, topic = [], None
-    for sentence, m in zip(sentences, masked):
-        why = next((w for c in _clauses(m, topic, n) for read in _orders(c, n) if (w := wrong(*read))), None)
+    def limited(kind: str, a: str, earlier: set[int], nearby: set[int]) -> bool:
+        """Whether, with three or more offers, a place may be one among the offers named just before."""
+        return n > 2 and kind in _PLACES and bool((earlier | (nearby if kind == "won" else set())) - {int(a)})
+
+    reasons, topic, nearby = [], None, set()
+    for sentence in filter(str.strip, _SENTENCE_END.split(rep.get("summary", ""))):
+        m = _mask(sentence, names)
+        why = next((w for c, field, earlier in _clauses(m, topic, n) for read in _orders(c, field, n)
+                    if not limited(*read[:2], earlier, nearby) and (w := wrong(*read))), None)
         if why:
             reasons.append(f"the summary {why}. Go by the ranked offers table, not by this sentence: "
                            f"\"{gw_mod.one_line(sentence, NOTES_MAX)}\"")
@@ -359,6 +419,7 @@ def order_reasons(rep: dict) -> list[str]:
             topic = int(subject[1])
         elif not re.match(r"(?:[^@,]* , )?it ", m):
             topic = None
+        nearby = {int(x) for x in re.findall(r"@(\d+)", m)}
     return reasons
 
 
