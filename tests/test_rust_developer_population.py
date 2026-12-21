@@ -44,10 +44,9 @@ def test_a_question_about_work_keeps_its_published_shares_among_those_asked(colu
     assert all(r[column] == NA for r in SURVEYED if r not in asked)
 
 
-def test_the_roles_keep_their_published_shares_and_the_rest_of_the_table_is_leads():
-    assert _off_by(SURVEYED, "work_role", gen.WORK_ROLE) < 1
-    extra = TABLE.rows[gen.SURVEYED:]
-    assert len(extra) >= 60 and {r["work_role"] for r in extra} == {"manages_developers"}
+def test_the_roles_keep_their_published_shares_in_the_whole_table():
+    assert SURVEYED == TABLE.rows
+    assert _off_by(TABLE.rows, "work_role", gen.WORK_ROLE) < 1
 
 
 def test_no_row_is_a_person_who_could_not_exist():
