@@ -116,7 +116,7 @@ def test_cost_log_and_errors_redact_a_secret_that_a_model_echoes(tmp_path, monke
         return subprocess.CompletedProcess(argv, 1, stdout=json.dumps({"is_error": True, "result": AWS_KEY}),
                                            stderr=f"auth failed for {ANTHROPIC_KEY}")
 
-    monkeypatch.setattr(g.subprocess, "run", failing_run)
+    monkeypatch.setattr(g, "run_cli", failing_run)
     with pytest.raises(g.GatewayError) as e:
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert not any(s in str(e.value) for s in SECRETS)
@@ -126,7 +126,7 @@ def test_cost_log_and_errors_redact_a_secret_that_a_model_echoes(tmp_path, monke
         started.append(argv)
         return subprocess.CompletedProcess(argv, 2, stdout="not json", stderr=f"token {GITHUB_KEY} rejected")
 
-    monkeypatch.setattr(g.subprocess, "run", garbage_run)
+    monkeypatch.setattr(g, "run_cli", garbage_run)
     with pytest.raises(g.GatewayError) as e:
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert not any(s in str(e.value) for s in SECRETS)
@@ -202,7 +202,7 @@ def test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets(mo
         out = {"is_error": False, "result": "ok", "usage": {"input_tokens": 1, "output_tokens": 1}}
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", f"the prompt {ANTHROPIC_KEY}", "sys", 10))
     assert seen["input"] == f"the prompt {ANTHROPIC_KEY}"  # stdin is the only channel the prompt takes
     assert not any("the prompt" in a for a in seen["argv"])
@@ -210,7 +210,8 @@ def test_claude_cli_child_gets_the_prompt_on_stdin_and_an_env_without_secrets(mo
     assert not any(s in env_blob for s in SECRETS) and "hunter2" not in env_blob
     assert set(seen["env"]) <= {"PATH", "HOME", "USER", "LANG", "TERM", "TMPDIR", "DISABLE_TELEMETRY",
                                 "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "DISABLE_PROMPT_CACHING"}
+                                "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "DISABLE_PROMPT_CACHING",
+                                "CLAUDE_CODE_RETRY_WATCHDOG", "CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"}
 
 
 def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch):
@@ -223,10 +224,29 @@ def test_claude_cli_child_caps_its_output_at_the_request_max_tokens(monkeypatch)
         out = {"is_error": False, "result": "ok", "usage": {"input_tokens": 1, "output_tokens": 1}}
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     for cap in (10, 32000):
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", cap))
     assert [e.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") for e in seen] == ["10", "32000"]
+
+
+def test_claude_cli_child_rides_out_capacity_errors_for_at_most_5_minutes_a_request(monkeypatch):
+    """G-311: an unattended call keeps retrying 429 and 529 errors past the CLI's retry count, with a per-request cap
+    under the call timeout. The parent's own values must not reach the child."""
+    monkeypatch.setenv("CLAUDE_CODE_RETRY_WATCHDOG", "0")
+    monkeypatch.setenv("CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS", "1")
+    seen = []
+
+    def fake_run(argv, input, capture_output, text, timeout, env):
+        seen.append((env, timeout))
+        out = {"is_error": False, "result": "ok", "usage": {"input_tokens": 1, "output_tokens": 1}}
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(g, "run_cli", fake_run)
+    g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
+    env, timeout = seen[0]
+    assert env["CLAUDE_CODE_RETRY_WATCHDOG"] == "1" and env["CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"] == "300000"
+    assert int(env["CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"]) < timeout * 1000
 
 
 def test_claude_cli_child_runs_with_prompt_caching_off_and_still_prices_cache_tokens_it_reports(monkeypatch):
@@ -243,7 +263,7 @@ def test_claude_cli_child_runs_with_prompt_caching_off_and_still_prices_cache_to
         out = {"is_error": False, "result": "ok", "usage": usage}
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     reply = g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))
     assert [e.get("DISABLE_PROMPT_CACHING") for e in seen] == ["1"]
     assert (reply.input_tokens, reply.cache_read_tokens, reply.cache_write_tokens, reply.cache_write_1h_tokens,

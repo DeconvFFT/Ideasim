@@ -224,7 +224,7 @@ def test_claude_cli_backend_builds_argv_without_secrets_and_parses_json(monkeypa
                "usage": {"input_tokens": 11, "output_tokens": 7}, "total_cost_usd": 0.001}
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(out), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     b = g.ClaudeCLIBackend(binary="claude")
     r = b(g.Request(role="worker", model="claude-haiku-5-5", prompt="the prompt", system="sys", max_tokens=50))
     assert r.text == "answer" and r.input_tokens == 11 and r.output_tokens == 7
@@ -244,7 +244,7 @@ def test_claude_cli_backend_raises_on_error_result(monkeypatch):
         started.append(argv)
         return subprocess.CompletedProcess(argv, 1, stdout=json.dumps({"is_error": True, "result": "limit"}), stderr="")
 
-    monkeypatch.setattr(g.subprocess, "run", fake_run)
+    monkeypatch.setattr(g, "run_cli", fake_run)
     # A system prompt is given: an empty one is refused before the CLI starts, which would not test this path.
     with pytest.raises(g.GatewayError, match="claude CLI error"):
         g.ClaudeCLIBackend()(g.Request("worker", "claude-haiku-5-5", "p", "sys", 10))

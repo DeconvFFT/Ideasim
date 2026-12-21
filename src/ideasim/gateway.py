@@ -29,6 +29,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -136,6 +137,15 @@ class BudgetExceeded(GatewayError):
 
 class MissingRecording(GatewayError):
     pass
+
+
+class CLITimeout(GatewayError):
+    """The claude CLI ran past its timeout. `reply` is the usage the interrupted run reported, or None when none could
+    be read; Gateway.call bills and logs that reply, then raises this error as before."""
+
+    def __init__(self, message: str, reply: Reply | None = None):
+        super().__init__(message)
+        self.reply = reply
 
 
 def redact(text: str) -> str:
@@ -435,6 +445,60 @@ class RecordedBackend:
 
 
 _CLI_CAP_ERROR = re.compile(r"exceeded the \d[\d,]* output token maximum")
+SIGINT_GRACE_SECONDS = 30  # after a timeout, how long the CLI gets to end its turn and print its result
+
+
+def run_cli(argv: list[str], *, input: str, capture_output: bool, text: bool, timeout: float, env: dict[str, str],
+            grace: float = SIGINT_GRACE_SECONDS) -> subprocess.CompletedProcess:
+    """subprocess.run with the same arguments (output captured, as text), except on timeout.
+
+    subprocess.run kills the child, and a killed `claude -p` records no result for its turn, so the tokens it spent
+    are never reported. Here a timeout sends SIGINT, which ends the turn so the CLI still prints its JSON result with
+    the usage, and waits up to `grace` seconds; only a child still running after that is killed. Either way the
+    timeout raises subprocess.TimeoutExpired, carrying what the child printed after SIGINT (None once killed)."""
+    if not (capture_output and text):
+        raise ValueError("run_cli always captures output as text")
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          env=env) as proc:
+        try:
+            out, err = proc.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.send_signal(signal.SIGINT)
+            try:
+                out, err = proc.communicate(timeout=grace)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise subprocess.TimeoutExpired(argv, timeout) from None
+            raise subprocess.TimeoutExpired(argv, timeout, output=out, stderr=err) from None
+        except BaseException:  # as subprocess.run does: never leave the child running
+            proc.kill()
+            raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def _cli_reply(out: dict, text: str, stop: str) -> Reply:
+    """A Reply from the CLI's JSON result: its usage holds the API's fields, whose input_tokens is the uncached part."""
+    usage = out.get("usage") or {}
+    read = int(usage.get("cache_read_input_tokens") or 0)
+    write = int(usage.get("cache_creation_input_tokens") or 0)
+    ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+    write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
+    return Reply(text, int(usage.get("input_tokens") or 0) + read + write, int(usage.get("output_tokens") or 0), stop,
+                 cache_read_tokens=read, cache_write_tokens=write, cache_write_1h_tokens=write_1h)
+
+
+def _interrupted_reply(stdout: str | None) -> Reply | None:
+    """The usage a run stopped by SIGINT reported, as a Reply with no text; None when there is no usable usage."""
+    try:
+        out = json.loads(stdout or "")
+        if not isinstance(out, dict) or not isinstance(out.get("usage"), dict):
+            return None
+        reply = _cli_reply(out, "", "timeout")
+        billing_classes(reply)  # usage that does not add up cannot be billed honestly
+        return reply
+    except (ValueError, TypeError, AttributeError, GatewayError):
+        return None
 
 
 class ClaudeCLIBackend:
@@ -481,17 +545,21 @@ class ClaudeCLIBackend:
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
         env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(req.max_tokens)  # the CLI's only per-request output cap
         env["DISABLE_PROMPT_CACHING"] = "1"  # owner decision O18: almost nothing the CLI caches is read back
+        # Unattended calls: keep retrying 429 and 529 capacity errors past the CLI's retry count, but give up after
+        # 5 minutes per request, well inside the call timeout (600 s by default), so a long outage still ends the call.
+        env["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
+        env["CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"] = "300000"
         with tempfile.TemporaryDirectory(prefix="ideasim-") as d:  # mkdtemp: mode 0700, removed on exit
             path = Path(d) / "system.txt"
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(req.system)
             try:
-                p = subprocess.run(self.argv(req, path), input=req.prompt, capture_output=True, text=True,
-                                   timeout=self.timeout, env=env)
-            except subprocess.TimeoutExpired:
-                raise GatewayError(f"claude CLI timed out after {self.timeout}s (role {req.role}, model {req.model})"
-                                   ) from None
+                p = run_cli(self.argv(req, path), input=req.prompt, capture_output=True, text=True,
+                            timeout=self.timeout, env=env)
+            except subprocess.TimeoutExpired as e:  # run_cli sent SIGINT first, so the turn's usage can be billed
+                raise CLITimeout(f"claude CLI timed out after {self.timeout}s (role {req.role}, model {req.model})",
+                                 _interrupted_reply(e.output)) from None
         try:
             out = json.loads(p.stdout)
         except json.JSONDecodeError as e:
@@ -504,18 +572,11 @@ class ClaudeCLIBackend:
         continued = isinstance(out.get("num_turns"), int) and out["num_turns"] > 1
         if (p.returncode != 0 or out.get("is_error")) and not capped:
             raise GatewayError(f"claude CLI error: {redact(str(out.get('result', '')))[:200]}")
-        usage = out.get("usage") or {}
-        read = int(usage.get("cache_read_input_tokens") or 0)
-        write = int(usage.get("cache_creation_input_tokens") or 0)
-        ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
-        write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
         # The result's stop reason (CLI 2.1.347 reports stop_reason, seen in real calls); a result without it reads as a
         # normal stop.
         stop = "max_tokens" if capped or continued else str(out.get("stop_reason") or "")
         text = "" if capped or continued else str(out.get("result", ""))
-        return Reply(text, int(usage.get("input_tokens") or 0) + read + write,
-                     int(usage.get("output_tokens") or 0), stop, cache_read_tokens=read, cache_write_tokens=write,
-                     cache_write_1h_tokens=write_1h)
+        return _cli_reply(out, text, stop)
 
 
 @dataclass
@@ -620,7 +681,8 @@ class Gateway:
         max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
         prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
         strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
-        logged), for a caller that cannot go on without it; otherwise it is only counted (incidents)."""
+        logged), for a caller that cannot go on without it; otherwise it is only counted (incidents).
+        A claude CLI timeout always raises; the usage the interrupted run reported is billed and logged first."""
         model = self.model_for(role)
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
@@ -629,21 +691,31 @@ class Gateway:
         with self._lock:
             self._check_budget(role)
         t0 = time.monotonic()
-        reply = self.backend(req)
+        timed_out = None
+        try:
+            reply = self.backend(req)
+        except CLITimeout as e:  # a timed-out call still spent tokens: bill and log them, then raise as before
+            if e.reply is None:
+                raise
+            timed_out, reply = e, e.reply
         seconds = round(time.monotonic() - t0, 3)
         usage = billing_classes(reply)
         usd = price(model, usage)
         with self._lock:
             self._spend(role, usage, usd)
             self._account(self._roles.setdefault(role, _tally()), usage, usd)
-            kind = self._count_incident(role, reply)
+            kind = None if timed_out else self._count_incident(role, reply)
             if self.log_path is not None:
                 row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
                        "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens, "seconds": seconds}
                 if kind:
                     row["incident"] = kind
+                if timed_out:
+                    row["error"] = "timeout"
                 _mark_sample(row, req, reply)
                 self._log(row)
+        if timed_out:
+            raise timed_out
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
         return no_lone_surrogates(reply.text)
@@ -1138,10 +1210,16 @@ class RoutedGateway(Gateway):
         with self._lock:
             self._check_budget(key)
         t0 = time.monotonic()
-        reply = backend(req)
+        timed_out = None
+        try:
+            reply = backend(req)
+        except CLITimeout as e:  # as in Gateway.call: bill and log what the timed-out call spent, then raise
+            if e.reply is None:
+                raise
+            timed_out, reply = e, e.reply
         seconds = round(time.monotonic() - t0, 3)
         text = no_lone_surrogates(reply.text)
-        if self._taint is not None and role in self.private_roles:
+        if self._taint is not None and role in self.private_roles and not timed_out:
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)
             self._taint.add_answer(text)
@@ -1153,19 +1231,23 @@ class RoutedGateway(Gateway):
                 self._account(t, usage, usd)
             if withheld:
                 self._withheld[role] = self._withheld.get(role, 0) + withheld
-            kind = self._count_incident(role, reply)
+            kind = None if timed_out else self._count_incident(role, reply)
             if self.log_path is not None:
                 row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
                        "usd": float(usd), "local": local, "effort": req.effort, "max_tokens": req.max_tokens,
                        "seconds": seconds}
                 if kind:
                     row["incident"] = kind
+                if timed_out:
+                    row["error"] = "timeout"
                 if local:
                     row["endpoint"] = backend.endpoint
                 if withheld:
                     row["withheld"] = withheld
                 _mark_sample(row, req, reply)
                 self._log(row)
+        if timed_out:
+            raise timed_out
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
         return text

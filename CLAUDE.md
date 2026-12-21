@@ -18,17 +18,20 @@
 - Multi-stage pipelines are ICM workspaces (`icm_scaffold.py`). Live state: `notes/progress.md`, `notes/lessons.md`.
 <!-- session-playbook:end -->
 
-<!-- ambition-verify:begin (from Addy Osmani's and Felix Rieseberg's posts, Dec 2026; the full method is the ambition-verify skill) -->
+<!-- ambition-verify:begin (the full method is the ambition-verify skill) -->
 ## Ambition and proof
-- Verify: `uv run --extra dev pytest -q`. Run it before you call anything done.
-- Session-start check: `bash .claude/skills/ambition-verify/check.sh` (add `--run` to run Verify and save evidence, `--diff <base>` to list checks this branch edits).
-- Set the bar before you build: the 10x version of the ask, the metric that shows it, a kill date, and what must not change. For a big ask, divide the estimate by 30 and sort what's in the way into real constraints, inherited habits and missing checks. Load the `ambition-verify` skill for the full method.
-- Before acting, ask what a top expert would do and what the rawest source is, then do that.
-- Proof is a command that ran, not a confident reply. A change never edits the test or check that judges it; if one must change, name it in the PR and land it on its own.
-- After 3 failed rounds on the same problem (fixes or reviews), stop and bring the owner the evidence.
-- No skips, sleeps or retries to quiet a flaky test: fix the cause, or delete the test and say why.
-- A miss becomes a check: when a bug gets through or the owner corrects the same thing twice, add the test, lint or script that would have caught it. A task the model can't do yet goes in `IMPOSSIBLE.md` with the prompt and the failing check, to rerun on the next model.
-- PRs fill in `.github/pull_request_template.md` (Testing, Verified by, Risk, How to revert). After compaction, reread this file before you continue.
+- Verify: `uv run --extra dev pytest -q`. Run it before you change anything and before you call anything done; it starts nothing, because the tests bring up their own loopback servers and temp folders. It includes the secret scan (tests/test_check_secrets.py).
+- Session-start check: `bash .claude/skills/ambition-verify/check.sh` (`--run` runs Verify and saves evidence, `--run --baseline` records the starting value, `--diff <base>` lists checks this branch edits).
+- Set the bar before you build: the 10x version of the ask, a metric with its baseline, a guard metric, a kill date, and what must not change. Load the `ambition-verify` skill for the full method.
+- Proof is a command that ran on the final commit, not a confident reply. A change never edits the test, check or rule file that judges it; if one must change, name it in the PR and land it on its own.
+- Stop after 3 rounds without progress on the same problem and bring the owner the evidence.
+- No skips, sleeps or retries to quiet a flaky test.
+- Git: work on your own branch off the default branch, one draft PR per task. Never push to main, force-push, merge or edit CI without asking. An agent never merges its own PR.
+- Worktree setup: `uv sync --extra dev` (the worktree's own `.venv`). Each worktree uses its own `ideasim serve --port` (0 picks a free one), `--out` and `--memory` folders.
+- A repeated correction becomes a check; a task the model can't do yet goes in `IMPOSSIBLE.md`. PRs fill in `.github/pull_request_template.md`.
+
+# Compact instructions
+When compacting, keep: the bar (ask, metric and baseline, guard metric, kill date, must not change), the Verify command and its last result, the round count for the 3-round stop, and open decisions. Then reread CLAUDE.md and NOTES.md.
 <!-- ambition-verify:end -->
 
 <!-- vocabulary-board:begin (from Olaf Bobryk's olafBobryk/skills, MIT, Dec 2026; the full method is the vocabulary-board skill) -->
