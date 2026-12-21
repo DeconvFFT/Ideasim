@@ -4,7 +4,13 @@ It pins a model id per role, records tokens and cost per call, enforces a per-ru
 secrets out of logs (only hashes and counts are logged). Tokens are kept by billing class (uncached input, cache
 reads, cache writes, output), per call in the cost log and per role in by_role, and each class is priced at its own
 list rate (PRICES), so the notional USD and the USD budget cap tell a cache read from plain input. Each cost-log row
-also holds the seconds the backend took, for per-role call times (scripts/model_check.py). Backends:
+also holds the seconds the backend took, for per-role call times (scripts/model_check.py).
+
+Every call that was started is logged and counts against the budget, also one that fails (CallFailed): at the usage the
+backend reported, or, when nothing says what it used (a timeout, output that cannot be read), at an estimate that errs
+high (failed_cost), and its row then says cost_unknown. MAX_FAILURES of one role in a row stop the run (Failures).
+
+Backends:
 
 - ClaudeCLIBackend: `claude -p --model <pinned>` on the owner's machine, billed to their Claude subscription.
   The prompt goes on stdin and the system prompt in a private temp file, never argv. Dollar figures are notional
@@ -39,7 +45,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -136,6 +142,56 @@ class BudgetExceeded(GatewayError):
 
 class MissingRecording(GatewayError):
     pass
+
+
+class CallFailed(GatewayError):
+    """A model call that was started and gave no reply that can be used, so it may have cost something. A backend
+    raises any other error only when it started no call. `usage` (billing_classes) is what the backend reported that
+    the call used, or None when nothing it said can be counted. `kind` is what the cost log keeps ("error", "timeout",
+    "unreadable" or "interrupted"), because the message can quote text the log must not hold."""
+
+    def __init__(self, message: str, kind: str, usage: dict[str, int] | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.usage = usage
+
+
+class RepeatedFailures(BudgetExceeded):
+    """The run is stopped because its calls keep failing (Failures). It is a BudgetExceeded because that is the stop
+    every caller obeys: a backtest ends on it, where after another GatewayError it goes on to pay for its next item."""
+
+
+MAX_FAILURES = 3  # a run ends at its first failed call in any case; this ends the calls queued behind it, or a backtest
+
+
+class Failures:
+    """Failed calls in a row, per role and model. At MAX_FAILURES of one the run is stopped: no role calls again. Kept
+    per role, so a judge that always fails is seen between the planner and worker calls that work. Gateways given the
+    same Failures stop together, which a backtest needs: it opens a gateway per item."""
+
+    def __init__(self):
+        self._in_a_row: dict[tuple[str, str], int] = {}
+        self._stop = ""
+        self._lock = threading.Lock()
+
+    def check(self) -> None:
+        if self._stop:
+            raise RepeatedFailures(self._stop)
+
+    def worked(self, role: str, model: str) -> None:
+        with self._lock:
+            self._in_a_row[(role, model)] = 0
+
+    def failed(self, role: str, model: str, err: CallFailed) -> None:
+        """Count one; raises RepeatedFailures when it is the one that stops the run."""
+        with self._lock:
+            n = self._in_a_row[(role, model)] = self._in_a_row.get((role, model), 0) + 1
+            if n >= MAX_FAILURES and not self._stop:
+                self._stop = (f"{n} {role} calls in a row failed, so no more calls are made. The last error: "
+                              f"{str(err).rstrip('.')}. The failed calls are in the cost log and count toward the "
+                              f"budget. If the model service is down or a usage limit is reached, wait; if not, fix "
+                              f"what the error names. Then run the command again.")
+        self.check()
 
 
 def redact(text: str) -> str:
@@ -327,14 +383,14 @@ USAGE_FIELDS = ("input_tokens",) + CLASS_FIELDS
 
 
 def billing_classes(reply: Reply) -> dict[str, int]:
-    """The reply's tokens by billing class. Raises GatewayError when they do not add up: a negative count, cache
+    """The reply's tokens by billing class. Raises CallFailed when they do not add up: a negative count, cache
     tokens beyond the input tokens, or 1-hour writes beyond all writes cannot be priced honestly."""
     tin, read, write, w1h, tout = (reply.input_tokens, reply.cache_read_tokens, reply.cache_write_tokens,
                                    reply.cache_write_1h_tokens, reply.output_tokens)
     if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (tin, read, write, w1h, tout)) \
             or read + write > tin or w1h > write:
-        raise GatewayError(f"reply usage does not add up: input {tin!r}, cache read {read!r}, cache write {write!r} "
-                           f"(1-hour {w1h!r}), output {tout!r}")
+        raise CallFailed(f"reply usage does not add up: input {tin!r}, cache read {read!r}, cache write {write!r} "
+                         f"(1-hour {w1h!r}), output {tout!r}", "unreadable")
     return {"input_tokens": tin, "uncached_input_tokens": tin - read - write, "cache_read_tokens": read,
             "cache_write_tokens": write, "cache_write_1h_tokens": w1h, "output_tokens": tout}
 
@@ -349,6 +405,18 @@ def price(model: str, usage: dict[str, int]) -> Fraction:
     return (usage["uncached_input_tokens"] * r.input + usage["cache_read_tokens"] * r.cache_read
             + (usage["cache_write_tokens"] - w1h) * r.cache_write_5m + w1h * r.cache_write_1h
             + usage["output_tokens"] * r.output) / 1_000_000
+
+
+def failed_cost(req: Request, err: CallFailed, last_usd: float = 0.0,
+                rate: Callable[[str, dict[str, int]], Fraction] = price) -> tuple[dict[str, int], Fraction]:
+    """The usage and USD a cap is charged for a failed call: what the backend reported it used, else an estimate that
+    errs high. The estimate counts each byte of the prompts as a token (no token is shorter) and a reply that fills
+    its output cap, and is never below last_usd, the last cost of the same role and model. That last cost is not used
+    alone: a call that hung ran longer than the ones that answered. For anything that keeps a cap of its own."""
+    if err.usage is not None:
+        return err.usage, rate(req.model, err.usage)
+    usage = billing_classes(Reply("", len((req.system + req.prompt).encode()), req.max_tokens))
+    return usage, max(rate(req.model, usage), Fraction(last_usd))
 
 
 def incident(reply: Reply) -> str | None:
@@ -376,14 +444,6 @@ class Budget:
 
 
 Backend = Callable[[Request], Reply]
-
-
-def _mark_sample(row: dict, req: Request, reply: Reply) -> None:
-    """Cost-log fields for a repeat within a run (its draw) and for a call answered from a recording."""
-    if req.draw:
-        row["draw"] = req.draw
-    if reply.replayed:
-        row["replayed"] = True
 
 
 class ScriptedBackend:
@@ -437,6 +497,24 @@ class RecordedBackend:
 _CLI_CAP_ERROR = re.compile(r"exceeded the \d[\d,]* output token maximum")
 
 
+def _cli_usage(out: dict) -> Reply | None:
+    """The usage of a claude CLI result, as a Reply with no text; None when it has none that can be counted."""
+    usage = out.get("usage")
+    if not isinstance(usage, dict) or not usage:
+        return None
+    ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+    try:
+        fresh, read, write, tout = (int(usage.get(k) or 0) for k in (
+            "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+        write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
+        reply = Reply("", fresh + read + write, tout, cache_read_tokens=read, cache_write_tokens=write,
+                      cache_write_1h_tokens=write_1h)
+        billing_classes(reply)
+    except (TypeError, ValueError, OverflowError, CallFailed):
+        return None
+    return reply
+
+
 class ClaudeCLIBackend:
     """Calls the Claude Code CLI in print mode, so calls bill to the owner's Claude subscription.
 
@@ -452,6 +530,9 @@ class ClaudeCLIBackend:
     Usage: the CLI reports the API's fields, whose input_tokens is the uncached part only. The Reply's input_tokens
     is every input token, with the cache reads, cache writes and the writes' 1-hour part (cache_creation, when
     reported; otherwise every write counts as the 5-minute TTL, the API's default) kept apart.
+
+    Once the program has started, every failure is a CallFailed: an error result with the usage it reports, and a
+    timeout, output that is not a result, or a result with no usage that can be counted, with none.
     """
 
     def __init__(self, binary: str = "claude", timeout: int = 600):
@@ -490,12 +571,18 @@ class ClaudeCLIBackend:
                 p = subprocess.run(self.argv(req, path), input=req.prompt, capture_output=True, text=True,
                                    timeout=self.timeout, env=env)
             except subprocess.TimeoutExpired:
-                raise GatewayError(f"claude CLI timed out after {self.timeout}s (role {req.role}, model {req.model})"
-                                   ) from None
+                raise CallFailed(f"claude CLI timed out after {self.timeout}s (role {req.role}, model {req.model})",
+                                 "timeout") from None
+            except UnicodeDecodeError:
+                raise CallFailed("claude CLI returned output that is not text", "unreadable") from None
         try:
             out = json.loads(p.stdout)
-        except json.JSONDecodeError as e:
-            raise GatewayError(f"claude CLI returned non-JSON (exit {p.returncode}): {redact(p.stderr)[:200]}") from e
+        except (ValueError, RecursionError) as e:  # not JSON, or JSON past one of Python's limits
+            raise CallFailed(f"claude CLI returned non-JSON (exit {p.returncode}): {redact(p.stderr)[:200]}",
+                             "unreadable") from e
+        if not isinstance(out, dict):
+            raise CallFailed(f"claude CLI returned JSON that is not an object (exit {p.returncode})", "unreadable")
+        spent = _cli_usage(out)
         # A reply that reaches CLAUDE_CODE_MAX_OUTPUT_TOKENS makes the CLI ask for more in further turns; it then
         # reports only the last turn's text, as a clean stop, or gives up with an error naming the cap. With no tools a
         # reply takes one turn, so either sign means a cut-off whose text is not the reply: hand back none of it, and
@@ -503,19 +590,15 @@ class ClaudeCLIBackend:
         capped = bool(out.get("is_error")) and bool(_CLI_CAP_ERROR.search(str(out.get("result", ""))))
         continued = isinstance(out.get("num_turns"), int) and out["num_turns"] > 1
         if (p.returncode != 0 or out.get("is_error")) and not capped:
-            raise GatewayError(f"claude CLI error: {redact(str(out.get('result', '')))[:200]}")
-        usage = out.get("usage") or {}
-        read = int(usage.get("cache_read_input_tokens") or 0)
-        write = int(usage.get("cache_creation_input_tokens") or 0)
-        ttl = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
-        write_1h = min(write, int(ttl.get("ephemeral_1h_input_tokens") or 0))
+            raise CallFailed(f"claude CLI error: {redact(str(out.get('result', '')))[:200]}", "error",
+                             billing_classes(spent) if spent else None)
+        if spent is None:
+            raise CallFailed("claude CLI reply has no usage that can be counted, so its cost is unknown", "unreadable")
         # The result's stop reason (CLI 2.1.347 reports stop_reason, seen in real calls); a result without it reads as a
         # normal stop.
         stop = "max_tokens" if capped or continued else str(out.get("stop_reason") or "")
         text = "" if capped or continued else str(out.get("result", ""))
-        return Reply(text, int(usage.get("input_tokens") or 0) + read + write,
-                     int(usage.get("output_tokens") or 0), stop, cache_read_tokens=read, cache_write_tokens=write,
-                     cache_write_1h_tokens=write_1h)
+        return replace(spent, text=text, stop=stop)
 
 
 @dataclass
@@ -525,6 +608,7 @@ class Gateway:
     log_path: Path | None = None
     pins: dict[str, str] | None = None
     efforts: dict[str, str] | None = None  # role -> effort level, over ROLE_EFFORT and MODEL_EFFORT
+    failures: Failures = field(default_factory=Failures)  # give several gateways one to stop them together
 
     def __post_init__(self):
         self._pins = dict(PINNED)
@@ -599,6 +683,65 @@ class Gateway:
         self.spent_tokens += tok
         self._last_cost[key] = (float(usd), tok)
 
+    def _price(self, model: str, usage: dict[str, int]) -> Fraction:
+        return price(model, usage)
+
+    def _tallies(self, role: str, model: str) -> list[dict]:
+        """The tallies a call counts in. Call with the lock held."""
+        return [self._roles.setdefault(role, _tally())]
+
+    def _bill(self, key: str, req: Request, usage: dict[str, int], usd: Fraction, seconds: float, run_id: str,
+              **extra) -> None:
+        """Count one started call against the caps and in its tallies, and log it. Call with the lock held."""
+        self._spend(key, usage, usd)
+        for tally in self._tallies(req.role, req.model):
+            self._account(tally, usage, usd)
+        if self.log_path is not None:
+            row = {"run_id": run_id, "role": req.role, "model": req.model, "prompt_sha": req.key()[:16], **usage,
+                   "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens, "seconds": seconds, **extra}
+            if req.draw:
+                row["draw"] = req.draw  # a repeat within a run
+            self._log(row)
+
+    def _send(self, backend: Backend, req: Request, key: str, run_id: str, **extra) -> tuple[Reply, str | None]:
+        """One call to a backend, checked against the caps before it and billed and logged after it, whatever came of
+        it: the reply, and why it cannot be used as asked (incident). key is what the cap keeps its last cost by;
+        extra goes in the cost-log row. A failed call's row says how it failed, and cost_unknown when its tokens and
+        USD are an estimate."""
+        self.failures.check()
+        with self._lock:
+            self._check_budget(key)
+        t0 = time.monotonic()
+        try:
+            reply = backend(req)
+            usage = billing_classes(reply)
+        except (CallFailed, KeyboardInterrupt) as e:  # Ctrl-C ends the run, but the call it stops was started
+            seconds = round(time.monotonic() - t0, 3)
+            err = e if isinstance(e, CallFailed) else CallFailed("stopped by Ctrl-C", "interrupted")
+            if err.usage is None:
+                extra["cost_unknown"] = True
+            with self._lock:
+                last_usd, last_tok = self._last_cost.get(key, (0.0, 0))
+                usage, usd = failed_cost(req, err, last_usd, self._price)
+                self._bill(key, req, usage, usd, seconds, run_id, failed=err.kind, **extra)
+                # A call that failed cheaply says nothing about what the next one costs.
+                now_usd, now_tok = self._last_cost[key]
+                self._last_cost[key] = (max(last_usd, now_usd), max(last_tok, now_tok))
+            if err is e:
+                self.failures.failed(req.role, req.model, err)
+            raise
+        seconds = round(time.monotonic() - t0, 3)
+        if reply.replayed:
+            extra["replayed"] = True
+        else:  # a recording says nothing about whether the model answers now
+            self.failures.worked(req.role, req.model)
+        with self._lock:
+            kind = self._count_incident(req.role, reply)
+            if kind:
+                extra["incident"] = kind
+            self._bill(key, req, usage, self._price(req.model, usage), seconds, run_id, **extra)
+        return reply, kind
+
     def _log(self, row: dict) -> None:
         """Append one cost-log row. Call with the lock held."""
         Path(self.log_path).parent.mkdir(parents=True, exist_ok=True)
@@ -620,30 +763,15 @@ class Gateway:
         max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
         prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
         strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
-        logged), for a caller that cannot go on without it; otherwise it is only counted (incidents)."""
+        logged), for a caller that cannot go on without it; otherwise it is only counted (incidents).
+        A call that fails raises CallFailed, also after it is billed and logged, or RepeatedFailures when it is the
+        one that stops the run."""
         model = self.model_for(role)
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
                       seed=seed, draw=draw)
-        with self._lock:
-            self._check_budget(role)
-        t0 = time.monotonic()
-        reply = self.backend(req)
-        seconds = round(time.monotonic() - t0, 3)
-        usage = billing_classes(reply)
-        usd = price(model, usage)
-        with self._lock:
-            self._spend(role, usage, usd)
-            self._account(self._roles.setdefault(role, _tally()), usage, usd)
-            kind = self._count_incident(role, reply)
-            if self.log_path is not None:
-                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
-                       "usd": float(usd), "effort": req.effort, "max_tokens": req.max_tokens, "seconds": seconds}
-                if kind:
-                    row["incident"] = kind
-                _mark_sample(row, req, reply)
-                self._log(row)
+        reply, kind = self._send(self.backend, req, role, run_id)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
         return no_lone_surrogates(reply.text)
@@ -826,19 +954,21 @@ class LocalBackend:
             finally:
                 e.close()
             hint = " (redirects are not followed)" if 300 <= e.code < 400 else ""
-            raise GatewayError(f"{where} returned HTTP {e.code}{hint}{detail}") from None
+            raise CallFailed(f"{where} returned HTTP {e.code}{hint}{detail}", "error") from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             reason = getattr(e, "reason", e)
-            raise GatewayError(f"{where} unreachable: {type(reason).__name__}: {self._mask(str(reason))[:120]}") \
-                from None
+            message = f"{where} unreachable: {type(reason).__name__}: {self._mask(str(reason))[:120]}"
+            if isinstance(e, urllib.error.URLError):  # urllib raises it until the request is sent: no call was started
+                raise GatewayError(message) from None
+            raise CallFailed(message, "timeout" if isinstance(e, TimeoutError) else "unreadable") from None
         if len(raw) > self.max_response_bytes:
-            raise GatewayError(f"{where} sent more than {self.max_response_bytes} bytes")
+            raise CallFailed(f"{where} sent more than {self.max_response_bytes} bytes", "unreadable")
         try:
             out = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
-            raise GatewayError(f"{where} returned non-JSON") from None
+            raise CallFailed(f"{where} returned non-JSON", "unreadable") from None
         if not isinstance(out, dict):
-            raise GatewayError(f"{where} returned JSON that is not an object")
+            raise CallFailed(f"{where} returned JSON that is not an object", "unreadable")
         return out
 
     def __call__(self, req: Request) -> Reply:
@@ -856,18 +986,18 @@ class LocalBackend:
         out = self._request("POST", "/chat/completions", body)
         served = out.get("model")
         if self.strict_model and served is not None and served != self.model:
-            raise GatewayError(f"{where} answered as {str(served)[:80]!r}, not the pinned {self.model!r}")
+            raise CallFailed(f"{where} answered as {str(served)[:80]!r}, not the pinned {self.model!r}", "unreadable")
         try:
             text = out["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
-            raise GatewayError(f"{where} reply has no choices[0].message.content") from None
+            raise CallFailed(f"{where} reply has no choices[0].message.content", "unreadable") from None
         if not isinstance(text, str):
-            raise GatewayError(f"{where} reply content is not text")
+            raise CallFailed(f"{where} reply content is not text", "unreadable")
         usage = out.get("usage")
         tin = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         tout = usage.get("completion_tokens") if isinstance(usage, dict) else None
         if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (tin, tout)):
-            raise GatewayError(f"{where} reply has no valid usage field, so its tokens cannot be budgeted")
+            raise CallFailed(f"{where} reply has no valid usage field, so its tokens cannot be budgeted", "unreadable")
         finish = out["choices"][0].get("finish_reason") if isinstance(out["choices"][0], dict) else None
         stop = {"length": "max_tokens", "content_filter": "refusal"}.get(finish, str(finish or ""))
         return Reply(_THINK.sub("", text, count=1), tin, tout, stop)
@@ -1114,7 +1244,10 @@ class RoutedGateway(Gateway):
         return rs[int.from_bytes(hashlib.sha256(system.encode()).digest()[:8], "big") % len(rs)]
 
     def _price(self, model: str, usage: dict[str, int]) -> Fraction:
-        return Fraction(0) if model in self._local_models else price(model, usage)
+        return Fraction(0) if model in self._local_models else super()._price(model, usage)
+
+    def _tallies(self, role: str, model: str) -> list[dict]:
+        return [*super()._tallies(role, model), self._by_model.setdefault((role, model), _tally())]
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
              strict: bool = False, seed: int = 0, draw: int = 0) -> str:
@@ -1134,38 +1267,20 @@ class RoutedGateway(Gateway):
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
                       seed=seed, draw=draw)
-        key = f"{role}@{model}"
-        with self._lock:
-            self._check_budget(key)
-        t0 = time.monotonic()
-        reply = backend(req)
-        seconds = round(time.monotonic() - t0, 3)
+        extra: dict = {"local": local}
+        if local:
+            extra["endpoint"] = backend.endpoint
+        if withheld:
+            extra["withheld"] = withheld
+        reply, kind = self._send(backend, req, f"{role}@{model}", run_id, **extra)
         text = no_lone_surrogates(reply.text)
         if self._taint is not None and role in self.private_roles:
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)
             self._taint.add_answer(text)
-        usage = billing_classes(reply)
-        usd = self._price(model, usage)
-        with self._lock:
-            self._spend(key, usage, usd)
-            for t in (self._roles.setdefault(role, _tally()), self._by_model.setdefault((role, model), _tally())):
-                self._account(t, usage, usd)
-            if withheld:
+        if withheld:
+            with self._lock:
                 self._withheld[role] = self._withheld.get(role, 0) + withheld
-            kind = self._count_incident(role, reply)
-            if self.log_path is not None:
-                row = {"run_id": run_id, "role": role, "model": model, "prompt_sha": req.key()[:16], **usage,
-                       "usd": float(usd), "local": local, "effort": req.effort, "max_tokens": req.max_tokens,
-                       "seconds": seconds}
-                if kind:
-                    row["incident"] = kind
-                if local:
-                    row["endpoint"] = backend.endpoint
-                if withheld:
-                    row["withheld"] = withheld
-                _mark_sample(row, req, reply)
-                self._log(row)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
         return text
