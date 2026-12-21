@@ -11,10 +11,12 @@
   ideasim serve                                read-only web UI on 127.0.0.1
 
 Every command runs inside the egress guard (loopback, the model endpoint and the `claude` binary only), and every
-model call goes through the gateway with its pinned models.
+model call goes through the gateway with its pinned models. A command whose backend would use the owner's Claude
+subscription (claude-cli, the default, and record:<file>) refuses to start without --spend-ok.
 
 Exit codes: 0 done. 1 done, and the answer is no: an approval found its proposal stale, a gate is closed, or a
-self-check found problems. 2 a usage error, a refused review decision, or the UI could not start. 3 a budget stop.
+self-check found problems. 2 a usage error, a run that would spend without --spend-ok, a refused review decision, or
+the UI could not start. 3 a budget stop.
 4 the report is blocked. 5 refused by the backtest harness, or stopped by a model or model-server error. 6 an
 unexpected error (a bug or an unforeseen failure; the traceback is printed): never read it as a closed gate.
 """
@@ -36,8 +38,29 @@ EXIT_UNEXPECTED = 6  # an uncaught exception would exit 1, which reads as "the g
 DEFAULT_GROUNDING = ROOT / "fixtures" / "grounding" / "demo_population.csv"
 
 
-def make_backend(spec: str):
+class SpendRefused(RuntimeError):
+    """A backend that would use the owner's subscription was asked for without --spend-ok."""
+
+
+def spends(spec: str) -> bool:
+    """Whether a --backend calls the real model on the owner's subscription. record:<file> does, though its name
+    reads like a replay: it saves the replies of real calls. recorded:<file> only replays them."""
+    return spec == "claude-cli" or spec.startswith("record:")
+
+
+def check_spend(spec: str, spend_ok: bool) -> None:
+    if spends(spec) and not spend_ok:
+        what = f"--backend {spec} calls the real model" + (" and saves its replies" if spec != "claude-cli" else "")
+        raise SpendRefused(f"nothing was asked and nothing was spent. {what}, so this run would use your Claude "
+                           "subscription. Add --spend-ok to allow that, or use --backend mock for a free rehearsal "
+                           "(--backend recorded:<file> replays saved replies, also free)")
+
+
+def make_backend(spec: str, spend_ok: bool = False):
+    """The backend a command or script asked for. Every route to the real model starts here, so the spend check does
+    too: a script that forgets to ask for permission is refused, not billed."""
     from . import sim
+    check_spend(spec, spend_ok)
     if spec == "mock":
         return sim.MockSim()
     if spec.startswith("recorded:"):
@@ -59,7 +82,8 @@ def backend_label(spec: str, local: bool) -> str:
 
 
 def _gateway(args) -> g.Gateway:
-    backend, budget, log = make_backend(args.backend), g.Budget(usd=args.budget_usd), Path(args.out) / "cost.jsonl"
+    backend = make_backend(args.backend, args.spend_ok)
+    budget, log = g.Budget(usd=args.budget_usd), Path(args.out) / "cost.jsonl"
     efforts = dict(args.effort or []) or None
     if getattr(args, "local", None):  # persona workers on this machine; planner, writer and judge stay on backend
         key = g.read_env_file(ROOT / ".env").get("IDEASIM_LOCAL_API_KEY")
@@ -242,7 +266,7 @@ def _bt_split(args, bt) -> int:
 
 
 def _bt_probe(args, bt) -> int:
-    d = Path(args.set_dir)
+    d, backend = Path(args.set_dir), make_backend(args.backend, args.spend_ok)
     if (d / bt.MANIFEST_NAME).exists():
         fs = bt.load_frozen(d)
         items = [fs.by_id[i] for s in ("dev", "validation") for i in fs.split[s]]
@@ -252,7 +276,7 @@ def _bt_probe(args, bt) -> int:
         items = bt.load_items(d / bt.ITEMS_NAME)
         scope = "every candidate (the set is not frozen yet)"
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-probe") as out:
-        rows = bt.leakage_probe(items, make_backend(args.backend), log_dir=out, budget_usd=args.budget_usd)
+        rows = bt.leakage_probe(items, backend, log_dir=out, budget_usd=args.budget_usd)
         (out / "leakage.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
     dropped = [r for r in rows if r["dropped"]]
     print(f"probed {len(rows)} items, {scope}, with {', '.join(bt.default_probe_models())}")
@@ -270,8 +294,8 @@ def _bt_probe(args, bt) -> int:
 
 
 def _bt_evaluate(args, bt) -> int:
-    d = Path(args.set_dir)
-    paid = args.backend == "claude-cli" or args.backend.startswith("record:")
+    d, backend = Path(args.set_dir), make_backend(args.backend, args.spend_ok)
+    paid = spends(args.backend)
     if paid and bt.panel_info(args.grounding)["fidelity"] == "synthetic-fixture" and not bt.load_frozen(d).synthetic:
         raise bt.BacktestError(f"nothing was spent: {d.name} holds real ventures, and {Path(args.grounding).name} is "
                                "a made-up panel. Pass --grounding with a table of the people the ventures were for")
@@ -282,7 +306,7 @@ def _bt_evaluate(args, bt) -> int:
                                 force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
                                 selfcheck_worlds=args.selfcheck_worlds,
                                 selfcheck_fpr_worlds=args.selfcheck_fpr_worlds, efforts=dict(args.effort or []) or None)
-        m = bt.evaluate(cfg, make_backend(args.backend))
+        m = bt.evaluate(cfg, backend)
     print(m["gate"]["words"])
     print(f"metrics: {out / 'metrics.md'}")
     return 0
@@ -375,7 +399,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "subscription; record: also saves every reply. mock and recorded:<file> (a replay of "
                              "saved replies) cost nothing")
         sp.add_argument("--spend-ok", action="store_true",
-                        help="allow a backend that uses your Claude subscription")
+                        help="allow a backend that uses your Claude subscription (refused without it)")
 
     def common(sp):
         backend(sp)
@@ -502,6 +526,9 @@ def main(argv=None) -> int:
     with egress.guard(allow_hosts=set(egress.DEFAULT_MODEL_HOSTS), allow_exec={"claude"}):
         try:
             return args.fn(args)
+        except SpendRefused as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 2
         except Exception as e:  # refusals and stops are handled per command; anything else is unexpected
             traceback.print_exc()
             print(f"error: unexpected {type(e).__name__}; this is not a refusal or a closed gate (exit "
