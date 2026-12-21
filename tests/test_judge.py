@@ -42,9 +42,9 @@ class JudgePrompts(sim.MockSim):
         return super().__call__(req)
 
 
-def test_the_judge_models_are_asked_only_about_absolute_market_claims(tmp_path):
+def test_the_judge_models_are_not_asked_what_the_code_can_decide(tmp_path):
     # O14: whether the controls passed and whether the ranking caveat is there are facts of the report, decided in
-    # code. Each model lens keeps the one check that needs reading the report.
+    # code. Each model lens keeps the checks that need reading the report. The mock answers only the market check.
     backend = JudgePrompts()
     rep = _run(tmp_path, backend)
     assert sorted(backend.prompts) == ["judge", "judge_b"]
