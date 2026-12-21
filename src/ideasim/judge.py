@@ -439,7 +439,7 @@ def _evidence_numbers(rep: dict, ref: str) -> set[str] | None:
         pw = next((x for x in rep["pairwise"] if x["a"] == a and x["b"] == b), None)
         if pw is None:
             return None
-        return set().union(*(_fmt(v) for v in (pw["diff"], abs(pw["diff"]), *pw["ci"])))
+        return set().union(*(_fmt(abs(v)) for v in (pw["diff"], *pw["ci"])))  # _nums reads no sign
     return None
 
 

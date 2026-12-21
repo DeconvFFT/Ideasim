@@ -192,3 +192,20 @@ def test_tracing_unit_checks():
     assert any("zzz" in r for r in judge.trace(badref))
     wrongnum = dict(rep, claims=[{"id": "C1", "text": "a mean 3.70", "evidence": ["arms.a"]}], summary="x [C1]")
     assert any("3.70" in r for r in judge.trace(wrongnum))
+
+
+def test_a_report_whose_gap_may_be_zero_is_not_blocked_for_naming_its_own_interval(tmp_path):
+    """The bound below zero was read without its sign and looked up with it, so the judge blocked the run for the code's
+    own finding (C26)."""
+    idea = tmp_path / "close.md"
+    offer = "A simple app that sorts your {} and saves hours. Monthly subscription; some manual setup."
+    idea.write_text(f"Bookkeeping help for small firms.\n\n## Arm: Basic plan\n{offer.format('transactions')}\n\n"
+                    f"## Arm: Pro plan\n{offer.format('receipts')}\n")
+    cfg = run_mod.RunConfig(idea_path=idea, grounding_path=POP, out_dir=tmp_path / "out", seed=1, per_segment=5,
+                            controls=False, scorer="hashing")
+    rep = run_mod.run(cfg, g.Gateway(backend=sim.MockSim(), budget=g.Budget(usd=20.0))).report
+    (low, high), said = rep["pairwise"][0]["ci"], rep["claims"][1]["text"]
+    assert low < 0 < high and f"{low:.2f} to {high:.2f}" in said
+    assert judge.trace(rep) == []
+    other = {**rep, "claims": [rep["claims"][0], {**rep["claims"][1], "text": said.replace(f"{low:.2f}", "-0.99")}]}
+    assert judge.trace(other) == ["claim C2 number 0.99 is not in its evidence"]
