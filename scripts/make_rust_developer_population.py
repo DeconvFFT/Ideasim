@@ -2,11 +2,30 @@
 """Write the crates backtest's panel: Rust developers and engineering leads (owner answer 2, crates-frame.md).
 
 Every share is the 2025 figure in the Rust project's own report on its 2025 State of Rust survey (github.com/
-rust-lang/surveys, MIT OR Apache-2.0; page numbers are the PDF's). The survey publishes one question at a time, so
-how two answers go together is not known: columns are drawn apart from each other, then values are swapped between
-rows (which keeps every column's shares) until no row is a person who could not exist. The first SURVEYED rows follow
-the survey's own role shares. It counts few managers (5.76% of those employed), so LEADS more rows, all managers, are
-added for a segment of engineering leads to draw from.
+rust-lang/surveys, MIT OR Apache-2.0; page numbers are the PDF's; tests/rust_survey_report.py reads them off its
+charts). The survey publishes one question at a time, so how two answers go together is not known: columns are drawn
+apart from each other, then values are swapped between rows (which keeps every column's shares) until no row is a
+person who could not exist.
+
+Every row follows the survey's own role shares, so a segment that does not ask for managers gets as many as the survey
+counted: 4.3% of respondents. The table is SURVEYED rows long for them, because managers in one domain are the
+narrowest segment to expect, and a backtest asks 4 to 12 people a segment. Over 20 draws at each size (10 at 20,000):
+
+    rows                                        480   5,000  10,000  20,000
+    domains of 19 with under 4 managers        18.4     3.6     0.6       0
+    domains of 19 with under 12 managers         19    15.8     8.8     1.4
+    MB on disk                                 0.07     0.7     1.4     2.9
+    MB in git, compressed                      0.01    0.05     0.1     0.2
+
+A third filter on top of role and domain stays thin at any size worth keeping in git; plan.py asks who there is, once
+each, and the report says so. Asking from a long table costs nothing.
+
+Two limits come from the survey. The work, country and years-of-programming questions also went to the 8.3% of
+respondents who do not use Rust (page 2), while every row here is a Rust user. The survey does not publish the split,
+so nothing is corrected: if none of the 8.3% use Rust at work, then 43.4% of users use it for most of their coding, not
+39.8%, and 21.7% never do, not 28.2%. Those are the furthest the shares can be off. And people named several domains
+for one organisation, 3.8 on average, but a row holds one, so its column is named one_of_the_orgs_rust_domains: the
+model reads a profile as "column: value", and must not take the one it sees for the only one.
 
 Usage: make_rust_developer_population.py [OUT.csv]   (default fixtures/grounding/rust_developer_population.csv; the
 .meta.json sidecar is written next to it)
@@ -19,7 +38,7 @@ from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parent.parent / "fixtures" / "grounding" / "rust_developer_population.csv"
 SURVEY_COMMIT = "e8a4cb15260886c5becde1573bdf95455a973d51"
-SURVEYED, LEADS = 400, 80
+SURVEYED = 20_000  # rows, all in the survey's shares
 NA = "not_applicable"
 IC, LEAD, OTHER_JOB, NO_JOB = "writes_software", "manages_developers", "works_outside_software", "not_employed"
 
@@ -55,7 +74,7 @@ ORG_DOMAIN = {"server_backend": 51.7, "cloud_applications": 25.7, "distributed_s
               "embedded_bare_metal": 16.3, "data_science": 13.4, "languages_and_tools": 12.0, "web_frontend": 10.7,
               "desktop_frontend": 10.5, "databases": 10.5, "scientific_computing": 10.4, "machine_learning": 9.4,
               "iot": 9.0, "desktop_or_mobile_libraries": 9.0,
-              "another_domain": 8.7 + 8.2 + 7.4 + 6.8 + 5.8 + 5.6 + 5.6 + 4.9 + 4.2 + 2.5}
+              "another_domain": 8.7 + 8.2 + 7.4 + 7.1 + 5.8 + 5.6 + 5.6 + 4.9 + 4.2 + 2.5}
 LEARNED_YEARS_AGO = {"2018_or_before": 7, "2019_or_2020": 5, "2021_or_2022": 3, "2023_or_2024": 1}
 PROGRAMMED_UP_TO = {"over_10": 99, "5_to_10": 10, "3_to_5": 5, "1_to_3": 3, "under_1": 1}
 
@@ -63,18 +82,25 @@ PROGRAMMED_UP_TO = {"over_10": 99, "5_to_10": 10, "3_to_5": 5, "1_to_3": 3, "und
 def impossible(r: dict) -> list[str]:
     """Why this row could not be one person; empty when it could."""
     regular = r["rust_at_work"] in ("for_most_coding", "a_few_times_a_week")
+    at_work = regular or r["rust_at_work"] == "occasionally"
     rules = {
         "uses Rust at work every week where nobody has tried it":
-            regular and r["org_rust_use"] not in ("production", "experimented"),
+            regular and r["org_rust_use"] == "not_seriously_considered",
+        "uses Rust at work, yet is not sure whether anyone there does":
+            at_work and r["org_rust_use"] == "not_sure",
         "uses Rust at work more often than at all":
             (r["rust_at_work"] == "for_most_coding" and r["rust_frequency"] != "daily")
             or (r["rust_at_work"] == "a_few_times_a_week" and r["rust_frequency"] not in ("daily", "weekly")),
-        "cannot write Rust, yet uses it at work every week or has finished learning it":
-            r["rust_expertise"] == "cannot_write_rust" and (regular or r["learned_rust"] != "still_learning"),
+        "cannot write Rust, yet uses it at work or has finished learning it":
+            r["rust_expertise"] == "cannot_write_rust" and (at_work or r["learned_rust"] != "still_learning"),
+        "does most of a job's coding in Rust, yet writes only simple programs":
+            r["rust_at_work"] == "for_most_coding" and r["rust_expertise"] == "simple_programs",
         "is productive in Rust and still learning it":
             r["rust_expertise"] == "productive" and r["learned_rust"] == "still_learning",
         "learned Rust before learning to program":
             LEARNED_YEARS_AGO.get(r["learned_rust"], 0) >= PROGRAMMED_UP_TO[r["programming_years"]],
+        "manages developers after less than three years of programming":
+            r.get("work_role") == LEAD and r["programming_years"] in ("1_to_3", "under_1"),
     }
     return [why for why, broken in rules.items() if broken]
 
@@ -99,32 +125,31 @@ def _deal(rng: random.Random, rows: list[dict], column: str, shares: dict, asked
 
 
 def _repair(rng: random.Random, rows: list[dict]) -> None:
-    """Swap one column's values between two rows that were both asked it, while any row is impossible."""
+    """Swap one column's values between two rows that were both asked it, until no row is impossible. A swap that would
+    leave either row breaking more rules is undone, so a row that is fine stays fine, and one pass over the others is
+    enough."""
     columns = [*EVERYONE, *AT_WORK]
-    while broken := [r for r in rows if impossible(r)]:
-        a, b, c = rng.choice(broken), rng.choice(rows), rng.choice(columns)
-        if NA in (a[c], b[c]):
-            continue
-        before = len(impossible(a)) + len(impossible(b))
-        a[c], b[c] = b[c], a[c]
-        if len(impossible(a)) + len(impossible(b)) > before:
+    for a in [r for r in rows if impossible(r)]:
+        while broken := len(impossible(a)):
+            b, c = rng.choice(rows), rng.choice(columns)
+            if NA in (a[c], b[c]):
+                continue
+            before = len(impossible(b))
             a[c], b[c] = b[c], a[c]
+            if len(impossible(a)) > broken or len(impossible(b)) > before:
+                a[c], b[c] = b[c], a[c]
 
 
-def _people(rng: random.Random, roles: list[str]) -> list[dict]:
-    rows = [{"work_role": role} for role in roles]
+def build(rng: random.Random) -> list[dict]:
+    rows = [{"work_role": role} for role in _dealt(rng, WORK_ROLE, SURVEYED)]
     for column, shares in AT_WORK.items():
         _deal(rng, rows, column, shares, lambda r, c=column: r["work_role"] in ASKED[c])
     for column, shares in EVERYONE.items():
         _deal(rng, rows, column, shares, lambda r: True)
     _repair(rng, rows)
-    _deal(rng, rows, "org_rust_domain", ORG_DOMAIN, lambda r: r["org_rust_use"] in ("production", "experimented"))
-    return rows
-
-
-def build(rng: random.Random) -> list[dict]:
-    people = _people(rng, _dealt(rng, WORK_ROLE, SURVEYED)) + _people(rng, [LEAD] * LEADS)
-    return [{"id": f"r{i:03d}", **r} for i, r in enumerate(people)]
+    _deal(rng, rows, "one_of_the_orgs_rust_domains", ORG_DOMAIN,
+          lambda r: r["org_rust_use"] in ("production", "experimented"))
+    return [{"id": f"r{i:05d}", **r} for i, r in enumerate(rows)]
 
 
 def main(argv: list[str]) -> int:
@@ -136,7 +161,10 @@ def main(argv: list[str]) -> int:
         w.writeheader()
         w.writerows(rows)
     out.with_suffix(".meta.json").write_text(json.dumps({
-        "fidelity": "rows drawn from published survey shares, not real people; how the answers go together is assumed",
+        "fidelity": "rows drawn from published survey shares, not real people; how the answers go together is assumed; "
+                    "a row shows one of its organisation's Rust domains, where people named 3.8 on average; the "
+                    "shares for work, country and years of programming also count the 8.3% of respondents who do not "
+                    "use Rust, so the table may show a little too little Rust at work",
         "source": f"2025 State of Rust survey, rust-lang/surveys at {SURVEY_COMMIT[:7]}, "
                   "via scripts/make_rust_developer_population.py",
         "licence": "MIT OR Apache-2.0 (rust-lang/surveys)"}, indent=2) + "\n")

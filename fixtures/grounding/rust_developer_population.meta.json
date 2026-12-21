@@ -1,5 +1,5 @@
 {
-  "fidelity": "rows drawn from published survey shares, not real people; how the answers go together is assumed",
+  "fidelity": "rows drawn from published survey shares, not real people; how the answers go together is assumed; a row shows one of its organisation's Rust domains, where people named 3.8 on average; the shares for work, country and years of programming also count the 8.3% of respondents who do not use Rust, so the table may show a little too little Rust at work",
   "source": "2025 State of Rust survey, rust-lang/surveys at e8a4cb1, via scripts/make_rust_developer_population.py",
   "licence": "MIT OR Apache-2.0 (rust-lang/surveys)"
 }
