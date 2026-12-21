@@ -99,7 +99,8 @@ class MockSim:
         degraded = {}
         for n in names:
             if n not in have:
-                body = offers.split(f"[{n}]\n", 1)[1].split("\n\n[", 1)[0]
+                # an offer's own text can hold a bracketed line, even as its last; plan.validate drops those names
+                body = offers.partition(f"[{n}]\n")[2].split("\n\n[", 1)[0]
                 degraded[n] = body + " Now twice the price, requires a 12-month contract and is more complicated."
         plan = {
             "segments": segs,
