@@ -1174,12 +1174,12 @@ def test_e2e_a_failure_once_outputs_exist_still_counts_as_the_scoring(real_froze
 def test_e2e_an_imputed_failure_closes_the_gate(real_frozen, tmp_path):
     sd = _real_copy(real_frozen, tmp_path)
     fs = bt.load_frozen(sd)
-    bad = fs.split["test"][0]
-    m = bt.evaluate(_real_cfg(sd, tmp_path / "o"), _flat_spy(bad_id=bad))  # 70 is refused, not read as 70%
+    bad = fs.split["dev"][0]
+    m = bt.evaluate(_real_cfg(sd, tmp_path / "o", split="dev"), _flat_spy(bad_id=bad))  # 70 is refused, not read as 70%
     assert m["cost"]["single_call"]["failures"] == 1
     assert m["predictors"]["single_call"]["failures"] == 1
     failing = [c["name"] for c in m["gate"]["checks"] if not c["passed"]]
-    assert failing == ["no_failures"], m["gate"]["words"]
+    assert failing == ["sealed_test", "no_failures"], m["gate"]["words"]
     assert m["m6_gate"] is False and "failed" in m["gate"]["words"]
     preds = [json.loads(x) for x in (tmp_path / "o" / "predictions.jsonl").read_text().splitlines()]
     row = next(p for p in preds if p["predictor"] == "single_call" and p["id"] == bad)
@@ -1188,7 +1188,7 @@ def test_e2e_an_imputed_failure_closes_the_gate(real_frozen, tmp_path):
 
 def test_e2e_a_failed_hybrid_run_is_imputed_and_closes_the_gate(real_frozen, tmp_path, monkeypatch):
     sd = _real_copy(real_frozen, tmp_path)
-    bad = bt.load_frozen(sd).split["test"][1]
+    bad = bt.load_frozen(sd).split["dev"][1]
     real = bt.run_mod.run
 
     def run(rc, gw):  # the swarm fails on one scored item, as a gateway error would make it
@@ -1197,9 +1197,10 @@ def test_e2e_a_failed_hybrid_run_is_imputed_and_closes_the_gate(real_frozen, tmp
         return real(rc, gw)
 
     monkeypatch.setattr(bt.run_mod, "run", run)
-    m = bt.evaluate(_real_cfg(sd, tmp_path / "o"), _flat_spy())
+    m = bt.evaluate(_real_cfg(sd, tmp_path / "o", split="dev"), _flat_spy())
     assert m["predictors"]["hybrid"]["failures"] == 1
-    assert [c["name"] for c in m["gate"]["checks"] if not c["passed"]] == ["no_failures"], m["gate"]["words"]
+    failing = [c["name"] for c in m["gate"]["checks"] if not c["passed"]]
+    assert failing == ["sealed_test", "no_failures"], m["gate"]["words"]
     assert m["m6_gate"] is False and "hybrid 1" in m["gate"]["words"]
 
 
