@@ -369,8 +369,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ideasim")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    def backend(sp):
+        sp.add_argument("--backend", default="claude-cli",
+                        help="claude-cli (the default) and record:<file> call the real model on your Claude "
+                             "subscription; record: also saves every reply. mock and recorded:<file> (a replay of "
+                             "saved replies) cost nothing")
+        sp.add_argument("--spend-ok", action="store_true",
+                        help="allow a backend that uses your Claude subscription")
+
     def common(sp):
-        sp.add_argument("--backend", default="claude-cli")
+        backend(sp)
         sp.add_argument("--budget-usd", type=float, default=5.0)
         sp.add_argument("--out", default="runs")
         sp.add_argument("--effort", type=_effort, action="append", metavar="ROLE=LEVEL",
@@ -443,7 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     bp = bs.add_parser("probe", help="ask every brief-reading model whether it already knows each outcome; before "
                                      "freezing it checks every candidate, after it the dev and validation splits")
     bp.add_argument("set_dir")
-    bp.add_argument("--backend", default="claude-cli")
+    backend(bp)
     bp.add_argument("--budget-usd", type=float, default=5.0, help="cap per probed model")
     bp.add_argument("--out", default="runs")
     bp.set_defaults(fn=_backtest(_bt_probe))

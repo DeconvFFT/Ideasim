@@ -694,7 +694,8 @@ def test_a_planner_reply_cut_off_at_its_output_cap_stops_the_run_and_names_the_c
         calls.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout=reply, stderr="")
     monkeypatch.setattr(g.subprocess, "run", fake)
-    rc = cli.main(["run", str(IDEA), "--backend", "claude-cli", "--out", str(tmp_path), "--budget-usd", "1"])
+    rc = cli.main(["run", str(IDEA), "--backend", "claude-cli", "--spend-ok", "--out", str(tmp_path), "--budget-usd",
+                   "1"])
     out = capsys.readouterr()
     text = out.out + out.err
     assert rc == 5 and len(calls) == 1, text
