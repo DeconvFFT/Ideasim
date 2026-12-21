@@ -309,7 +309,8 @@ def _bt_evaluate(args, bt) -> int:
                                "a made-up panel. Pass --grounding with a table of the people the ventures were for")
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
         cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
-                                seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
+                                backend_name=backend_label(args.backend, False), seed=args.seed,
+                                per_segment=args.per_segment, controls=not args.no_controls,
                                 budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
                                 force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
                                 selfcheck_worlds=args.selfcheck_worlds,

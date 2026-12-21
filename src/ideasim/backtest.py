@@ -1412,6 +1412,7 @@ class BacktestConfig:
     out_dir: Path
     split: str = "validation"
     grounding_path: Path = DEFAULT_GROUNDING
+    backend_name: str = "unknown"  # who answers, as the results name it (cli.backend_label)
     seed: int = 0
     per_segment: int = 4
     controls: bool = True
@@ -1786,7 +1787,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
             "gate_bound": GATE_BOUND,
             "set": {"name": fs.name, "fingerprint": fs.fingerprint, "n_items": len(fs.items),
                     "synthetic": fs.synthetic},
-            "panel": panel,
+            "panel": panel, "backend": cfg.backend_name,
             "split": cfg.split, "in_sample": cfg.split == "dev", "seed": cfg.seed, "n_boot": cfg.n_boot,
             "per_segment": cfg.per_segment, "controls": cfg.controls,
             "efforts": dict(sorted((cfg.efforts or {}).items())),
@@ -1855,6 +1856,8 @@ def render_md(m: dict) -> str:
           f"outcome, {it['n_neg']} did not), {it['dev']} dev items for calibration, {len(it['dropped_leakage'])} "
           f"dropped by the leakage probe. Seed {m['seed']}, {m['n_boot']} bootstrap resamples.", "",
           f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}.", "",
+          f"Backend: {m['backend']}." + (" A scripted stand-in answered, not a model, so these numbers test the "
+                                         "harness only." if m["backend"] == "mock" else ""), "",
           "## Metrics (95% CIs)", "",
           f"AUROC: stratified BCa bootstrap. Brier: studentized bootstrap. Spearman against {m['spearman_target']}: "
           "BCa bootstrap. * marks an interval at the metric's limit (unreliable at this size).", "",
