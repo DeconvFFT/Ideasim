@@ -89,3 +89,16 @@ def test_the_role_shares_are_the_2025_ones_of_everyone_asked_about_work():
     assert gen.WORK_ROLE == pytest.approx({
         **{v: role[a]["2025"] * employed["Yes"]["2025"] / 100 for v, a in want.items()},
         gen.NO_JOB: employed["No"]["2025"]})
+
+
+def test_the_generator_s_figures_for_people_who_do_not_use_rust_follow_from_the_survey():
+    """The survey does not say how many of the people asked about Rust at work do not use Rust, so the docstring gives
+    figures for two guesses: as many as of all respondents, or every one of them. 7,319 people answered page 39 and
+    5,473 answered page 40."""
+    doc, at_work = " ".join(gen.__doc__.split()), gen.AT_WORK["rust_at_work"]
+    not_users = 100 - PAGES["2"]["Yes, I use Rust"]["2025"]
+    asked = 5473 * (1 - PAGES["40"]["No"]["2025"] / 100)
+    for share in (not_users, not_users * 7319 / asked):
+        assert f"{share:.1f}% of the people asked" in doc
+        assert f"{at_work['for_most_coding'] / (1 - share / 100):.1f}%" in doc
+        assert f"{(at_work['no'] - share) / (1 - share / 100):.1f}%" in doc

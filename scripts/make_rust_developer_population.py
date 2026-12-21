@@ -22,10 +22,12 @@ each, and the report says so. Asking from a long table costs nothing.
 
 Two limits come from the survey. The work, country and years-of-programming questions also went to the 8.3% of
 respondents who do not use Rust (page 2), while every row here is a Rust user. The survey does not publish the split,
-so nothing is corrected: if none of the 8.3% use Rust at work, then 43.4% of users use it for most of their coding, not
-39.8%, and 21.7% never do, not 28.2%. Those are the furthest the shares can be off. And people named several domains
-for one organisation, 3.8 on average, but a row holds one, so its column is named one_of_the_orgs_rust_domains: the
-model reads a profile as "column: value", and must not take the one it sees for the only one.
+so nothing is corrected, and how far off the shares are is a guess. If those respondents are also 8.3% of the people
+asked about Rust at work, then 43.4% of users use it for most of their coding, not 39.8%, and 21.7% never do, not
+28.2%. If every one of them writes or manages software, they are 11.7% of the people asked, and it is 45.1% and 18.7%.
+And people named several domains for one organisation, 3.8 on average, but a row holds one, so its column is named
+one_of_the_orgs_rust_domains: the model reads a profile as "column: value", and must not take the one it sees for the
+only one.
 
 Usage: make_rust_developer_population.py [OUT.csv]   (default fixtures/grounding/rust_developer_population.csv; the
 .meta.json sidecar is written next to it)
