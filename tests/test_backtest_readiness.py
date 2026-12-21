@@ -3,6 +3,7 @@ review found, which would have wasted that run or misled the owner about it.
 
 Everything runs for real except the model: the scripted stand-in, wrapped where a test needs a failure."""
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -87,14 +88,16 @@ GATE = ("--predictors", "hybrid,single_call,base_rate", "--selfcheck-worlds", "2
 
 class Claude:
     """What the paid backend was asked. `bad` spoils one venture's calls of one role: (role, venture id, what comes
-    back), an exception to raise or the text of a reply."""
+    back), an exception to raise or the text of a reply; `only` keeps that to the calls of one model."""
 
     def __init__(self):
         self.asked: list[g.Request] = []
         self.bad: tuple[str, str, Exception | str] | None = None
+        self.only: str | None = None
 
     def spoilt(self, req: g.Request) -> bool:
-        return self.bad is not None and req.role == self.bad[0] and _room(self.bad[1]) in req.prompt
+        return (self.bad is not None and req.role == self.bad[0] and _room(self.bad[1]) in req.prompt
+                and self.only in (None, req.model))
 
 
 @pytest.fixture
@@ -227,6 +230,23 @@ def test_every_item_is_asked_on_the_panel_the_results_name(tmp_path, capsys, mon
     assert {json.loads(p.read_text())["grounding"]["source"] for p in reports} == {named}
 
 
+def test_a_panel_that_changes_between_the_check_and_the_first_call_is_refused(tmp_path, claude, real, monkeypatch):
+    panel, checks = tmp_path / "panel.csv", bt.preflight
+    for suffix in (".csv", ".meta.json"):
+        panel.with_suffix(suffix).write_bytes(RUST.with_suffix(suffix).read_bytes())
+
+    def then_swapped(*args):
+        found = checks(*args)
+        panel.write_bytes(DEMO.read_bytes())
+        return found
+
+    monkeypatch.setattr(bt, "preflight", then_swapped)
+    with pytest.raises(bt.BacktestError, match="changed while the backtest was starting"):
+        bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", grounding_path=panel,
+                                      selfcheck_worlds=0), g.ClaudeCLIBackend())
+    assert claude.asked == []
+
+
 @pytest.mark.parametrize("table, sidecar", [("name,region\nAna,EU\n", None), ("id,region\np1,EU\n", "not json"),
                                             ("id,region\np1,EU\n", '["a list"]')])
 def test_a_panel_that_cannot_be_read_is_refused_by_name(tmp_path, capsys, claude, real, table, sidecar):
@@ -321,6 +341,41 @@ def test_only_an_unusable_reply_is_asked_again_once_a_run_and_replays_stay_the_s
     assert run(f"recorded:{rec}") == run(f"record:{rec}", "--reask-unusable") == (0, 0, results)
 
 
+def test_a_call_that_fails_again_is_all_a_rerun_asks_and_the_good_plan_before_it_is_kept(tmp_path, capsys, claude, real):
+    """The planner's reply was replayed just before the worker call failed, and it was not the one to ask again."""
+    rec, venture = tmp_path / "r.jsonl", bt.load_frozen(real).split["dev"][0]
+    claude.bad = ("worker", venture, g.GatewayError("claude CLI error: overloaded"))
+    argv = ("--split", "dev", "--predictors", "hybrid,base_rate", "--grounding", RUST, "--backend", f"record:{rec}")
+    assert _evaluate(capsys, real, *argv)[0] == 0
+    held, claude.asked = rec.read_text(), []
+    assert _evaluate(capsys, real, *argv, "--reask-unusable")[0] == 0
+    assert {q.role for q in claude.asked} == {"worker"} and all(map(claude.spoilt, claude.asked))
+    assert rec.read_text() == held
+
+
+def test_a_persona_s_replayed_answer_is_never_the_one_to_ask_again(tmp_path):
+    """Workers run at once, so one's answer can be replayed after another's call failed. It is not what failed the
+    item."""
+    recording = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: g.Reply("as asked", 100, 10))
+    ask = {role: g.Request(role, g.PINNED[role], f"a {role} is asked") for role in g.PINNED}
+    for req in ask.values():
+        recording(req)
+    again = {role: bt._Reask(recording) for role in ask}
+    for role, backend in again.items():
+        assert backend(ask[role]).replayed
+    assert {role for role, backend in again.items() if backend.reject()} == {"planner", "baseline"}
+
+
+def test_a_failed_all_opus_prediction_does_not_stop_the_sealed_run(tmp_path, capsys, claude, real):
+    """The gate does not compare it. It is scored with the dev base rate and counted as a failure."""
+    claude.bad = ("worker", bt.load_frozen(real).split["test"][0], g.GatewayError("claude CLI error: overloaded"))
+    claude.only = g.PINNED["planner"]
+    rc, out, err = _evaluate(capsys, real, *GATE, "--predictors", "hybrid,all_opus,single_call,base_rate", "--split",
+                             "test", "--backend", f"record:{tmp_path / 'r.jsonl'}", "--grounding", RUST)
+    assert rc == 0 and _scorings(real) == ["opened", "scored"], err
+    assert {k: v["failures"] for k, v in _results(out)[0]["predictors"].items() if v["failures"]} == {"all_opus": 1}
+
+
 @pytest.mark.parametrize("backend", ["mock", "claude-cli", "recorded:"])
 def test_asking_again_needs_a_recording_that_can_ask(tmp_path, capsys, claude, real, backend):
     if backend == "recorded:":
@@ -372,6 +427,82 @@ def test_the_cap_still_stops_new_calls_after_any_number_of_replays():
     with pytest.raises(g.BudgetExceeded, match="backtest budget"):
         gw.call("planner", "p", system="s")
     assert len(held) == 4  # the seventh call was never made
+
+
+def test_replays_go_through_when_the_cap_has_no_room_for_a_new_call(tmp_path, capsys, claude, real):
+    """A rerun that had paid for the one failed call, and had only saved replies left, stopped as over its budget."""
+    argv = ("--split", "dev", "--predictors", "hybrid,single_call,base_rate", "--grounding", RUST, "--backend",
+            f"record:{tmp_path / 'r.jsonl'}")
+    claude.bad = ("planner", bt.load_frozen(real).split["dev"][0], "I would rather not plan this.")
+    assert _evaluate(capsys, real, *argv)[0] == 0
+    claude.bad, claude.asked = None, []
+    rc, out, err = _evaluate(capsys, real, *argv, "--reask-unusable")
+    assert rc == 0, err
+    new = claude.asked
+    paid = sum(json.loads(x)["usd"] for x in (_printed_path(out, "metrics:").parent / "cost" / "hybrid.jsonl")
+               .read_text().splitlines() if "replayed" not in json.loads(x))
+    (tmp_path / "r.jsonl").write_text("".join((tmp_path / "r.jsonl").read_text().splitlines(True)[:-len(new)]))
+    rc, _, err = _evaluate(capsys, real, *argv, "--reask-unusable", "--budget-usd-total", paid * 1.001)
+    assert rc == 0, err
+
+
+OVERLOADED = g.CallFailed("claude CLI error: overloaded", "error", g.billing_classes(g.Reply("", 100_000, 0)))  # $0.40
+
+
+def test_failed_calls_count_against_the_backtest_s_cap():
+    def fails(req):
+        raise OVERLOADED
+
+    spend = bt._Spend(1.0)
+    for _ in range(2):  # a gateway per item, as evaluate opens them
+        with pytest.raises(g.CallFailed):
+            spend.gateway(fails, 100.0, None).call("planner", "p", system="s")
+    assert spend.spent() == pytest.approx(0.80)
+    with pytest.raises(g.BudgetExceeded, match=r"backtest budget \$1\.00"):  # a third would make $1.20
+        spend.gateway(fails, 100.0, None).call("planner", "p", system="s")
+
+
+def test_an_outage_stops_the_backtest_after_three_calls_and_not_one_item_at_a_time(tmp_path, capsys, claude, real,
+                                                                                   monkeypatch):
+    inner = g.ClaudeCLIBackend
+
+    class Down(inner):
+        def __call__(self, req):
+            reply = super().__call__(req)
+            if req.role == "baseline":
+                raise OVERLOADED
+            return reply
+
+    monkeypatch.setattr(g, "ClaudeCLIBackend", Down)
+    rc, _, err = _evaluate(capsys, real, "--split", "dev", "--predictors", "single_call,base_rate", "--backend",
+                           "claude-cli")
+    assert rc == 3 and "3 baseline calls in a row failed" in err
+    assert sum(q.role == "baseline" for q in claude.asked) == 3
+
+
+def test_an_outage_in_the_last_item_keeps_the_sealed_test_closed(tmp_path, claude, real, monkeypatch):
+    """The gate does not compare all_opus, so its failed item alone would let the scoring go on. The single calls come
+    after it, and they are refused."""
+    last, under_way, enough = bt.load_frozen(real).split["test"][-1], [], threading.Event()
+    inner = g.ClaudeCLIBackend
+
+    class Down(inner):
+        def __call__(self, req):
+            if req.role == "worker" and req.model == g.PINNED["planner"] and _room(last) in req.prompt:
+                under_way.append(req)  # three of them, before the first one's failure ends the item
+                if len(under_way) >= g.MAX_FAILURES:
+                    enough.set()
+                assert enough.wait(30)
+                raise OVERLOADED
+            return super().__call__(req)
+
+    monkeypatch.setattr(g, "ClaudeCLIBackend", Down)
+    cfg = bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="test", grounding_path=RUST, per_segment=4,
+                            controls=False, scorer="hashing", backend_name="claude-cli", selfcheck_worlds=20,
+                            selfcheck_fpr_worlds=1000)
+    with pytest.raises(g.BudgetExceeded, match="calls in a row failed"):
+        bt.evaluate(cfg, g.ClaudeCLIBackend())
+    assert _scorings(real) == []
 
 
 def test_the_probe_replays_under_any_cap_too(tmp_path, capsys, claude, real):
@@ -426,6 +557,18 @@ def test_a_dev_split_ranked_the_wrong_way_moves_brier_but_not_auroc_or_spearman(
             ahead = got[metric] - m["predictors"][base][metric]["value"]
             assert m["comparisons"][base][metric]["diff"] == pytest.approx(ahead, abs=2e-6)
     assert ("hybrid: on the dev split higher swarm scores went with failure" in page) is not dev_agrees
+
+
+def test_every_comparison_orders_a_swarm_by_its_own_scores_and_brier_by_its_probabilities():
+    y = [0, 0, 0, 1, 1, 1]
+    turned = {"hybrid": [.9, .8, .7, .3, .2, .1], "all_opus": [.9, .8, .2, .7, .3, .1]}  # what a negative slope gives
+    ranks = {k: [1 - p for p in v] for k, v in turned.items()}
+    got = bt.score_predictors(turned, y, n_boot=200, ranks=ranks)["comparisons"]["all_opus"]
+    for metric in ("auroc", "spearman"):
+        ahead = getattr(stats, metric)
+        assert got[metric]["diff"] == pytest.approx(ahead(ranks["hybrid"], y) - ahead(ranks["all_opus"], y), abs=1e-6)
+    loss = {k: sum((p - o) ** 2 for p, o in zip(v, y)) / len(y) for k, v in turned.items()}
+    assert got["brier"]["diff"] == pytest.approx(loss["all_opus"] - loss["hybrid"], abs=1e-6)
 
 
 # ---------------------------------------------------------------- the table the owner reads keeps its intervals

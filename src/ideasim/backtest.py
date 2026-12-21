@@ -542,11 +542,14 @@ class _Spend:
     and model would cross it. The backtest stops at the cap, overshooting by at most the calls already in flight (one
     when calls are sequential; up to run.RunConfig.max_workers during a swarm run).
 
-    The cap is on money, so a reply replayed from a recording costs nothing against it, while each gateway still
-    prices it: the results say what an item costs to ask, and the hybrid is compared with the all-Opus swarm on that."""
+    The cap is on money, so a reply replayed from a recording costs nothing against it and is never refused, while each
+    gateway still prices it: the results say what an item costs to ask, and the hybrid is compared with the all-Opus
+    swarm on that. A failed call was started, so it counts. `failures` is shared by every gateway: an outage stops the
+    backtest, not one item after another."""
 
     def __init__(self, total_usd: float):
         self.total = total_usd
+        self.failures = gw_mod.Failures()
         self._spent = 0.0
         self._last: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
@@ -555,28 +558,37 @@ class _Spend:
         return self._spent
 
     def _capped(self, backend):
+        held = getattr(backend, "holds", lambda req: False)
+
         def call(req: gw_mod.Request) -> gw_mod.Reply:
+            key = req.role, req.model
             with self._lock:
-                est = self._last.get((req.role, req.model), 0.0)
-                if self._spent >= self.total or self._spent + est > self.total + 1e-12:
+                last = self._last.get(key, 0.0)
+                if not held(req) and (self._spent >= self.total or self._spent + last > self.total + 1e-12):
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
                                                 f"(spent ${self._spent:.4f})")
-            reply = backend(req)
-            if reply.replayed:
-                return reply
-            usd = gw_mod.Gateway.reply_cost(req.model, reply)  # each billing class at its own rate
-            with self._lock:
-                self._spent += usd
-                self._last[(req.role, req.model)] = usd
+            try:
+                reply = backend(req)
+                if reply.replayed:
+                    return reply
+                usd = gw_mod.Gateway.reply_cost(req.model, reply)  # each billing class at its own rate
+            except gw_mod.CallFailed as e:
+                usd = float(gw_mod.failed_cost(req, e, last)[1])
+                self._charge(key, usd, max(last, usd))  # a cheap failure says nothing about what the next call costs
+                raise
+            self._charge(key, usd, usd)
             return reply
         return call
 
+    def _charge(self, key: tuple[str, str], usd: float, last: float) -> None:
+        with self._lock:
+            self._spent += usd
+            self._last[key] = last
+
     def gateway(self, backend, per_run_usd: float, log_path: Path | None, pins: dict | None = None,
                 efforts: dict | None = None) -> gw_mod.Gateway:
-        if self._spent >= self.total:
-            raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent")
         return gw_mod.Gateway(backend=self._capped(backend), budget=gw_mod.Budget(usd=per_run_usd), log_path=log_path,
-                              pins=pins, efforts=efforts)
+                              pins=pins, efforts=efforts, failures=self.failures)
 
 
 class _Reask:
@@ -594,12 +606,14 @@ class _Reask:
         self._last: tuple[gw_mod.Request, gw_mod.Reply] | None = None  # None while a call is out, and after an error
         self._again: set[str] = set()
 
+    def holds(self, req: gw_mod.Request) -> bool:
+        return req.key() not in self._again and self.recording.holds(req)
+
     def __call__(self, req: gw_mod.Request) -> gw_mod.Reply:
         self._last = None
         if req.key() in self._again:
             self._again.discard(req.key())
-            reply = self.recording.fallback(req)
-            self.recording.record(req, reply)
+            reply = self.recording.ask(req)
         else:
             reply = self.recording(req)
         self._last = req, reply

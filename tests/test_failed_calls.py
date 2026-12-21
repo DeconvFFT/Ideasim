@@ -28,6 +28,7 @@ def _says(tin=1000, tout=100, error=False, **extra) -> str:
 ERROR = _says(100_000, 0, error=True)  # $0.40 on Opus 5.5
 HANGS = "exec sleep 20"
 GARBAGE = "echo 'Segmentation fault'"
+DEEP = "head -c 200000 /dev/zero | tr '\\0' '['"  # nests past what Python's json reads
 
 
 class Claude:
@@ -82,8 +83,10 @@ def test_error_replies_are_logged_at_the_usage_they_report_and_stop_at_the_cap(t
     (HANGS, "timeout"), (GARBAGE, "unreadable"), ("exit 97", "unreadable"), ("echo '[1, 2]'", "unreadable"),
     ("printf '\\377\\376'", "unreadable"), (_says(usage=None), "unreadable"),
     (_says(usage={"input_tokens": "many"}), "unreadable"), (_says(-5), "unreadable"),
-    (_says(error=True, usage=None), "error"),
-], ids=["hangs", "not-json", "dies", "not-an-object", "not-text", "no-usage", "bad-usage", "negative", "bare-error"])
+    (_says(error=True, usage=None), "error"), (DEEP, "unreadable"), (_says(usage={"input_tokens": 1e999}), "unreadable"),
+    (_says(usage=None) + "; exit 3", "error"),
+], ids=["hangs", "not-json", "dies", "not-an-object", "not-text", "no-usage", "bad-usage", "negative", "bare-error",
+        "too-deep", "endless", "exit-code"])
 def test_a_call_whose_cost_is_unknown_is_logged_as_such_and_charged_a_high_estimate(tmp_path, step, kind):
     claude, gw = _gw(tmp_path, step, timeout=2 if step == HANGS else 20)
     _fail(gw, prompt="p" * 3999)
@@ -93,6 +96,19 @@ def test_a_call_whose_cost_is_unknown_is_logged_as_such_and_charged_a_high_estim
     # output cap of 32,000 tokens at $20 a million.
     assert row["usd"] == gw.spent_usd == pytest.approx((4_000 * 4 + 32_000 * 20) / 1e6)
     assert gw.spent_tokens == 36_000
+
+
+def test_a_reply_from_a_program_that_exits_with_an_error_is_not_used(tmp_path):
+    _, gw = _gw(tmp_path, _says(100_000, 0) + "; exit 3")
+    _fail(gw)
+    (row,) = _rows(tmp_path)
+    assert (row["failed"], row["usd"]) == ("error", pytest.approx(0.40)) and "cost_unknown" not in row
+
+
+def test_the_estimate_counts_bytes_because_one_character_can_be_several_tokens(tmp_path):
+    _, gw = _gw(tmp_path, GARBAGE)
+    _fail(gw, prompt="\u8ab0" * 333)  # 999 bytes, and the system prompt's one
+    assert _rows(tmp_path)[0]["input_tokens"] == 1_000
 
 
 def test_an_unknown_cost_is_charged_at_no_less_than_the_role_s_last_cost(tmp_path):
@@ -137,6 +153,31 @@ def test_the_log_of_a_failed_call_holds_none_of_the_error_s_text(tmp_path):
     _, gw = _gw(tmp_path, _says(error=True, result="API Error: could not read PERSONA WORDS"))
     _fail(gw, "worker")
     assert "PERSONA" not in (tmp_path / "cost.jsonl").read_text()
+
+
+# --- replies that cannot be saved -----------------------------------------------------------------------------------
+
+def test_nothing_is_asked_when_the_recording_cannot_be_written(tmp_path):
+    (tmp_path / "a-file").write_text("")
+    claude = Claude(tmp_path, _says())
+    gw = g.Gateway(backend=g.RecordedBackend(tmp_path / "a-file" / "r.jsonl", fallback=claude.backend),
+                   log_path=tmp_path / "cost.jsonl")
+    with pytest.raises(g.GatewayError, match="cannot be written.*Nothing was asked"):
+        gw.call("planner", "p", system="s")
+    assert claude.calls() == 0 and _rows(tmp_path) == []
+
+
+def test_a_paid_reply_that_could_not_be_saved_is_logged_and_charged(tmp_path, monkeypatch):
+    """The disk fills up between the check and the write."""
+    def full(*a):
+        raise OSError(28, "No space left on device")
+
+    rec = g.RecordedBackend(tmp_path / "r.jsonl", fallback=Claude(tmp_path, _says(100_000, 0)).backend)
+    monkeypatch.setattr(rec, "record", full)
+    gw = g.Gateway(backend=rec, log_path=tmp_path / "cost.jsonl")
+    _fail(gw)
+    (row,) = _rows(tmp_path)
+    assert (row["failed"], row["usd"], gw.spent_usd) == ("unsaved", pytest.approx(0.40), pytest.approx(0.40))
 
 
 # --- a run of failures stops the run --------------------------------------------------------------------------------
@@ -294,7 +335,8 @@ def test_the_owner_s_run_that_fails_at_the_first_call_leaves_that_call_in_its_co
     program.mkdir()
     claude = Claude(program, ERROR)
     monkeypatch.setenv("PATH", f"{program}{os.pathsep}{os.environ['PATH']}")
-    rc = cli.main(["run", str(IDEA), "--backend", "claude-cli", "--out", str(tmp_path / "out"), "--budget-usd", "1"])
+    rc = cli.main(["run", str(IDEA), "--backend", "claude-cli", "--spend-ok", "--out", str(tmp_path / "out"),
+                   "--budget-usd", "1"])
     err = capsys.readouterr().err
     assert rc == 5 and "stopped: claude CLI error: API Error: 529 overloaded" in err and claude.calls() == 1
     (row,) = _rows(tmp_path / "out")

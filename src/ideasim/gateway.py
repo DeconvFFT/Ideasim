@@ -7,8 +7,8 @@ list rate (PRICES), so the notional USD and the USD budget cap tell a cache read
 also holds the seconds the backend took, for per-role call times (scripts/model_check.py).
 
 Every call that was started is logged and counts against the budget, also one that fails (CallFailed): at the usage the
-backend reported, or, when nothing says what it used (a timeout, output that cannot be read), at an estimate that errs
-high (failed_cost), and its row then says cost_unknown. MAX_FAILURES of one role in a row stop the run (Failures).
+backend reported, or, when nothing says what it used (a timeout, output that cannot be read), at the price of one full
+turn (failed_cost), and its row then says cost_unknown. MAX_FAILURES of one role in a row stop the run (Failures).
 
 Backends:
 
@@ -148,7 +148,7 @@ class CallFailed(GatewayError):
     """A model call that was started and gave no reply that can be used, so it may have cost something. A backend
     raises any other error only when it started no call. `usage` (billing_classes) is what the backend reported that
     the call used, or None when nothing it said can be counted. `kind` is what the cost log keeps ("error", "timeout",
-    "unreadable" or "interrupted"), because the message can quote text the log must not hold."""
+    "unreadable", "unsaved" or "interrupted"), because the message can quote text the log must not hold."""
 
     def __init__(self, message: str, kind: str, usage: dict[str, int] | None = None):
         super().__init__(message)
@@ -161,7 +161,7 @@ class RepeatedFailures(BudgetExceeded):
     every caller obeys: a backtest ends on it, where after another GatewayError it goes on to pay for its next item."""
 
 
-MAX_FAILURES = 3  # a run ends at its first failed call in any case; this ends the calls queued behind it, or a backtest
+MAX_FAILURES = 3  # one run ends at its first failed call anyway; a backtest goes on to its next item, until this many
 
 
 class Failures:
@@ -409,10 +409,12 @@ def price(model: str, usage: dict[str, int]) -> Fraction:
 
 def failed_cost(req: Request, err: CallFailed, last_usd: float = 0.0,
                 rate: Callable[[str, dict[str, int]], Fraction] = price) -> tuple[dict[str, int], Fraction]:
-    """The usage and USD a cap is charged for a failed call: what the backend reported it used, else an estimate that
-    errs high. The estimate counts each byte of the prompts as a token (no token is shorter) and a reply that fills
-    its output cap, and is never below last_usd, the last cost of the same role and model. That last cost is not used
-    alone: a call that hung ran longer than the ones that answered. For anything that keeps a cap of its own."""
+    """The usage and USD a cap is charged for a failed call: what the backend reported it used, else an estimate of one
+    full turn: each byte of the prompts as a token (no token is shorter) and a reply that fills its output cap. It is
+    never below last_usd, the last cost of the same role and model, which is not used alone: a call that hung ran
+    longer than the ones that answered. The claude program can go on for up to four turns once a reply fills its cap
+    (notes/slices/gateway-cli-cap.md), so a call that hung there can have cost more than this; MAX_FAILURES bounds how
+    often. For anything that keeps a cap of its own."""
     if err.usage is not None:
         return err.usage, rate(req.model, err.usage)
     usage = billing_classes(Reply("", len((req.system + req.prompt).encode()), req.max_tokens))
@@ -457,7 +459,8 @@ class ScriptedBackend:
 
 
 class RecordedBackend:
-    """Replays recorded replies. `record` appends one; a miss raises MissingRecording (never calls out)."""
+    """Replays recorded replies. `record` appends one; a miss raises MissingRecording, or asks `fallback` and records
+    its reply when there is one (ask)."""
 
     def __init__(self, path: Path, fallback: Backend | None = None):
         self.path = Path(path)
@@ -480,14 +483,32 @@ class RecordedBackend:
         with self.path.open("a") as f:
             f.write(json.dumps(row, sort_keys=True) + "\n")
 
+    def holds(self, req: Request) -> bool:
+        """Whether this request would be answered from the recording, which costs nothing."""
+        return req.key() in self._rows
+
+    def ask(self, req: Request) -> Reply:
+        """A new reply from the fallback, recorded. The file is tried first, so nothing is paid for a reply that could
+        not be saved; if it still cannot be when the reply is there, the call was paid for and is a CallFailed."""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.open("a").close()
+        except OSError as e:
+            raise GatewayError(f"the recording {self.path} cannot be written ({e.strerror}). Nothing was asked") from e
+        reply = self.fallback(req)
+        try:
+            self.record(req, reply)
+        except OSError as e:
+            raise CallFailed(f"the reply could not be saved in {self.path} ({e.strerror})", "unsaved",
+                             billing_classes(reply)) from e
+        return reply
+
     def __call__(self, req: Request) -> Reply:
         row = self._rows.get(req.key())
         if row is None:
             if self.fallback is None:
                 raise MissingRecording(f"no recording for role={req.role} key={req.key()[:12]}")
-            reply = self.fallback(req)
-            self.record(req, reply)
-            return reply
+            return self.ask(req)
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
                      row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
