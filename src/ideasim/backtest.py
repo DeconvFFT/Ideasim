@@ -50,8 +50,9 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import NormalDist
 from urllib.parse import urlparse
@@ -1413,6 +1414,7 @@ class BacktestConfig:
     split: str = "validation"
     grounding_path: Path = DEFAULT_GROUNDING
     backend_name: str = "unknown"  # who answers, as the results name it (cli.backend_label)
+    paid: bool = True  # whether the backend spends money; a caller that does not say is held to the paid run's rules
     seed: int = 0
     per_segment: int = 4
     controls: bool = True
@@ -1628,22 +1630,51 @@ def panel_info(path: Path) -> dict:
     """The panel a backtest asks, as its results name it. Raises BacktestError if the table cannot be read."""
     try:
         table = plan_mod.Grounding.load(path)
-    except (plan_mod.PlanError, ValueError) as e:
+    except (plan_mod.PlanError, ValueError, AttributeError) as e:  # AttributeError: a sidecar that is not an object
         raise BacktestError(f"cannot read the panel {path}: {e}") from e
     return {"source": table.source, "fidelity": table.fidelity, "rows": len(table.rows),
             "sha256": _sha(Path(path).read_bytes())}
 
 
-def evaluate(cfg: BacktestConfig, backend) -> dict:
-    """Score one split. Writes predictions.jsonl, leakage.jsonl, metrics.json and metrics.md to cfg.out_dir and
-    returns the metrics. The sealed test refuses a second scoring unless cfg.force_reason is given, and on a real set
-    it refuses a first scoring whose gate is closed by construction (closed_by_construction), before any model call.
+def panel_problem(path: Path) -> str | None:
+    """Why this panel cannot stand for real customers: it is made up, or it does not say what it is. The label is read
+    from the sidecar itself, because Grounding.load fills in "demographic-only" when there is none, and a made-up table
+    copied without its sidecar then looks like one drawn from real people."""
+    path, sidecar = Path(path), Path(path).with_suffix(".meta.json")
+    label = json.loads(sidecar.read_text()).get("fidelity") if sidecar.exists() else None
+    if not isinstance(label, str) or not label.strip():
+        return (f"{path.name} does not say what it is: " +
+                (f"{sidecar.name} next to it gives no fidelity" if sidecar.exists() else
+                 f"{sidecar.name} is missing next to it") +
+                ". Put its .meta.json back (copy both files together), or pass --grounding with a table that has one")
+    if label.strip().lower().startswith("synthetic"):
+        return (f"{path.name} is a made-up panel, so its answers say nothing about real customers. Pass --grounding "
+                "with a table of the people the ventures were for")
+    return None
 
-    Order matters for the sealed test. Every model call (probe and predictors) and the self-check come first; they
-    read no sealed label beyond the probe's answer check and the class counts, so a budget stop, an error or a kill
-    there leaves the ledger untouched. Then the ledger opens, predictions are compared with the labels, the outputs are
-    written, and the ledger records the scoring. An error after the ledger opens but before any output is written is
-    recorded as an abort and does not count as a scoring."""
+
+def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
+    """The panel the swarm is asked on: a copy in the run's own folder, taken before the first call. A run lasts hours
+    and reads its table once per item, so a file edited or swapped meanwhile would split the items between two panels
+    while the results named one. Raises BacktestError if the file has changed since it was checked."""
+    path, kept = Path(path), out / "panel" / Path(path).name
+    kept.parent.mkdir(exist_ok=True)
+    for src, dst in ((path, kept), (path.with_suffix(".meta.json"), kept.with_suffix(".meta.json"))):
+        if src.exists():
+            shutil.copyfile(src, dst)
+        else:
+            dst.unlink(missing_ok=True)
+    if panel_info(kept) != checked:
+        raise BacktestError(f"the panel {path} changed while the backtest was starting. Nothing was asked: run it "
+                            "again")
+    return kept
+
+
+def preflight(cfg: BacktestConfig) -> tuple[FrozenSet, Ledger, dict | None]:
+    """Everything that can refuse a backtest before it costs or writes anything: the configuration, the frozen set, its
+    ledger, who would answer, and which panel would be asked. Returns the set, its ledger and the panel (None when no
+    swarm is asked, since only a swarm asks one). evaluate starts here, so a script is held to the same refusals as the
+    command; the command also calls it before it makes the output folder."""
     if cfg.split not in SPLITS:
         raise BacktestError(f"split must be one of {SPLITS}")
     unknown = sorted(set(cfg.predictors) - set(PREDICTORS))
@@ -1656,7 +1687,8 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     if cfg.ledger_path is not None and Path(cfg.ledger_path).resolve() != ledger.path.resolve():
         raise BacktestError(f"the sealed-test ledger is {LEDGER_NAME} next to the set, started at freeze; another "
                             "ledger path would let the sealed test be scored again")
-    if cfg.split == "test":
+    sealed = cfg.split == "test"
+    if sealed:
         ledger.check(fs.split["test"], cfg.force_reason)
         why = closed_by_construction(cfg.predictors, cfg.selfcheck_worlds)
         if why and not fs.synthetic and not Ledger._prior(ledger.entries(), fs.split["test"]):
@@ -1664,9 +1696,36 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                 "closed by construction (" + "; ".join(why) + "). The sealed test scores once, and a "
                                 "forced re-score cannot open the gate, so score it with a configuration whose gate "
                                 "can open")
+    if sealed and not fs.synthetic and cfg.backend_name in ("mock", "unknown"):
+        raise BacktestError("the sealed test was not opened. It holds real ventures and is scored once, and " +
+                            ("the mock is a scripted stand-in, not a model. Rehearse with --split dev or --split "
+                             "validation" if cfg.backend_name == "mock" else
+                             "nothing says which backend would answer. Set backend_name in BacktestConfig"))
+    if not any(p in SWARMS for p in cfg.predictors):
+        return fs, ledger, None
     panel = panel_info(cfg.grounding_path)
+    if not fs.synthetic and (sealed or cfg.paid) and (problem := panel_problem(cfg.grounding_path)):
+        kept_safe = "the sealed test was not opened" if sealed else "nothing was asked and nothing was spent"
+        raise BacktestError(f"{kept_safe}. {fs.name} holds real ventures, and {problem}")
+    return fs, ledger, panel
+
+
+def evaluate(cfg: BacktestConfig, backend) -> dict:
+    """Score one split. Writes predictions.jsonl, leakage.jsonl, metrics.json and metrics.md to cfg.out_dir and
+    returns the metrics. preflight refuses first, before any model call: a second scoring of the sealed test unless
+    cfg.force_reason is given and, on a real set, a first scoring whose gate is closed by construction
+    (closed_by_construction), a sealed scoring by the mock, and a paid or sealed run on a made-up or unlabelled panel.
+
+    Order matters for the sealed test. Every model call (probe and predictors) and the self-check come first; they
+    read no sealed label beyond the probe's answer check and the class counts, so a budget stop, an error or a kill
+    there leaves the ledger untouched. Then the ledger opens, predictions are compared with the labels, the outputs are
+    written, and the ledger records the scoring. An error after the ledger opens but before any output is written is
+    recorded as an abort and does not count as a scoring."""
+    fs, ledger, panel = preflight(cfg)
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if panel:
+        cfg = replace(cfg, grounding_path=_keep_panel(cfg.grounding_path, out, panel))
     spend = _Spend(cfg.budget_usd_total)
 
     dev = [fs.by_id[i] for i in fs.split["dev"]]
@@ -1855,7 +1914,8 @@ def render_md(m: dict) -> str:
           f"Set fingerprint `{m['set']['fingerprint'][:16]}`, {it['scored']} items scored ({it['n_pos']} reached the "
           f"outcome, {it['n_neg']} did not), {it['dev']} dev items for calibration, {len(it['dropped_leakage'])} "
           f"dropped by the leakage probe. Seed {m['seed']}, {m['n_boot']} bootstrap resamples.", "",
-          f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}.", "",
+          f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}." if m["panel"] else
+          "Panel: none asked, since no swarm was scored.", "",
           f"Backend: {m['backend']}." + (" A scripted stand-in answered, not a model, so these numbers test the "
                                          "harness only." if m["backend"] == "mock" else ""), "",
           "## Metrics (95% CIs)", "",

@@ -28,6 +28,7 @@ import hashlib
 import json
 import sys
 import traceback
+from dataclasses import replace
 from pathlib import Path
 
 from . import egress
@@ -303,19 +304,16 @@ def _bt_probe(args, bt) -> int:
 
 def _bt_evaluate(args, bt) -> int:
     d, backend = Path(args.set_dir), make_backend(args.backend, args.spend_ok)
-    paid = spends(args.backend)
-    if paid and bt.panel_info(args.grounding)["fidelity"] == "synthetic-fixture" and not bt.load_frozen(d).synthetic:
-        raise bt.BacktestError(f"nothing was spent: {d.name} holds real ventures, and {Path(args.grounding).name} is "
-                               "a made-up panel. Pass --grounding with a table of the people the ventures were for")
+    cfg = bt.BacktestConfig(set_dir=d, out_dir=Path(args.out), split=args.split, grounding_path=Path(args.grounding),
+                            backend_name=backend_label(args.backend, False), paid=spends(args.backend), seed=args.seed,
+                            per_segment=args.per_segment, controls=not args.no_controls,
+                            budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
+                            force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
+                            selfcheck_worlds=args.selfcheck_worlds, selfcheck_fpr_worlds=args.selfcheck_fpr_worlds,
+                            efforts=dict(args.effort or []) or None)
+    bt.preflight(cfg)
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
-        cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
-                                backend_name=backend_label(args.backend, False), seed=args.seed,
-                                per_segment=args.per_segment, controls=not args.no_controls,
-                                budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
-                                force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
-                                selfcheck_worlds=args.selfcheck_worlds,
-                                selfcheck_fpr_worlds=args.selfcheck_fpr_worlds, efforts=dict(args.effort or []) or None)
-        m = bt.evaluate(cfg, backend)
+        m = bt.evaluate(replace(cfg, out_dir=out), backend)
     print(m["gate"]["words"])
     print(f"metrics: {out / 'metrics.md'}")
     return 0
