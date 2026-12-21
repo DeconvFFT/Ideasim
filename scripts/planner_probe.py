@@ -4,9 +4,10 @@ Pre-declared pass rule: the old fixture (pocket-bookkeeper on demo_population, w
 unfair) gives at least one blocker on every seed, and the model check's task (solo-bookkeeping on its own population)
 gives no blocker on any seed. Caveats are allowed on both. Prints one JSON object; exits 0 only if the rule holds.
 
-    .venv/bin/python scripts/planner_probe.py runs/model-check/o20 [--backend record:<file>] [--seeds 0 1 2]
+    .venv/bin/python scripts/planner_probe.py runs/model-check/o20 --spend-ok [--backend record:<file>] [--seeds 0 1 2]
 
-The default backend records every call to OUT/planner.rec.jsonl, so a second run replays for free."""
+The default backend calls the real model on the owner's subscription, so it needs --spend-ok. It records every call to
+OUT/planner.rec.jsonl, so a second run replays for free."""
 import argparse
 import json
 import sys
@@ -41,12 +42,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out", type=Path)
     ap.add_argument("--backend", help="default: record:OUT/planner.rec.jsonl")
+    ap.add_argument("--spend-ok", action="store_true", help="allow a backend that uses your Claude subscription")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--budget-usd", type=float, default=1.0)
     a = ap.parse_args(argv)
+    try:
+        backend = cli.make_backend(a.backend or f"record:{a.out / 'planner.rec.jsonl'}", a.spend_ok)
+    except cli.SpendRefused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     a.out.mkdir(parents=True, exist_ok=True)
-    gw = g.Gateway(backend=cli.make_backend(a.backend or f"record:{a.out / 'planner.rec.jsonl'}"),
-                   budget=g.Budget(usd=a.budget_usd), log_path=a.out / "planner.cost.jsonl")
+    gw = g.Gateway(backend=backend, budget=g.Budget(usd=a.budget_usd), log_path=a.out / "planner.cost.jsonl")
     jobs = [(t, s) for t in TASKS for s in a.seeds]
     with ThreadPoolExecutor(len(jobs)) as ex:
         rows = list(ex.map(lambda job: probe(gw, *job), jobs))

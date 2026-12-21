@@ -21,6 +21,7 @@ from ideasim import backtest as bt, egress, gateway as g, sim, stats
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "fixtures" / "backtest" / "synthetic-v1"
 POP = ROOT / "fixtures" / "grounding" / "demo_population.csv"
+RUST = POP.with_name("rust_developer_population.csv")
 COVER = (0.915, 0.985)
 FPR = (0.07, 0.13)
 
@@ -1069,8 +1070,9 @@ def _real_copy(src: Path, tmp: Path) -> Path:
 
 
 def _real_cfg(sd: Path, out: Path, **kw) -> bt.BacktestConfig:
-    base = dict(split="test", predictors=("hybrid", "single_call", "base_rate"), selfcheck_worlds=20,
-                selfcheck_fpr_worlds=1000)
+    """A real set is scored by a real model on a panel that says who it stands for; Spy stands in for the model."""
+    base = dict(split="test", grounding_path=RUST, backend_name="claude-cli",
+                predictors=("hybrid", "single_call", "base_rate"), selfcheck_worlds=20, selfcheck_fpr_worlds=1000)
     base.update(kw)
     return _cfg(sd, out, **base)
 
@@ -1172,12 +1174,12 @@ def test_e2e_a_failure_once_outputs_exist_still_counts_as_the_scoring(real_froze
 def test_e2e_an_imputed_failure_closes_the_gate(real_frozen, tmp_path):
     sd = _real_copy(real_frozen, tmp_path)
     fs = bt.load_frozen(sd)
-    bad = fs.split["test"][0]
-    m = bt.evaluate(_real_cfg(sd, tmp_path / "o"), _flat_spy(bad_id=bad))  # 70 is refused, not read as 70%
+    bad = fs.split["dev"][0]
+    m = bt.evaluate(_real_cfg(sd, tmp_path / "o", split="dev"), _flat_spy(bad_id=bad))  # 70 is refused, not read as 70%
     assert m["cost"]["single_call"]["failures"] == 1
     assert m["predictors"]["single_call"]["failures"] == 1
     failing = [c["name"] for c in m["gate"]["checks"] if not c["passed"]]
-    assert failing == ["no_failures"], m["gate"]["words"]
+    assert failing == ["sealed_test", "no_failures"], m["gate"]["words"]
     assert m["m6_gate"] is False and "failed" in m["gate"]["words"]
     preds = [json.loads(x) for x in (tmp_path / "o" / "predictions.jsonl").read_text().splitlines()]
     row = next(p for p in preds if p["predictor"] == "single_call" and p["id"] == bad)
@@ -1186,7 +1188,7 @@ def test_e2e_an_imputed_failure_closes_the_gate(real_frozen, tmp_path):
 
 def test_e2e_a_failed_hybrid_run_is_imputed_and_closes_the_gate(real_frozen, tmp_path, monkeypatch):
     sd = _real_copy(real_frozen, tmp_path)
-    bad = bt.load_frozen(sd).split["test"][1]
+    bad = bt.load_frozen(sd).split["dev"][1]
     real = bt.run_mod.run
 
     def run(rc, gw):  # the swarm fails on one scored item, as a gateway error would make it
@@ -1195,9 +1197,10 @@ def test_e2e_a_failed_hybrid_run_is_imputed_and_closes_the_gate(real_frozen, tmp
         return real(rc, gw)
 
     monkeypatch.setattr(bt.run_mod, "run", run)
-    m = bt.evaluate(_real_cfg(sd, tmp_path / "o"), _flat_spy())
+    m = bt.evaluate(_real_cfg(sd, tmp_path / "o", split="dev"), _flat_spy())
     assert m["predictors"]["hybrid"]["failures"] == 1
-    assert [c["name"] for c in m["gate"]["checks"] if not c["passed"]] == ["no_failures"], m["gate"]["words"]
+    failing = [c["name"] for c in m["gate"]["checks"] if not c["passed"]]
+    assert failing == ["sealed_test", "no_failures"], m["gate"]["words"]
     assert m["m6_gate"] is False and "hybrid 1" in m["gate"]["words"]
 
 

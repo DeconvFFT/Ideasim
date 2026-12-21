@@ -34,8 +34,10 @@ def _evaluate(monkeypatch, tmp_path, d, backend, *grounding) -> tuple[int, list]
     """The real CLI; only the Claude call is mocked."""
     asked = []
     mock = sim.MockSim()
-    monkeypatch.setattr(cli, "make_backend", lambda spec: lambda req: (asked.append(req), mock(req))[1])
-    argv = ["backtest", "evaluate", str(d), "--backend", backend, "--out", str(tmp_path / "out"), *FLAGS, *grounding]
+    monkeypatch.setattr(cli, "make_backend", lambda spec, spend_ok=False:
+                        lambda req: (asked.append(req), mock(req))[1])
+    argv = ["backtest", "evaluate", str(d), "--backend", backend, "--spend-ok", "--out", str(tmp_path / "out"),
+            *FLAGS, *grounding]
     return cli.main(argv), asked
 
 

@@ -7,7 +7,8 @@ change refuses to run. Before scoring, a leakage probe asks every model that rea
 the outcome; items it names correctly are dropped, with the reason recorded. Five predictors then score the chosen
 split: the hybrid swarm (ideasim.run.run as shipped), the all-Opus swarm (same code, every role pinned to the planner
 model through the gateway's pins override), one frontier call on the brief, the dev category base rate, and seeded
-random. Swarm scores become probabilities by Platt scaling fitted on dev only.
+random. Swarm scores become probabilities by Platt scaling fitted on dev only; AUROC and Spearman keep the swarm's own
+order even when that fit would turn it round (swarm_order).
 
 The sealed test may be scored once. A hash-chained ledger next to the set, started at freeze, enforces it, and a forced
 re-score needs a written reason that is logged and closes the gate. Every model call happens before the ledger opens,
@@ -50,8 +51,9 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import NormalDist
 from urllib.parse import urlparse
@@ -538,17 +540,19 @@ class _Spend:
     The backend is wrapped so every call, from any gateway, is checked against the shared total before it is made,
     the same way a Gateway checks its own cap: refuse once the total is spent, or when the last call of the same role
     and model would cross it. The backtest stops at the cap, overshooting by at most the calls already in flight (one
-    when calls are sequential; up to run.RunConfig.max_workers during a swarm run)."""
+    when calls are sequential; up to run.RunConfig.max_workers during a swarm run).
+
+    The cap is on money, so a reply replayed from a recording costs nothing against it, while each gateway still
+    prices it: the results say what an item costs to ask, and the hybrid is compared with the all-Opus swarm on that."""
 
     def __init__(self, total_usd: float):
         self.total = total_usd
-        self.gateways: list[gw_mod.Gateway] = []
         self._spent = 0.0
         self._last: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
     def spent(self) -> float:
-        return sum(g.spent_usd for g in self.gateways)
+        return self._spent
 
     def _capped(self, backend):
         def call(req: gw_mod.Request) -> gw_mod.Reply:
@@ -558,6 +562,8 @@ class _Spend:
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
                                                 f"(spent ${self._spent:.4f})")
             reply = backend(req)
+            if reply.replayed:
+                return reply
             usd = gw_mod.Gateway.reply_cost(req.model, reply)  # each billing class at its own rate
             with self._lock:
                 self._spent += usd
@@ -567,13 +573,53 @@ class _Spend:
 
     def gateway(self, backend, per_run_usd: float, log_path: Path | None, pins: dict | None = None,
                 efforts: dict | None = None) -> gw_mod.Gateway:
-        left = self.total - self._spent
-        if left <= 0:
+        if self._spent >= self.total:
             raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent")
-        g = gw_mod.Gateway(backend=self._capped(backend), budget=gw_mod.Budget(usd=min(per_run_usd, left)),
-                           log_path=log_path, pins=pins, efforts=efforts)
-        self.gateways.append(g)
-        return g
+        return gw_mod.Gateway(backend=self._capped(backend), budget=gw_mod.Budget(usd=per_run_usd), log_path=log_path,
+                              pins=pins, efforts=efforts)
+
+
+class _Reask:
+    """A recording that asks again for a reply the run could not use. Such a reply is recorded like any other (a plan
+    that does not hold together, a single call with no number), so a rerun would meet it again for ever.
+
+    A replayed reply that failed its item is asked for once more in a run, through the recording, so the new reply
+    takes its place in later replays and the old one stays in the file. A reply is judged unusable by its shape alone,
+    before any label is read, so asking again cannot favour an outcome."""
+
+    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; a persona may answer anything
+
+    def __init__(self, recording: gw_mod.RecordedBackend):
+        self.recording = recording
+        self._last: tuple[gw_mod.Request, gw_mod.Reply] | None = None  # None while a call is out, and after an error
+        self._again: set[str] = set()
+
+    def __call__(self, req: gw_mod.Request) -> gw_mod.Reply:
+        self._last = None
+        if req.key() in self._again:
+            self._again.discard(req.key())
+            reply = self.recording.fallback(req)
+            self.recording.record(req, reply)
+        else:
+            reply = self.recording(req)
+        self._last = req, reply
+        return reply
+
+    def reject(self) -> bool:
+        """The item failed. Whether the last reply was a replayed one it could not use, now due to be asked again."""
+        if self._last is None or not self._last[1].replayed or self._last[0].role not in self.ROLES:
+            return False
+        self._again.add(self._last[0].key())
+        return True
+
+
+def _attempt(one, it: Item, backend) -> tuple[dict, gw_mod.Gateway]:
+    """one(it): the item's row and the gateway its calls went through. An item that failed on a replayed reply is run
+    once more when the run may ask for that reply again; the first attempt stays in the cost log only."""
+    row, gw = one(it)
+    if not row["ok"] and isinstance(backend, _Reask) and backend.reject():
+        row, gw = one(it)
+    return row, gw
 
 
 # ---------------------------------------------------------------- leakage probe
@@ -661,8 +707,7 @@ def leakage_probe(items, backend, models=None, log_dir: Path | None = None, budg
     """Ask each model (role leak_probe, pinned per model through the gateway) whether it knows each outcome."""
     models = tuple(models or default_probe_models())
     log = Path(log_dir) / "leakage_probe.cost.jsonl" if log_dir else None
-    gws = {m: gw_mod.Gateway(backend=backend, budget=gw_mod.Budget(usd=budget_usd), log_path=log,
-                             pins={PROBE_ROLE: m}) for m in models}
+    gws = {m: _Spend(budget_usd).gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
     return _probe(items, gws)
 
 
@@ -793,6 +838,16 @@ def platt_fit(scores, labels, ridge: float = 1e-6, iters: int = 100) -> Platt:
         if np.max(np.abs(lam * step)) < 1e-12:
             break
     return Platt(float(w[0]), float(w[1]), mu, sd)
+
+
+def swarm_order(preds: dict, calibration: dict) -> dict:
+    """What to rank each swarm by when its probabilities run against its own order: one minus the probability.
+
+    AUROC and Spearman measure the swarm's own order. The dev calibration may stretch it, never turn it round, but a
+    dev split that went the wrong way gives a negative slope, and a swarm that ranks at AUROC 0.85 then reads as 0.15.
+    Empty when every slope is zero or more: the probability keeps the order, and nothing changes. Brier always takes
+    the calibrated probability."""
+    return {k: 1 - np.asarray(preds[k], float) for k, c in calibration.items() if c["slope"] < 0}
 
 
 # ---------------------------------------------------------------- statistics
@@ -1054,23 +1109,26 @@ def _diff_dict(d: stats.Diff) -> dict:
 
 
 def score_predictors(preds: dict, y, value=None, seed: int = 0, n_boot: int = 2000, alpha: float = 0.05,
-                     reference: str = "hybrid", metrics=METRICS, per_predictor: bool = True) -> dict:
+                     reference: str = "hybrid", metrics=METRICS, per_predictor: bool = True,
+                     ranks: dict | None = None) -> dict:
     """Metrics with CIs per predictor, and paired comparisons of `reference` against each other predictor. Every
     difference is oriented so that positive means the reference is better. This is the code path the
     simulation-based calibration checks; per_predictor=False skips the per-predictor intervals (the slow part) when
-    only the comparisons are needed."""
+    only the comparisons are needed. AUROC and Spearman read only the order of a predictor's values: `ranks` gives the
+    values to order by for a predictor whose probabilities do not keep its own order (swarm_order)."""
     y = np.asarray(y, int)
     target = y if value is None else np.asarray(value, float)
     P = {k: np.asarray(v, float) for k, v in preds.items()}
+    R = P | {k: np.asarray(v, float) for k, v in (ranks or {}).items()}
     out: dict = {"predictors": {}, "comparisons": {}}
     for name in sorted(P) if per_predictor else ():
         blk = {}
         if "auroc" in metrics:
-            blk["auroc"] = auroc_ci(P[name], y, _sub(seed, name, "auroc"), n_boot, alpha).as_dict()
+            blk["auroc"] = auroc_ci(R[name], y, _sub(seed, name, "auroc"), n_boot, alpha).as_dict()
         if "brier" in metrics:
             blk["brier"] = brier_ci(P[name], y, _sub(seed, name, "brier"), n_boot, alpha).as_dict()
         if "spearman" in metrics:
-            blk["spearman"] = spearman_ci(P[name], target, _sub(seed, name, "spearman"), n_boot, alpha).as_dict()
+            blk["spearman"] = spearman_ci(R[name], target, _sub(seed, name, "spearman"), n_boot, alpha).as_dict()
         out["predictors"][name] = blk
     if reference in P:
         r = P[reference]
@@ -1079,15 +1137,15 @@ def score_predictors(preds: dict, y, value=None, seed: int = 0, n_boot: int = 20
                 continue
             c, pa = {}, 1.0
             if "auroc" in metrics:
-                d = paired_auroc(r, P[name], y, _sub(seed, reference, name, "auroc"), n_boot, alpha)
+                d = paired_auroc(R[reference], R[name], y, _sub(seed, reference, name, "auroc"), n_boot, alpha)
                 c["auroc"], pa = _diff_dict(d), d.p
             if "brier" in metrics:  # baseline loss minus reference loss: positive = reference better
                 c["brier"] = _diff_dict(stats.paired_diff((P[name] - y) ** 2, (r - y) ** 2,
                                                           seed=_sub(seed, reference, name, "brier"), n_boot=n_boot,
                                                           alpha=alpha))
             if "spearman" in metrics:
-                c["spearman"] = _diff_dict(paired_spearman(r, P[name], target, _sub(seed, reference, name, "sp"),
-                                                           n_boot, alpha))
+                c["spearman"] = _diff_dict(paired_spearman(R[reference], R[name], target,
+                                                           _sub(seed, reference, name, "sp"), n_boot, alpha))
             c["beats"] = bool("auroc" in c and pa < ACCEPT_P)
             out["comparisons"][name] = c
     return out
@@ -1412,6 +1470,8 @@ class BacktestConfig:
     out_dir: Path
     split: str = "validation"
     grounding_path: Path = DEFAULT_GROUNDING
+    backend_name: str = "unknown"  # who answers, as the results name it (cli.backend_label)
+    paid: bool = True  # whether the backend spends money; a caller that does not say is held to the paid run's rules
     seed: int = 0
     per_segment: int = 4
     controls: bool = True
@@ -1428,6 +1488,7 @@ class BacktestConfig:
     predictors: tuple[str, ...] = PREDICTORS
     scorer: str = "auto"  # passed to run.RunConfig: "auto" is the product scorer; "hashing" is fast for mocks
     efforts: dict[str, str] | None = None  # role -> effort level for every predictor's calls (gateway.Gateway.efforts)
+    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that failed its item (_Reask)
 
 
 def _row(name: str, split: str, it: Item) -> dict:
@@ -1448,8 +1509,8 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                 runs: list) -> list[dict]:
     pins = all_opus_pins() if name == "all_opus" else None
     (out / "briefs").mkdir(parents=True, exist_ok=True)
-    rows = []
-    for it in items:
+
+    def one(it: Item) -> tuple[dict, gw_mod.Gateway]:
         path = out / "briefs" / f"{it.id}.md"
         path.write_text(it.brief)
         gw = spend.gateway(backend, cfg.budget_usd_run, out / "cost" / f"{name}.jsonl", pins, cfg.efforts)
@@ -1461,7 +1522,11 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
             res = run_mod.run(rc, gw)
         except gw_mod.BudgetExceeded:
             raise
-        except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError) as e:
+        except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError, AttributeError, TypeError,
+                OverflowError) as e:
+            # A plan of the wrong shape breaks the run before any persona is asked. Later, the last three are bugs.
+            if isinstance(e, (AttributeError, TypeError, OverflowError)) and set(gw.by_role()) != {"planner"}:
+                raise
             row.update(ok=False, error=f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}")
         else:
             c = res.report.get("controls", {})
@@ -1470,14 +1535,18 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                        controls=None if c.get("status") != "run" else
                        {"passed": bool(c.get("passed")),
                         "results": {k: bool(v.get("passed")) for k, v in sorted(c.get("results", {}).items())}})
+        return row, gw
+
+    rows = []
+    for it in items:
+        row, gw = _attempt(one, it, backend)
         _usage(row, gw, runs)
         rows.append(row)
     return rows
 
 
 def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend, out: Path, runs: list) -> list[dict]:
-    rows = []
-    for it in items:
+    def one(it: Item) -> tuple[dict, gw_mod.Gateway]:
         gw = spend.gateway(backend, cfg.budget_usd_run, out / "cost" / "single_call.jsonl", efforts=cfg.efforts)
         row = _row("single_call", split, it)
         try:
@@ -1491,6 +1560,11 @@ def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend,
             row.update(ok=False, error=row["error"] or "reply had no probability in [0, 1]")
         else:
             row.update(score=r6(p), probability=r6(p))
+        return row, gw
+
+    rows = []
+    for it in items:
+        row, gw = _attempt(one, it, backend)
         _usage(row, gw, runs)
         rows.append(row)
     return rows
@@ -1627,22 +1701,80 @@ def panel_info(path: Path) -> dict:
     """The panel a backtest asks, as its results name it. Raises BacktestError if the table cannot be read."""
     try:
         table = plan_mod.Grounding.load(path)
-    except (plan_mod.PlanError, ValueError) as e:
+    except (plan_mod.PlanError, ValueError, AttributeError) as e:  # AttributeError: a sidecar that is not an object
         raise BacktestError(f"cannot read the panel {path}: {e}") from e
     return {"source": table.source, "fidelity": table.fidelity, "rows": len(table.rows),
             "sha256": _sha(Path(path).read_bytes())}
 
 
-def evaluate(cfg: BacktestConfig, backend) -> dict:
-    """Score one split. Writes predictions.jsonl, leakage.jsonl, metrics.json and metrics.md to cfg.out_dir and
-    returns the metrics. The sealed test refuses a second scoring unless cfg.force_reason is given, and on a real set
-    it refuses a first scoring whose gate is closed by construction (closed_by_construction), before any model call.
+def panel_problem(path: Path) -> str | None:
+    """Why this panel cannot stand for real customers: it is made up, or it does not say what it is. The label is read
+    from the sidecar itself, because Grounding.load fills in "demographic-only" when there is none, and a made-up table
+    copied without its sidecar then looks like one drawn from real people."""
+    path, sidecar = Path(path), Path(path).with_suffix(".meta.json")
+    label = json.loads(sidecar.read_text()).get("fidelity") if sidecar.exists() else None
+    if not isinstance(label, str) or not label.strip():
+        return (f"{path.name} does not say what it is: " +
+                (f"{sidecar.name} next to it gives no fidelity" if sidecar.exists() else
+                 f"{sidecar.name} is missing next to it") +
+                ". Put its .meta.json back (copy both files together), or pass --grounding with a table that has one")
+    if label.strip().lower().startswith("synthetic"):
+        return (f"{path.name} is a made-up panel, so its answers say nothing about real customers. Pass --grounding "
+                "with a table of the people the ventures were for")
+    return None
 
-    Order matters for the sealed test. Every model call (probe and predictors) and the self-check come first; they
-    read no sealed label beyond the probe's answer check and the class counts, so a budget stop, an error or a kill
-    there leaves the ledger untouched. Then the ledger opens, predictions are compared with the labels, the outputs are
-    written, and the ledger records the scoring. An error after the ledger opens but before any output is written is
-    recorded as an abort and does not count as a scoring."""
+
+def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
+    """The panel the swarm is asked on: a copy in the run's own folder, taken before the first call. A run lasts hours
+    and reads its table once per item, so a file edited or swapped meanwhile would split the items between two panels
+    while the results named one. Raises BacktestError if the file has changed since it was checked."""
+    path, kept = Path(path), out / "panel" / Path(path).name
+    kept.parent.mkdir(exist_ok=True)
+    for src, dst in ((path, kept), (path.with_suffix(".meta.json"), kept.with_suffix(".meta.json"))):
+        if src.exists():
+            shutil.copyfile(src, dst)
+        else:
+            dst.unlink(missing_ok=True)
+    if panel_info(kept) != checked:
+        raise BacktestError(f"the panel {path} changed while the backtest was starting. Nothing was asked: run it "
+                            "again")
+    return kept
+
+
+def _can_ask(backend) -> bool:
+    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
+    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
+
+
+def failed_predictions(rows: list[dict], backend) -> str | None:
+    """Why the sealed test must not be opened on these predictions, and what to do; None when every prediction the gate
+    compares came through. One failed prediction closes the gate, and the test is scored once, so scoring it then would
+    waste it. The hybrid's dev predictions count too: they calibrate its scores."""
+    bad = [r for r in rows if not r["ok"] and r["predictor"] in ("hybrid",) + GATE_BASELINES]
+    if not bad:
+        return None
+    if _can_ask(backend):
+        rerun = ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
+                 "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
+    elif isinstance(backend, gw_mod.RecordedBackend):
+        rerun = ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
+                 "with --spend-ok and --reask-unusable: it pays only for what failed")
+    else:
+        rerun = ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
+                 "record:<file> for it, so that a later rerun pays only for what failed")
+    n = len(bad)
+    return ("the sealed test was not opened, so this run did not use up its one scoring: "
+            f"{n} prediction{'' if n == 1 else 's'} the gate compares failed, and scoring with a failed prediction "
+            "closes the gate.\n" +
+            "\n".join(f"  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:20]) +
+            (f"\n  and {n - 20} more" if n > 20 else "") + f"\n{rerun}.")
+
+
+def preflight(cfg: BacktestConfig, backend) -> tuple[FrozenSet, Ledger, dict | None]:
+    """Everything that can refuse a backtest before it costs or writes anything: the configuration, the frozen set, its
+    ledger, who would answer, and which panel would be asked. Returns the set, its ledger and the panel (None when no
+    swarm is asked, since only a swarm asks one). evaluate starts here, so a script is held to the same refusals as the
+    command; the command also calls it before it makes the output folder."""
     if cfg.split not in SPLITS:
         raise BacktestError(f"split must be one of {SPLITS}")
     unknown = sorted(set(cfg.predictors) - set(PREDICTORS))
@@ -1650,12 +1782,15 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
         raise BacktestError(f"unknown or empty predictors: {unknown}")
     if cfg.selfcheck_worlds > 0 and cfg.selfcheck_fpr_worlds < 1:
         raise BacktestError("selfcheck_fpr_worlds must be at least 1 when the self-check runs")
+    if cfg.reask_unusable and not _can_ask(backend):
+        raise BacktestError("--reask-unusable replaces a reply in a recording, so it needs --backend record:<file>")
     fs = load_frozen(cfg.set_dir)
     ledger = Ledger(Path(cfg.set_dir) / LEDGER_NAME)
     if cfg.ledger_path is not None and Path(cfg.ledger_path).resolve() != ledger.path.resolve():
         raise BacktestError(f"the sealed-test ledger is {LEDGER_NAME} next to the set, started at freeze; another "
                             "ledger path would let the sealed test be scored again")
-    if cfg.split == "test":
+    sealed = cfg.split == "test"
+    if sealed:
         ledger.check(fs.split["test"], cfg.force_reason)
         why = closed_by_construction(cfg.predictors, cfg.selfcheck_worlds)
         if why and not fs.synthetic and not Ledger._prior(ledger.entries(), fs.split["test"]):
@@ -1663,16 +1798,45 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                 "closed by construction (" + "; ".join(why) + "). The sealed test scores once, and a "
                                 "forced re-score cannot open the gate, so score it with a configuration whose gate "
                                 "can open")
+    if sealed and not fs.synthetic and cfg.backend_name in ("mock", "unknown"):
+        raise BacktestError("the sealed test was not opened. It holds real ventures and is scored once, and " +
+                            ("the mock is a scripted stand-in, not a model. Rehearse with --split dev or --split "
+                             "validation" if cfg.backend_name == "mock" else
+                             "nothing says which backend would answer. Set backend_name in BacktestConfig"))
+    if not any(p in SWARMS for p in cfg.predictors):
+        return fs, ledger, None
     panel = panel_info(cfg.grounding_path)
+    if not fs.synthetic and (sealed or cfg.paid) and (problem := panel_problem(cfg.grounding_path)):
+        kept_safe = "the sealed test was not opened" if sealed else "nothing was asked and nothing was spent"
+        raise BacktestError(f"{kept_safe}. {fs.name} holds real ventures, and {problem}")
+    return fs, ledger, panel
+
+
+def evaluate(cfg: BacktestConfig, backend) -> dict:
+    """Score one split. Writes predictions.jsonl, leakage.jsonl, metrics.json and metrics.md to cfg.out_dir and
+    returns the metrics. preflight refuses first, before any model call: a second scoring of the sealed test unless
+    cfg.force_reason is given and, on a real set, a first scoring whose gate is closed by construction
+    (closed_by_construction), a sealed scoring by the mock, and a paid or sealed run on a made-up or unlabelled panel.
+
+    Order matters for the sealed test. Every model call (probe and predictors) and the self-check come first; they
+    read no sealed label beyond the probe's answer check and the class counts, so a budget stop, an error or a kill
+    there leaves the ledger untouched, and so does a failed prediction, which would close the gate
+    (failed_predictions). Then the ledger opens, predictions are compared with the labels, the outputs are written, and
+    the ledger records the scoring. An error after the ledger opens but before any output is written is recorded as an
+    abort and does not count as a scoring."""
+    fs, ledger, panel = preflight(cfg, backend)
+    ask = _Reask(backend) if cfg.reask_unusable else backend
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if panel:
+        cfg = replace(cfg, grounding_path=_keep_panel(cfg.grounding_path, out, panel))
     spend = _Spend(cfg.budget_usd_total)
 
     dev = [fs.by_id[i] for i in fs.split["dev"]]
     scored = dev if cfg.split == "dev" else [fs.by_id[i] for i in fs.split[cfg.split]]
     models = tuple(cfg.probe_models or default_probe_models())
     probe_runs: list = []
-    pgws = {m: spend.gateway(backend, cfg.budget_usd_total, out / "cost" / "leakage_probe.jsonl",
+    pgws = {m: spend.gateway(backend, math.inf, out / "cost" / "leakage_probe.jsonl",
                              {PROBE_ROLE: m}) for m in models}
     probe_rows = _probe(dev if cfg.split == "dev" else dev + scored, pgws)
     for g in pgws.values():
@@ -1692,9 +1856,9 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     for name in active:
         runs: list = []
         if name in SWARMS:
-            dev_rows = _swarm_rows(name, dev, "dev", cfg, backend, spend, out, runs)
-            split_rows = dev_rows if cfg.split == "dev" else _swarm_rows(name, scored, cfg.split, cfg, backend,
-                                                                         spend, out, runs)
+            dev_rows = _swarm_rows(name, dev, "dev", cfg, ask, spend, out, runs)
+            split_rows = dev_rows if cfg.split == "dev" else _swarm_rows(name, scored, cfg.split, cfg, ask, spend, out,
+                                                                         runs)
             fit = [r for r in dev_rows if r["ok"]]
             if len({r["outcome"] for r in fit}) < 2:
                 raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling")
@@ -1707,7 +1871,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                 r["probability"] = r6(pl.apply([r["score"]])[0]) if r["ok"] else None
             rows += dev_rows + ([] if cfg.split == "dev" else split_rows)
         elif name == "single_call":
-            split_rows = _single_rows(scored, cfg.split, cfg, backend, spend, out, runs)
+            split_rows = _single_rows(scored, cfg.split, cfg, ask, spend, out, runs)
             rows += split_rows
         else:
             rp = random_probs([i.id for i in scored], cfg.seed) if name == "random" else {}
@@ -1721,6 +1885,8 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
         costs[name] = _cost(runs)
         prob[name] = {r["id"]: (r["probability"] if r["ok"] else base.global_rate) for r in split_rows}
         costs[name]["failures"] = sum(not r["ok"] for r in split_rows)
+    if cfg.split == "test" and (failed := failed_predictions(rows, backend)):
+        raise BacktestError(failed)
 
     control = {}
     for name in SWARMS:
@@ -1741,10 +1907,11 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     has_value = all(i.outcome_value is not None for i in scored)
     value = np.array([i.outcome_value for i in scored]) if has_value else None
     preds = {k: [prob[k][i] for i in ids] for k in active}
+    ranks = swarm_order(preds, calib)
     failures = {k: costs[k]["failures"] for k in active}
     n_pos, n_neg = int(y.sum()), int(y.size - y.sum())
     check = (selfcheck(n_pos, n_neg, cfg.selfcheck_worlds, cfg.seed, min(cfg.n_boot, 1000),
-                       observed={k: preds[k] for k in ("hybrid",) + GATE_BASELINES if k in preds},
+                       observed={k: ranks.get(k, preds[k]) for k in ("hybrid",) + GATE_BASELINES if k in preds},
                        fpr_worlds=cfg.selfcheck_fpr_worlds)
              if cfg.selfcheck_worlds > 0 else {"status": "not run"})
 
@@ -1758,7 +1925,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                     force_reason=cfg.force_reason)
     writing = False
     try:
-        sc = score_predictors(preds, y, value, cfg.seed, cfg.n_boot)
+        sc = score_predictors(preds, y, value, cfg.seed, cfg.n_boot, ranks=ranks)
         for k in active:
             sc["predictors"][k]["failures"] = failures[k]
         gt = gate(cfg.split, fs.synthetic, bool(sealed and sealed["forced"]), sc["comparisons"],
@@ -1786,7 +1953,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
             "gate_bound": GATE_BOUND,
             "set": {"name": fs.name, "fingerprint": fs.fingerprint, "n_items": len(fs.items),
                     "synthetic": fs.synthetic},
-            "panel": panel,
+            "panel": panel, "backend": cfg.backend_name,
             "split": cfg.split, "in_sample": cfg.split == "dev", "seed": cfg.seed, "n_boot": cfg.n_boot,
             "per_segment": cfg.per_segment, "controls": cfg.controls,
             "efforts": dict(sorted((cfg.efforts or {}).items())),
@@ -1854,7 +2021,10 @@ def render_md(m: dict) -> str:
           f"Set fingerprint `{m['set']['fingerprint'][:16]}`, {it['scored']} items scored ({it['n_pos']} reached the "
           f"outcome, {it['n_neg']} did not), {it['dev']} dev items for calibration, {len(it['dropped_leakage'])} "
           f"dropped by the leakage probe. Seed {m['seed']}, {m['n_boot']} bootstrap resamples.", "",
-          f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}.", "",
+          f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}." if m["panel"] else
+          "Panel: none asked, since no swarm was scored.", "",
+          f"Backend: {m['backend']}." + (" A scripted stand-in answered, not a model, so these numbers test the "
+                                         "harness only." if m["backend"] == "mock" else ""), "",
           "## Metrics (95% CIs)", "",
           f"AUROC: stratified BCa bootstrap. Brier: studentized bootstrap. Spearman against {m['spearman_target']}: "
           "BCa bootstrap. * marks an interval at the metric's limit (unreliable at this size).", "",
@@ -1864,6 +2034,11 @@ def render_md(m: dict) -> str:
             p, c = m["predictors"][name], m["cost"][name]
             L.append(f"| {name} | {_ci(p['auroc'])} | {_ci(p['brier'], 3)} | {_ci(p['spearman'])} | {p['failures']} "
                      f"| {c['usd_per_run']:.4f} | {c['tokens_per_run']:.0f} |")
+    for name, c in m["calibration"].items():
+        if c["slope"] < 0:
+            L += ["", f"{name}: on the dev split higher swarm scores went with failure, so the fitted calibration "
+                  "turns the swarm's order round. AUROC and Spearman rank by the swarm's own order (one minus the "
+                  "calibrated probability); Brier uses the calibrated probability itself."]
     if m["comparisons"]:
         L += ["", "## Hybrid versus each baseline (positive favours the hybrid)", "",
               "AUROC is the pre-registered primary metric, compared with the paired DeLong test with a t reference "

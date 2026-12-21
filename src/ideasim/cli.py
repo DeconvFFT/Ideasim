@@ -11,10 +11,12 @@
   ideasim serve                                read-only web UI on 127.0.0.1
 
 Every command runs inside the egress guard (loopback, the model endpoint and the `claude` binary only), and every
-model call goes through the gateway with its pinned models.
+model call goes through the gateway with its pinned models. A command whose backend would use the owner's Claude
+subscription (claude-cli, the default, and record:<file>) refuses to start without --spend-ok.
 
 Exit codes: 0 done. 1 done, and the answer is no: an approval found its proposal stale, a gate is closed, or a
-self-check found problems. 2 a usage error, a refused review decision, or the UI could not start. 3 a budget stop.
+self-check found problems. 2 a usage error, a run that would spend without --spend-ok, a refused review decision, or
+the UI could not start. 3 a budget stop.
 4 the report is blocked. 5 refused by the backtest harness, or stopped by a model or model-server error. 6 an
 unexpected error (a bug or an unforeseen failure; the traceback is printed): never read it as a closed gate.
 """
@@ -26,6 +28,7 @@ import hashlib
 import json
 import sys
 import traceback
+from dataclasses import replace
 from pathlib import Path
 
 from . import egress
@@ -36,8 +39,29 @@ EXIT_UNEXPECTED = 6  # an uncaught exception would exit 1, which reads as "the g
 DEFAULT_GROUNDING = ROOT / "fixtures" / "grounding" / "demo_population.csv"
 
 
-def make_backend(spec: str):
+class SpendRefused(RuntimeError):
+    """A backend that would use the owner's subscription was asked for without --spend-ok."""
+
+
+def spends(spec: str) -> bool:
+    """Whether a --backend calls the real model on the owner's subscription. record:<file> does, though its name
+    reads like a replay: it saves the replies of real calls. recorded:<file> only replays them."""
+    return spec == "claude-cli" or spec.startswith("record:")
+
+
+def check_spend(spec: str, spend_ok: bool) -> None:
+    if spends(spec) and not spend_ok:
+        what = f"--backend {spec} calls the real model" + (" and saves its replies" if spec != "claude-cli" else "")
+        raise SpendRefused(f"nothing was asked and nothing was spent. {what}, so this run would use your Claude "
+                           "subscription. Add --spend-ok to allow that, or use --backend mock for a free rehearsal "
+                           "(--backend recorded:<file> replays saved replies, also free)")
+
+
+def make_backend(spec: str, spend_ok: bool = False):
+    """The backend a command or script asked for. Every route to the real model starts here, so the spend check does
+    too: a script that forgets to ask for permission is refused, not billed."""
     from . import sim
+    check_spend(spec, spend_ok)
     if spec == "mock":
         return sim.MockSim()
     if spec.startswith("recorded:"):
@@ -59,7 +83,8 @@ def backend_label(spec: str, local: bool) -> str:
 
 
 def _gateway(args) -> g.Gateway:
-    backend, budget, log = make_backend(args.backend), g.Budget(usd=args.budget_usd), Path(args.out) / "cost.jsonl"
+    backend = make_backend(args.backend, args.spend_ok)
+    budget, log = g.Budget(usd=args.budget_usd), Path(args.out) / "cost.jsonl"
     efforts = dict(args.effort or []) or None
     if getattr(args, "local", None):  # persona workers on this machine; planner, writer and judge stay on backend
         key = g.read_env_file(ROOT / ".env").get("IDEASIM_LOCAL_API_KEY")
@@ -217,8 +242,16 @@ def _print_split(fs) -> None:
 
 
 def _bt_freeze(args, bt) -> int:
-    d = Path(args.set_dir)
-    fingerprint = bt.freeze(d, seed=args.seed, fractions=args.fractions)
+    d, fractions = Path(args.set_dir), args.fractions
+    if fractions is None:
+        fractions = bt.DEFAULT_FRACTIONS
+        # A frozen set's own refusal says more than this one would, so it is left to bt.freeze.
+        if not (d / bt.MANIFEST_NAME).exists() and not all(i.synthetic for i in bt.load_items(d / bt.ITEMS_NAME)):
+            raise bt.BacktestError(
+                f"nothing was frozen. {d.name} holds real ventures, and a freeze cannot be undone, so its split has to "
+                "be spelled out: add --fractions DEV,VALIDATION,TEST, three shares that add up to 1 "
+                "(0.5,0.25,0.25 has the right form). The third is the sealed test, which is scored only once")
+    fingerprint = bt.freeze(d, seed=args.seed, fractions=fractions)
     fs = bt.load_frozen(d)
     print(f"frozen {fs.name}: {len(fs.items)} {'synthetic' if fs.synthetic else 'real'} items, fingerprint "
           f"{fingerprint[:16]}, split seed {args.seed}")
@@ -242,7 +275,7 @@ def _bt_split(args, bt) -> int:
 
 
 def _bt_probe(args, bt) -> int:
-    d = Path(args.set_dir)
+    d, backend = Path(args.set_dir), make_backend(args.backend, args.spend_ok)
     if (d / bt.MANIFEST_NAME).exists():
         fs = bt.load_frozen(d)
         items = [fs.by_id[i] for s in ("dev", "validation") for i in fs.split[s]]
@@ -252,7 +285,7 @@ def _bt_probe(args, bt) -> int:
         items = bt.load_items(d / bt.ITEMS_NAME)
         scope = "every candidate (the set is not frozen yet)"
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-probe") as out:
-        rows = bt.leakage_probe(items, make_backend(args.backend), log_dir=out, budget_usd=args.budget_usd)
+        rows = bt.leakage_probe(items, backend, log_dir=out, budget_usd=args.budget_usd)
         (out / "leakage.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
     dropped = [r for r in rows if r["dropped"]]
     print(f"probed {len(rows)} items, {scope}, with {', '.join(bt.default_probe_models())}")
@@ -270,19 +303,17 @@ def _bt_probe(args, bt) -> int:
 
 
 def _bt_evaluate(args, bt) -> int:
-    d = Path(args.set_dir)
-    paid = args.backend == "claude-cli" or args.backend.startswith("record:")
-    if paid and bt.panel_info(args.grounding)["fidelity"] == "synthetic-fixture" and not bt.load_frozen(d).synthetic:
-        raise bt.BacktestError(f"nothing was spent: {d.name} holds real ventures, and {Path(args.grounding).name} is "
-                               "a made-up panel. Pass --grounding with a table of the people the ventures were for")
+    d, backend = Path(args.set_dir), make_backend(args.backend, args.spend_ok)
+    cfg = bt.BacktestConfig(set_dir=d, out_dir=Path(args.out), split=args.split, grounding_path=Path(args.grounding),
+                            backend_name=backend_label(args.backend, False), paid=spends(args.backend), seed=args.seed,
+                            per_segment=args.per_segment, controls=not args.no_controls,
+                            budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
+                            force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
+                            selfcheck_worlds=args.selfcheck_worlds, selfcheck_fpr_worlds=args.selfcheck_fpr_worlds,
+                            efforts=dict(args.effort or []) or None, reask_unusable=args.reask_unusable)
+    bt.preflight(cfg, backend)
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
-        cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
-                                seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
-                                budget_usd_run=args.budget_usd, budget_usd_total=args.budget_usd_total,
-                                force_reason=args.force_reason, scorer=args.scorer, predictors=args.predictors,
-                                selfcheck_worlds=args.selfcheck_worlds,
-                                selfcheck_fpr_worlds=args.selfcheck_fpr_worlds, efforts=dict(args.effort or []) or None)
-        m = bt.evaluate(cfg, make_backend(args.backend))
+        m = bt.evaluate(replace(cfg, out_dir=out), backend)
     print(m["gate"]["words"])
     print(f"metrics: {out / 'metrics.md'}")
     return 0
@@ -369,8 +400,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ideasim")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    def backend(sp):
+        sp.add_argument("--backend", default="claude-cli",
+                        help="claude-cli (the default) and record:<file> call the real model on your Claude "
+                             "subscription; record: also saves every reply. mock and recorded:<file> (a replay of "
+                             "saved replies) cost nothing")
+        sp.add_argument("--spend-ok", action="store_true",
+                        help="allow a backend that uses your Claude subscription (refused without it)")
+
     def common(sp):
-        sp.add_argument("--backend", default="claude-cli")
+        backend(sp)
         sp.add_argument("--budget-usd", type=float, default=5.0)
         sp.add_argument("--out", default="runs")
         sp.add_argument("--effort", type=_effort, action="append", metavar="ROLE=LEVEL",
@@ -434,7 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
                                       "and start the sealed-test ledger (once per set)")
     bf.add_argument("set_dir")
     bf.add_argument("--seed", type=int, required=True)
-    bf.add_argument("--fractions", type=_fractions, default=(0.4, 0.3, 0.3), help="dev,validation,test")
+    bf.add_argument("--fractions", type=_fractions, help="shares for dev,validation,test, such as 0.5,0.25,0.25: "
+                    "needed for a set of real ventures, since a freeze cannot be undone (a synthetic set defaults to "
+                    "0.4,0.3,0.3)")
     bf.set_defaults(fn=_backtest(_bt_freeze))
     bv = bs.add_parser("split", aliases=["verify"], help="check that a frozen set is unchanged; show its split and "
                                                          "whether the sealed test was scored")
@@ -443,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
     bp = bs.add_parser("probe", help="ask every brief-reading model whether it already knows each outcome; before "
                                      "freezing it checks every candidate, after it the dev and validation splits")
     bp.add_argument("set_dir")
-    bp.add_argument("--backend", default="claude-cli")
+    backend(bp)
     bp.add_argument("--budget-usd", type=float, default=5.0, help="cap per probed model")
     bp.add_argument("--out", default="runs")
     bp.set_defaults(fn=_backtest(_bt_probe))
@@ -452,11 +493,16 @@ def build_parser() -> argparse.ArgumentParser:
     be.add_argument("set_dir")
     common(be)  # --budget-usd caps each swarm run; --budget-usd-total caps the whole backtest
     be.add_argument("--split", choices=["dev", "validation", "test"], default="validation")
-    be.add_argument("--budget-usd-total", type=float, default=100.0)
+    be.add_argument("--budget-usd-total", type=float, default=100.0,
+                    help="cap on the money the whole backtest spends (default 100); a reply replayed from a recording "
+                         "costs nothing")
     be.add_argument("--predictors", type=_names, default=("hybrid", "all_opus", "single_call", "base_rate", "random"),
                     help="comma list; the gate reads hybrid, single_call and base_rate; all_opus is the cost "
                          "comparison (the dearest predictor)")
     be.add_argument("--grounding", default=str(DEFAULT_GROUNDING))
+    be.add_argument("--reask-unusable", action="store_true",
+                    help="with --backend record:<file>, ask once more for a recorded reply that could not be used (a "
+                         "plan that does not hold together, a single call with no number); the rest is replayed")
     be.add_argument("--seed", type=int, default=0)
     be.add_argument("--per-segment", type=int, default=4)
     be.add_argument("--no-controls", action="store_true")
@@ -494,6 +540,9 @@ def main(argv=None) -> int:
     with egress.guard(allow_hosts=set(egress.DEFAULT_MODEL_HOSTS), allow_exec={"claude"}):
         try:
             return args.fn(args)
+        except SpendRefused as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 2
         except Exception as e:  # refusals and stops are handled per command; anything else is unexpected
             traceback.print_exc()
             print(f"error: unexpected {type(e).__name__}; this is not a refusal or a closed gate (exit "

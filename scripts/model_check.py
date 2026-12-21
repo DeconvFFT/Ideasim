@@ -20,7 +20,7 @@ A seed passes when all of these hold:
 pass rate, notional cost, tokens and wall time, per seed the share of its cap spent and the planner's blockers and
 caveats, and per role (from each seed's cost.jsonl, all seeds pooled) the calls, the unusable replies, the efforts
 that ran and the p99 seconds per call. Both exit 0 only when every seed passed. notes/model-check.md says when and how
-to use it.
+to use it. The default backend calls the real model on the owner's subscription, so `run` needs --spend-ok for it.
 """
 from __future__ import annotations
 
@@ -33,6 +33,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from ideasim import cli  # noqa: E402
+
 IDEA = ROOT / "fixtures" / "ideas" / "solo-bookkeeping.md"
 GROUNDING = ROOT / "fixtures" / "grounding" / "solo_bookkeeping_population.csv"
 # The one buyer the task's brief names, as the table's columns pick it out.
@@ -80,13 +84,13 @@ def cost_rows(d: Path) -> list[dict]:
     return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.is_file() else []
 
 
-def run_seed(out: Path, seed: int, backend: str, budget_usd: float) -> dict:
+def run_seed(out: Path, seed: int, backend: str, budget_usd: float, spend_ok: bool = False) -> dict:
     d = out / f"seed-{seed}"
     if d.exists():
         raise SystemExit(f"{d} already exists: give a new folder so old results are not mixed in")
     d.mkdir(parents=True)
     cmd = [sys.executable, "-c", CLI, "run", str(IDEA), "--grounding", str(GROUNDING), "--seed", str(seed),
-           "--backend", backend, "--budget-usd", str(budget_usd), "--out", str(d)]
+           "--backend", backend, "--budget-usd", str(budget_usd), "--out", str(d), *["--spend-ok"] * spend_ok]
     t0 = time.monotonic()
     with open(d / "run.log", "wb") as log:
         code = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -169,6 +173,7 @@ def main(argv=None) -> int:
     r.add_argument("out", type=Path)
     r.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     r.add_argument("--backend", default="claude-cli")
+    r.add_argument("--spend-ok", action="store_true", help="allow a backend that uses your Claude subscription")
     r.add_argument("--budget-usd", type=float, default=5.0, help="notional cap per seed (default 5)")
     v = sub.add_parser("verify", help="check a folder written by `run`")
     v.add_argument("out", type=Path)
@@ -178,8 +183,13 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     expect = _expect(args.expect)
     if args.cmd == "run":
+        try:
+            cli.check_spend(args.backend, args.spend_ok)  # each run would refuse too, but only after its folder exists
+        except cli.SpendRefused as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 2
         for seed in args.seeds:
-            run_seed(args.out, seed, args.backend, args.budget_usd)
+            run_seed(args.out, seed, args.backend, args.budget_usd, args.spend_ok)
     summary = verify(args.out, expect)
     print(json.dumps(summary, indent=2))
     return 0 if summary["ok"] else 1
