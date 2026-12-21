@@ -189,7 +189,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
                            "MEMORY.md); run without memory_dir")
     ctx = Context(cfg, gw)
     # strict: nothing can run without a plan, so a cut-off, refused or empty reply stops the run and says which
-    raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text()),
+    raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text(), cfg.per_segment),
                   system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True, seed=cfg.seed)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
