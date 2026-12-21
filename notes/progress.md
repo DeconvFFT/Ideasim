@@ -299,3 +299,13 @@
   older than O23; the layout the brief and the audit disagree on, which is the owner's call). ui-smells scan of the
   changed files: 0 candidates. Gate on 6c822b1: 1,639 passed, exit 0
   (`notes/evidence/2026-12-18-merge-o23-copy-gate.txt`).
+- 2026-12-21, north star check. PLAN.md's done-predicate M0 to M5 is now audited clause by clause
+  (`scripts/north_star_audit.py`: breaks one line per clause and needs the named test to catch it): 29 proven, 0 not
+  proven (`notes/evidence/2026-12-21-north-star-audit.txt`). What still separates us from the goal is the real
+  backtest, so the real 140-item set was rehearsed on a scratch copy with the mock. That found four things: the mock
+  planner crashed on a README line in brackets (fixed); the panel the owner approved did not exist (built from the
+  2025 State of Rust survey's published shares); a paid run would have asked the made-up demo panel by default (now
+  refused before any call); the planned split leaves only 21 and 21 items for the sealed test (0.2 / 0.2 / 0.6 is
+  proposed, the owner's call). Real cost: about $0.15 an item without the self-checks, which give the same
+  predictions, so about $21 for all 140 (crates-frame.md, section 12). Nothing was spent and the real set is not
+  frozen. Gate: 1,695 passed, exit 0 (`notes/evidence/2026-12-21-backtest-rehearsal.txt`).

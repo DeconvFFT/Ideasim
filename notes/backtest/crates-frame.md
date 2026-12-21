@@ -326,3 +326,29 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
 - **Floor (owner, 2026-12-16):** the set is built at 70 per class, below answer 4's floor of 75, because the frozen
   stop rule ended the selection there. `final` runs with `--min-per-class 70` once the full leak probe has run; no
   other frame parameter changes.
+- **Panel, built (2026-12-21, before any item was scored).** `fixtures/grounding/rust_developer_population.csv`, for
+  answer 2's "Rust developers and engineering leads": 400 rows in the shares the 2025 State of Rust survey publishes
+  (rust-lang/surveys at e8a4cb1, MIT OR Apache-2.0) and 80 more rows of people who manage developers, whom the survey
+  counts at 5.76% of those employed. It was written from the survey alone, without reading a label or a brief. The
+  survey does not publish how answers go together, so that part is assumed; the generator only rules out people who
+  could not exist. The harness's default panel is a made-up table of machine-learning roles, travellers and students,
+  so `backtest evaluate` now refuses it for a paid run on a real set, before any call.
+- **Split, proposed (2026-12-21, waiting for the owner; section 4 still says 0.4 / 0.3 / 0.3).** Freezing is one-way,
+  and the pre-declared split puts 21 and 21 items in the sealed test. 0.2 / 0.2 / 0.6 puts 42 and 42 there. Each gate
+  comparison then passes this often when the swarm is really better than a baseline of AUROC 0.69:
+
+  | True AUROC of the swarm | 21 and 21 (now) | 42 and 42 (proposed) |
+  |---|---|---|
+  | 0.77 | 27% | 44% |
+  | 0.81 | 45% | 71% |
+  | 0.84 | 62% | 88% |
+  | 0.87 | 77% | 97% |
+
+  The price is 28 development items instead of 56 for the calibration, which moves Brier but not AUROC, the primary
+  metric, and 28 validation items instead of 42. No score has been read, so this can still be declared in advance.
+- **Cost of the real run, estimated (2026-12-21).** The planner's real plans asked 72 to 88 people at 8 a segment
+  weight, so 36 to 44 at the backtest's 4. With the self-checks each person is asked about 23 times, about $1.0 an
+  item; without them once, about $0.15 an item, $21 for all 140. The first ask is the same either way: on the mock,
+  56 of 56 predictions agree to 0.0002 on the 1 to 5 scale and AUROC is identical. The leak answers already paid for
+  replay free from a copy of `probe-record.jsonl` (0 probe calls paid), and a recording pays for each item once across
+  the three splits.
