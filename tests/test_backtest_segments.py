@@ -30,8 +30,8 @@ def _frozen_set(d: Path) -> dict:
     return json.loads((d / "split.json").read_text())
 
 
-def _evaluate(tmp_path, extra: dict) -> tuple[dict, str, dict]:
-    """Score the validation split on the mock. Every plan asks FILLED, and an item's plan also asks extra[item id].
+def _evaluate(tmp_path, plans: dict) -> tuple[dict, str, dict]:
+    """Score the validation split on the mock; an item's plan has the segments plans[item id], else FILLED alone.
     Returns metrics.json, the summary's part on who was asked, and the swarm's rows of predictions.jsonl by item."""
     mock = sim.MockSim()
 
@@ -39,8 +39,8 @@ def _evaluate(tmp_path, extra: dict) -> tuple[dict, str, dict]:
         r = mock(req)
         if req.role != "planner":
             return r
-        more = extra.get(re.search(r"A free library, (c-\d\d)\.", req.prompt).group(1), [])
-        return g.Reply(json.dumps({**json.loads(r.text), "segments": [FILLED, *more]}), 1, 1)
+        segments = plans.get(re.search(r"A free library, (c-\d\d)\.", req.prompt).group(1), [FILLED])
+        return g.Reply(json.dumps({**json.loads(r.text), "segments": segments}), 1, 1)
 
     out = tmp_path / "out"
     bt.evaluate(bt.BacktestConfig(set_dir=tmp_path / "set", out_dir=out, split="validation", grounding_path=PANEL,
@@ -55,7 +55,7 @@ def _evaluate(tmp_path, extra: dict) -> tuple[dict, str, dict]:
 def test_the_summary_names_the_items_scored_without_a_planned_segment(tmp_path):
     split = _frozen_set(tmp_path / "set")
     (lost, thin, *_), (dev_lost, *_) = split["validation"], split["dev"]
-    m, said, rows = _evaluate(tmp_path, {lost: [NOBODY], thin: [THIN], dev_lost: [THIN, NOBODY]})
+    m, said, rows = _evaluate(tmp_path, {lost: [FILLED, NOBODY], thin: [FILLED, THIN], dev_lost: [THIN, NOBODY]})
     n = len(split["validation"]) + len(split["dev"])
     assert m["segments"]["hybrid"] == {"runs": n, "unasked": sorted([lost, dev_lost]), "thin": sorted([thin, dev_lost])}
     assert f"2 of {n}" in said and {lost, dev_lost} == set(re.findall(r"c-\d\d", said))
@@ -74,6 +74,14 @@ def test_the_summary_says_so_when_every_segment_was_filled(tmp_path):
 @pytest.mark.parametrize("segment, key", [(THIN, "thin"), (NOBODY, "unasked")])
 def test_the_summary_leaves_out_the_half_that_did_not_happen(tmp_path, segment, key):
     split = _frozen_set(tmp_path / "set")
-    m, said, _ = _evaluate(tmp_path, {split["validation"][0]: [segment]})
+    m, said, _ = _evaluate(tmp_path, {split["validation"][0]: [FILLED, segment]})
     assert [k for k in ("unasked", "thin") if m["segments"]["hybrid"][k]] == [key]
     assert "0 of" not in said and "every planned segment" not in said
+
+
+def test_an_item_whose_plan_fits_nobody_at_all_is_a_failure_and_not_a_run_that_asked_everyone(tmp_path):
+    split = _frozen_set(tmp_path / "set")
+    m, said, _ = _evaluate(tmp_path, {split["validation"][0]: [NOBODY]})
+    n = len(split["validation"]) + len(split["dev"])
+    assert m["cost"]["hybrid"]["failures"] == 1
+    assert m["segments"]["hybrid"] == {"runs": n - 1, "unasked": [], "thin": []} and f"all {n - 1} runs" in said
