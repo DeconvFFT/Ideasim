@@ -1623,6 +1623,16 @@ def _utcnow() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
+def panel_info(path: Path) -> dict:
+    """The panel a backtest asks, as its results name it. Raises BacktestError if the table cannot be read."""
+    try:
+        table = plan_mod.Grounding.load(path)
+    except (plan_mod.PlanError, ValueError) as e:
+        raise BacktestError(f"cannot read the panel {path}: {e}") from e
+    return {"source": table.source, "fidelity": table.fidelity, "rows": len(table.rows),
+            "sha256": _sha(Path(path).read_bytes())}
+
+
 def evaluate(cfg: BacktestConfig, backend) -> dict:
     """Score one split. Writes predictions.jsonl, leakage.jsonl, metrics.json and metrics.md to cfg.out_dir and
     returns the metrics. The sealed test refuses a second scoring unless cfg.force_reason is given, and on a real set
@@ -1653,6 +1663,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                 "closed by construction (" + "; ".join(why) + "). The sealed test scores once, and a "
                                 "forced re-score cannot open the gate, so score it with a configuration whose gate "
                                 "can open")
+    panel = panel_info(cfg.grounding_path)
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     spend = _Spend(cfg.budget_usd_total)
@@ -1775,6 +1786,7 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
             "gate_bound": GATE_BOUND,
             "set": {"name": fs.name, "fingerprint": fs.fingerprint, "n_items": len(fs.items),
                     "synthetic": fs.synthetic},
+            "panel": panel,
             "split": cfg.split, "in_sample": cfg.split == "dev", "seed": cfg.seed, "n_boot": cfg.n_boot,
             "per_segment": cfg.per_segment, "controls": cfg.controls,
             "efforts": dict(sorted((cfg.efforts or {}).items())),
@@ -1842,6 +1854,7 @@ def render_md(m: dict) -> str:
           f"Set fingerprint `{m['set']['fingerprint'][:16]}`, {it['scored']} items scored ({it['n_pos']} reached the "
           f"outcome, {it['n_neg']} did not), {it['dev']} dev items for calibration, {len(it['dropped_leakage'])} "
           f"dropped by the leakage probe. Seed {m['seed']}, {m['n_boot']} bootstrap resamples.", "",
+          f"Panel: {m['panel']['source']}. {m['panel']['rows']} rows, {m['panel']['fidelity']}.", "",
           "## Metrics (95% CIs)", "",
           f"AUROC: stratified BCa bootstrap. Brier: studentized bootstrap. Spearman against {m['spearman_target']}: "
           "BCa bootstrap. * marks an interval at the metric's limit (unreliable at this size).", "",

@@ -271,6 +271,10 @@ def _bt_probe(args, bt) -> int:
 
 def _bt_evaluate(args, bt) -> int:
     d = Path(args.set_dir)
+    paid = args.backend == "claude-cli" or args.backend.startswith("record:")
+    if paid and bt.panel_info(args.grounding)["fidelity"] == "synthetic-fixture" and not bt.load_frozen(d).synthetic:
+        raise bt.BacktestError(f"nothing was spent: {d.name} holds real ventures, and {Path(args.grounding).name} is "
+                               "a made-up panel. Pass --grounding with a table of the people the ventures were for")
     with _claimed_dir(Path(args.out) / "backtest" / f"{d.name}-{args.split}") as out:
         cfg = bt.BacktestConfig(set_dir=d, out_dir=out, split=args.split, grounding_path=Path(args.grounding),
                                 seed=args.seed, per_segment=args.per_segment, controls=not args.no_controls,
