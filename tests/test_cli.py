@@ -361,12 +361,14 @@ def test_two_evaluate_commands_started_at_the_same_moment_keep_their_outputs_apa
 
 
 def test_backtest_sealed_test_scores_once_and_the_gate_command_checks_it_against_the_ledger(tmp_path, capsys, guard,
-                                                                                           models):
+                                                                                           models, monkeypatch):
+    monkeypatch.setattr(g, "ClaudeCLIBackend", sim.MockSim)  # the sealed test is for a real model; this stands in
     sd = _real_set(tmp_path / "real-v1")
     bt.freeze(sd, seed=1, fractions=(0.4, 0.2, 0.4))  # sealed test: 4 with the outcome, 4 without
     models.flat_baseline = True  # the single call carries no signal, so the hybrid can beat both baselines
     argv = ("backtest", "evaluate", sd, *EVAL, "--selfcheck-fpr-worlds", "1000", "--split", "test",
-            "--predictors", "hybrid,single_call,base_rate", "--out", tmp_path / "out")
+            "--predictors", "hybrid,single_call,base_rate", "--out", tmp_path / "out", "--backend", "claude-cli",
+            "--spend-ok", "--grounding", IDEA.parents[1] / "grounding" / "rust_developer_population.csv")
     rc, out, err = _cli(capsys, *argv)
     assert rc == 0, err
     assert out.startswith("M6 gate: OPEN")

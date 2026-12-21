@@ -21,6 +21,7 @@ from ideasim import backtest as bt, egress, gateway as g, sim, stats
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "fixtures" / "backtest" / "synthetic-v1"
 POP = ROOT / "fixtures" / "grounding" / "demo_population.csv"
+RUST = POP.with_name("rust_developer_population.csv")
 COVER = (0.915, 0.985)
 FPR = (0.07, 0.13)
 
@@ -1069,8 +1070,9 @@ def _real_copy(src: Path, tmp: Path) -> Path:
 
 
 def _real_cfg(sd: Path, out: Path, **kw) -> bt.BacktestConfig:
-    base = dict(split="test", predictors=("hybrid", "single_call", "base_rate"), selfcheck_worlds=20,
-                selfcheck_fpr_worlds=1000)
+    """A real set is scored by a real model on a panel that says who it stands for; Spy stands in for the model."""
+    base = dict(split="test", grounding_path=RUST, backend_name="claude-cli",
+                predictors=("hybrid", "single_call", "base_rate"), selfcheck_worlds=20, selfcheck_fpr_worlds=1000)
     base.update(kw)
     return _cfg(sd, out, **base)
 
