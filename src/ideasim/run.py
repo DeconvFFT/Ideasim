@@ -19,7 +19,7 @@ from . import idea as idea_mod
 from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
-from .gateway import Gateway, GatewayError, printable
+from .gateway import Gateway, GatewayError, one_line, printable
 from . import ssr
 
 VERSION = "ideasim-0.1"
@@ -213,10 +213,20 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     rep = report_mod.build(ctx, base, scores, controls)
     rep["segment_people"] = plan_mod.segment_people(ctx.plan, ctx.grounding, cfg.per_segment, ctx.personas)
     rep["caveats"] += report_mod.thin_segments(rep["segment_people"])
-    rep["summary"] = gw.call("writer", report_mod.writer_prompt(rep), system=report_mod.WRITER_SYSTEM,
-                             run_id=ctx.run_id, seed=cfg.seed).strip()
+
+    def write(prompt: str) -> str:
+        return gw.call("writer", prompt, system=report_mod.WRITER_SYSTEM, run_id=ctx.run_id, seed=cfg.seed).strip()
+
+    rep["summary"] = write(report_mod.writer_prompt(rep))
     if cfg.judge and cfg.controls:
         from . import judge as judge_mod
+        why = list(dict.fromkeys(judge_mod.summary_reasons(rep)))
+        if why:  # one more writer call can save a report that is otherwise paid for and lost; the judge then decides
+            rewrite = rep["summary_rewrite"] = {"first_draft": rep["summary"], "reasons": why}
+            try:
+                rep["summary"] = write(report_mod.rewrite_prompt(rep))
+            except GatewayError as e:  # the run can end without this call: the judge blocks the first draft, as it is
+                rewrite["failed"] = one_line(e, 300)
         rep["judge"] = judge_mod.judge(ctx, rep)
     rep["cost"] = {"by_role": gw.by_role(), "usd": gw.total_usd(), "tokens": gw.spent_tokens,
                    "note": "notional, at API list prices; runs on a Claude subscription are billed by plan"}

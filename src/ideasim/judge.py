@@ -10,7 +10,8 @@ finding it cites (a sentence can cite C1 and say something no number or offer na
 Blocks the report when tracing finds an unsupported number or claim or a summary sentence that orders the offers
 against the report's numbers (order_reasons), the ranking caveat is missing, a judge reply can't be parsed, the two
 judges disagree, or both find a check false. Failed controls leave the report flagged (the controls already flag
-it), not blocked: an honest "no" must survive.
+it), not blocked: an honest "no" must survive. A problem in the summary alone (summary_reasons) goes back to the
+writer once before the report is judged (run.run), so that a wrong block costs one call and not the whole run.
 
 Each lens's result in rep["judge"]["lenses"] holds its checks and its one-sentence "notes", so the owner can see why
 a lens said false (None when the lens gave no valid checklist).
@@ -49,36 +50,108 @@ When a check is false, the note names the sentence at fault. Return JSON:
 {{"checks": {{"no_absolute_market_claims": bool, "cited_sentences_follow": bool}}, "notes": "one short sentence"}}"""
 
 
+# "2. ", "3) " or "**4.** " before the words of a list item. No list has more than 20: "73. Most of them" is a figure.
+_LIST_MARKER = re.compile(r"^[ \t>*_#+-]*\(?(?:1?\d|20)[.)][*_]*(?=[ \t]+\S)", re.M)
+
+
 def _nums(text: str) -> list[str]:
     return NUM.findall(text)
 
 
+def _without_names(text: str, names: list[str]) -> str:
+    """The text with "offer" for each of these offer names, whatever its case, hyphens or spaces, so that the 30 in
+    "30-day trial" is not read as a figure. The same digits anywhere else stay."""
+    for name in sorted(names, key=len, reverse=True):  # "Pro 3 Plus" before "Pro 3"
+        spelled = r"[\s_\u2010\u2011\u2013-]+".join(re.escape(part) for part in re.split(r"[\s_-]+", name) if part)
+        text = re.sub(rf"(?<![^\W_])(?<![$-])(?<!\d[.,]){spelled}(?:['\u2019]?s)?(?![^\W_]|{_FIGURE_GOES_ON})",
+                      "offer", text, flags=re.I)
+    return text
+
+
 # Absolute claims about real people or market size, with or without digits. SPEC 3: never "73% of people will buy".
+_NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
+           r"(?:a\s+)?(?:dozen|hundred|thousand|million)|(?:thir|four|fif|six|seven|eigh|nine)teen|"
+           r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
+# The second number of a share ("in five", "out of every ten"); never "one": "two offers in one test" is no share.
+_IN_N = (r"(?:in|out\s+of)\s+(?:(?:every|each|any|the|our|some|about|around|approximately|roughly|nearly|almost|"
+         r"just|only|perhaps|maybe|over|under|at\s+(?:least|most)|(?:more|less|fewer)\s+than)\s+){0,2}"
+         rf"(?!(?:one|1)\b(?!\s+(?:hundred|thousand|million)\b)){_NUMBER}")
+# "one in five", "3 out of 10", "a few in ten", "nine shop owners in ten"
+_RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER}\b)[\w'\u2019-]+){{0,4}}?"
+          rf"\s+{_IN_N}")
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
-          r"every(?:one)?|all|many\s+thousands|thousands|millions|\w+\s+(?:in|out\s+of)\s+\w+|how\s+many)")
-_SHARE = re.compile(
-    rf"\b{_QUANT}(?:\s+of)?(?:\s+[\w-]+){{0,3}}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
-    r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b", re.I)
+          rf"(?:one|two|three)[\s-](?:thirds?|quarters?)|every(?:one)?|all|many\s+thousands|thousands|"
+          rf"millions|{_RATIO}|\w+\s+(?:in|out\s+of)\s+\w+)")
+_WILL_BUY = (r"(?:\s+[\w-]+){0,3}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
+             r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|(?<!\bthe\s)order|try)\b")
+_X_IN_Y = re.compile(r"\w+\s+(?:in|out\s+of)\s", re.I)  # a share only with a number in it, not "a change in wording"
+_SHARE = re.compile(rf"\b{_QUANT}(?:\s+of)?{_WILL_BUY}", re.I)
 _MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn|b|thousand|million|billion|trillion)\b|"
                     r"\b(?:million|billion|trillion)-dollar\b", re.I)
 _MARKET = re.compile(r"\b(?:market|TAM|SAM|SOM|addressable|opportunity)\b[^.]{0,60}?(?:\$\s?\d|\d[\d,.]*\s?"
                      r"(?:k|m|bn|b|thousand|million|billion|trillion)\b)", re.I)
 _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s+not|neither|nor)\b|n't\b", re.I)
 
+# "ten people in two cities", "five calls in two short weeks": places and times, not people
+_NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?|cities|towns|countries|places|"
+             r"markets|languages|segments|groups|pages|tests|surveys|rounds|steps|stages|ways)\b)")
+# What after an offer's name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million
+# people", "GlowKit 3 in five people".
+_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|dozen|hundred|thousand|million|billion|"
+                   rf"trillion)\b)|\s+{_IN_N}\b{_NO_SHARE}")
+# "How many people will buy" states no number, yet a summary has no business answering it. So it counts as a claim
+# unless its sentence, or the one that answers it, denies it, calls it open or sends the reader to real buyers
+# (_NOT_SAID), and no percentage, size or ratio follows. A true sentence this misses costs one more writer call.
+_HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
+_FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
+                     rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b{_NO_SHARE}", re.I)
+_DO = (r"(?:ask|check|charge|collect|compare|count(?!\s+on\b)|find\s+out|interview|learn|look|measure|note|"
+       r"offer|put|record|run|see|sell|send|show|take|test|track|try|watch|write\s+down)")
+_NOT_SAID = re.compile(
+    r"\b(?:not|cannot|no|none|neither|nor|never|\w+n't)\b(?!\s+(?:a\s+)?(?:doubt|question|secret|mystery|surprise|just|"
+    r"only|merely|all|every\w*|less|fewer|more|under|below|few)\b)|"
+    r"\b(?:nothing|unknown|unclear|untested|open|rather\s+than|instead\s+of|without|until|separate|depends?|"
+    r"(?:a|any)\s+guess|(?:question|matter)s?(?=\s+(?:is|remains?|for|that|to|of)\b|\s*[:.,;]|$)|"
+    r"what\s+matters|a\s+ranking|"
+    r"real(?:-world)?\s+(?:\w+\s+)?(?:tests?|sales|orders?|money)|pre-?orders?|"
+    r"only\s+(?:real\s+)?(?:buyers|customers|sales))\b|"
+    rf"(?:^|[.,;:!?]\s*|\b(?:and|then|to|should|must|can|could|next|first|so)\s+){_DO}\b", re.I)
+
+
+def _denied(before: str) -> bool:
+    """Whether the clause that ends here holds a negation (a comma, a semicolon or "but" ends a clause)."""
+    return bool(_NEG.search(re.split(r",|;|\bbut\b", before, flags=re.I)[-1]))
+
+
+def _counts(text: str) -> list[str]:
+    """Spans that speak of how many people will buy as something the report knows."""
+    found = []
+    text = re.sub(r"\s*\[C\d+\]|[*_\"\u201c\u201d]+", "", _LIST_MARKER.sub("", text)).replace("\u2019", "'")
+    for said in re.split(r"(?<=[.!])\s+", text):  # a question stays with the sentence that answers it
+        figure = next((f for f in _FIGURE.finditer(said) if not _denied(said[:f.start()])), None)
+        for m in _HOW_MANY.finditer(said):
+            if re.search(r"persona|simulat", m[0], re.I):
+                continue
+            rest = said[:m.start()] + "\u2026" + said[m.end():]
+            if figure is None and _NOT_SAID.search(rest):
+                continue
+            ends = (m.start(), m.end(), *(figure.span() if figure else ()))
+            found.append(said[min(ends):max(ends)])
+    return found
+
 
 def absolute_claims(text: str) -> list[str]:
     """Spans that claim what share or number of real people will act, or a market size. A negation earlier in the
     same clause (a comma or "but" ends the clause) exempts a share claim; statements about the simulated personas
     are exempt too. Money amounts with a magnitude are never exempt."""
-    found = []
+    found = _counts(text)
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         for m in _SHARE.finditer(sentence):
             span = m.group(0)
-            if re.search(r"persona|simulat", span, re.I):
+            if re.search(r"persona|simulat", span, re.I) or _denied(sentence[:m.start()]) or _NEG.search(span):
                 continue
-            clause = re.split(r",|;|\bbut\b", sentence[:m.start()], flags=re.I)[-1]
-            if _NEG.search(clause) or _NEG.search(span):
+            if _X_IN_Y.match(span) and not re.search(rf"\b{_NUMBER}\b", span, re.I):
                 continue
             found.append(span)
         found += [m.group(0) for m in _MONEY.finditer(sentence)]
@@ -91,7 +164,8 @@ def absolute_claims(text: str) -> list[str]:
 # carry order become tags; short patterns over offers and tags say who is ahead of whom. A false block costs the owner
 # the report, so a pattern counts only when every other word around it is one this check knows (_PLAIN). A phrase nobody
 # thought of here ("fell short of the best score", "once Basic plan is set aside") is then left to the model judges, not
-# misread. tests/test_judge_order.py and tests/test_judge_order_places.py count the misses and the false blocks.
+# misread. tests/test_judge_order.py and tests/test_judge_order_places.py count the misses and the false blocks. On 266
+# sentences by another author (tests/test_judge_held_out.py) it blocks 0 of 166 true ones and catches 40 of 100 false.
 
 _LIKED = (r"(?:appealing|attractive|popular|promising|compelling|desirable|wanted|preferred|persuasive|convincing|"
           r"(?:purchase |buying )?(?:intent|interest|demand|enthusiasm))")
@@ -412,7 +486,7 @@ def order_reasons(rep: dict) -> list[str]:
         why = next((w for c, field, earlier in _clauses(m, topic, n) for read in _orders(c, field, n)
                     if not limited(*read[:2], earlier, nearby) and (w := wrong(*read))), None)
         if why:
-            reasons.append(f"the summary {why}. Go by the ranked offers table, not by this sentence: "
+            reasons.append(f"the summary {why}. {report_mod.GO_BY_TABLE}: "
                            f"\"{gw_mod.one_line(sentence, NOTES_MAX)}\"")
         subject = re.match(r"(?:[^@,]* , )?(?:\w+ ){0,2}@(\d+) ", m)
         if subject and len(set(re.findall(r"@\d+", m))) == 1:
@@ -443,12 +517,18 @@ def _evidence_numbers(rep: dict, ref: str) -> set[str] | None:
     return None
 
 
-def trace(rep: dict) -> list[str]:
-    reasons = []
-    claim_nums: set[str] = set(CONSTANTS)
-    ids = set()
+def _numbered(rep: dict, worded: bool = False) -> list[str]:
+    """The offers' names that hold a digit; worded: only those with a letter too, since "30 people will buy" is a claim
+    even beside an offer called "30"."""
+    return [a["arm"] for a in rep.get("arms", [])
+            if re.search(r"\d", a["arm"]) and (not worded or re.search(r"[^\W\d_]", a["arm"]))]
+
+
+def claim_reasons(rep: dict) -> list[str]:
+    """What is wrong in the claims, which the code writes: evidence that is missing, a number it does not hold, or a
+    market claim."""
+    reasons, names = [], _numbered(rep)
     for c in rep.get("claims", []):
-        ids.add(c["id"])
         allowed = set(CONSTANTS)
         for ref in c.get("evidence", []):
             nums = _evidence_numbers(rep, ref)
@@ -458,24 +538,37 @@ def trace(rep: dict) -> list[str]:
                 allowed |= nums
         if not c.get("evidence"):
             reasons.append(f"claim {c['id']} has no evidence")
-        for n in _nums(c["text"]):
+        for n in _nums(_without_names(c["text"], names)):
             if n not in allowed and n.lstrip("-") not in allowed:
                 reasons.append(f"claim {c['id']} number {n} is not in its evidence")
-        claim_nums |= set(_nums(c["text"]))
+        for span in absolute_claims(_without_names(c["text"], _numbered(rep, worded=True))):
+            reasons.append(f"claim {c['id']} makes an absolute claim: {span!r}")
+    return reasons
+
+
+def summary_reasons(rep: dict) -> list[str]:
+    """What is wrong in the writer's summary: a citation or number no claim supports, a market claim, or an order of
+    the offers the report's numbers contradict (order_reasons)."""
+    reasons, names, claims = [], _numbered(rep), rep.get("claims", [])
+    claim_nums = set(CONSTANTS).union(*(_nums(_without_names(c["text"], names)) for c in claims))
     s = rep.get("summary", "")
     cited = set(re.findall(r"\[(C\d+)\]", s))
     if not cited:
         reasons.append("summary cites no claim")
-    for c in sorted(cited - ids):
+    for c in sorted(cited - {c["id"] for c in claims}):
         reasons.append(f"summary cites unknown claim {c}")
-    stripped = re.sub(r"\[C\d+\]", "", s)
-    for n in _nums(stripped):
+    stripped = _LIST_MARKER.sub("", re.sub(r"\[C\d+\]", "", s))
+    for n in _nums(_without_names(stripped, names)):
         if n not in claim_nums:
             reasons.append(f"summary number {n} is not supported by any claim")
-    for where, text in [("summary", s)] + [(f"claim {c['id']}", c["text"]) for c in rep.get("claims", [])]:
-        for span in absolute_claims(text):
-            reasons.append(f"{where} makes an absolute claim: {span!r}")
+    for span in absolute_claims(_without_names(s, _numbered(rep, worded=True))):
+        reasons.append(f"summary makes an absolute claim: {span!r}")
     return reasons + order_reasons(rep)
+
+
+def trace(rep: dict) -> list[str]:
+    """Every problem the code finds in the report's claims and its summary; one is enough to block it."""
+    return claim_reasons(rep) + summary_reasons(rep)
 
 
 def code_checks(rep: dict) -> dict:
@@ -542,6 +635,7 @@ def judge(ctx, rep: dict) -> dict:
         reasons.append("caveats_present is false: the caveats do not say that results are relative rankings from "
                        "simulated personas, not forecasts")
     draft = copy.deepcopy(rep)
+    draft.pop("summary_rewrite", None)  # the judges read the summary the report has, not the draft it replaced
     draft["judge"] = {"status": "pending"}
     sample = [a for a in ctx.answers if a["variant"] == "base"][:40]
     withheld = None
@@ -550,10 +644,18 @@ def judge(ctx, rep: dict) -> dict:
         sample = withhold_persona_text(draft, sample)
     report_mod.finalise(draft)
     md = report_mod.render_md(draft)
-    lenses = {"full": _ask(ctx, "judge", md, sample), "output_only": _ask(ctx, "judge_b", md, None)}
-    for lens, v in lenses.items():
-        if v is None:
-            reasons.append(f"judge lens {lens} gave no valid checklist")
+    lenses = {}
+    for lens, role, seen in (("full", "judge", sample), ("output_only", "judge_b", None)):
+        problem = "gave no valid checklist"
+        try:
+            lenses[lens] = _ask(ctx, role, md, seen)
+        except gw_mod.BudgetExceeded as e:
+            if "summary_rewrite" not in rep:
+                raise
+            # The second writer call may have used what this one needed. That blocks the report, but may not lose it.
+            lenses[lens], problem = None, f"was not asked: {gw_mod.one_line(e, NOTES_MAX)}"
+        if lenses[lens] is None:
+            reasons.append(f"judge lens {lens} {problem}")
     status, unanswered = "pass", []
     if all(v is not None for v in lenses.values()):
         a, b = lenses["full"], lenses["output_only"]

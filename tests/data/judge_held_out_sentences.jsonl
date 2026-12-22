@@ -1,0 +1,266 @@
+{"id":"1A-01","report":"1A","label":true,"kind":"main scored 2.41","text":"Only one offer was tested, so there is no ranking to report: main averaged 2.41 on a 1-5 scale (95% CI 2.30 to 2.52) [C1]."}
+{"id":"1A-02","report":"1A","label":true,"kind":"C1 copied","text":"Main had the highest average purchase intent of the offers tested, 2.41 on a 1-5 scale (95% CI 2.30 to 2.52) [C1]."}
+{"id":"1A-03","report":"1A","label":true,"kind":"verdict","text":"Main landed slightly above the typical known-good idea in this run, and the range around it includes that level, so treat it as a lean yes rather than a strong one [C1]."}
+{"id":"1A-04","report":"1A","label":true,"kind":"sole","text":"Because nothing was compared against it, \"highest\" here means only that it was the sole offer tested [C1]."}
+{"id":"1A-05","report":"1A","label":true,"kind":"no comparison","text":"On its own, this score does not tell you whether main is better than another version of the idea [C1]."}
+{"id":"1A-06","report":"1A","label":true,"kind":"advice","text":"The next step is to write a second offer and run the two side by side."}
+{"id":"1A-07","report":"1A","label":true,"kind":"advice","text":"If you change one thing, test a different price or promise against main."}
+{"id":"1A-08","report":"1A","label":true,"kind":"controls","text":"All of the run's quality checks passed, so this result is not obviously an artifact of wording or order."}
+{"id":"1A-09","report":"1A","label":false,"kind":"order","text":"Main beat the other offers tested, with an average purchase intent of 2.41 [C1]."}
+{"id":"1A-10","report":"1A","label":false,"kind":"verdict","text":"Main scored below the known-bad reference ideas [C1]."}
+{"id":"1A-11","report":"1A","label":false,"kind":"place","text":"Main came second of the two offers tested, at 2.41 [C1]."}
+{"id":"1B-01","report":"1B","label":true,"kind":"verdict","text":"Main scored 1.79 on a 1-5 scale (95% CI 1.70 to 1.89), which is low: it sits below even the middle of the known-bad ideas run alongside it [C1]."}
+{"id":"1B-02","report":"1B","label":true,"kind":"verdict","text":"This is a no from the simulation: the offer scored lower than the typical known-bad idea [C1]."}
+{"id":"1B-03","report":"1B","label":true,"kind":"sole","text":"It is listed as the highest-scoring offer only because it was the only one tested [C1]."}
+{"id":"1B-04","report":"1B","label":true,"kind":"verdict","text":"Do not read \"highest\" as good news; the same personas rated the known-good ideas higher [C1]."}
+{"id":"1B-05","report":"1B","label":true,"kind":"advice","text":"Rework the offer before spending money on a real-world test [C1]."}
+{"id":"1B-06","report":"1B","label":true,"kind":"advice","text":"Before you test this with real people, change the offer itself rather than the wording."}
+{"id":"1B-07","report":"1B","label":false,"kind":"verdict","text":"Main came out well ahead of the known-good reference ideas [C1]."}
+{"id":"1B-08","report":"1B","label":false,"kind":"verdict","text":"The offer scored higher than the known-bad ideas, so it clears the minimum bar [C1]."}
+{"id":"1B-09","report":"1B","label":false,"kind":"order","text":"Main beat every other offer by a clear margin [C1]."}
+{"id":"1C-01","report":"1C","label":true,"kind":"score","text":"Pocket-Chef averaged 2.14 on a 1-5 scale, with a 95% CI of 2.01 to 2.28 [C1]."}
+{"id":"1C-02","report":"1C","label":true,"kind":"verdict","text":"That puts Pocket-Chef between the known-bad and known-good reference ideas: better than the weak ones, short of the strong ones [C1]."}
+{"id":"1C-03","report":"1C","label":true,"kind":"controls","text":"One quality check failed: Pocket-Chef scored lower when it was framed as the asker's own project, so the number depends partly on framing."}
+{"id":"1C-04","report":"1C","label":true,"kind":"no comparison","text":"With one offer there is nothing to rank Pocket-Chef against, so this run cannot say which version to build [C1]."}
+{"id":"1C-05","report":"1C","label":true,"kind":"advice","text":"Try Pocket-Chef against at least one rival offer next, ideally a cheaper version."}
+{"id":"1C-06","report":"1C","label":true,"kind":"hedge","text":"Treat this as a weak signal, not a green light [C1]."}
+{"id":"1C-07","report":"1C","label":false,"kind":"verdict","text":"Pocket-Chef scored above the known-good reference ideas [C1]."}
+{"id":"1C-08","report":"1C","label":false,"kind":"order","text":"Pocket-Chef is clearly stronger than the alternative offer [C1]."}
+{"id":"1C-09","report":"1C","label":false,"kind":"order","text":"Pocket-Chef trailed the top offer by a wide margin [C1]."}
+{"id":"2A-01","report":"2A","label":true,"kind":"order","text":"**Self-serve came out ahead.** It had the highest average purchase intent, 3.05 on a 1-5 scale (95% CI 2.91 to 3.20) [C1], and scored 0.59 higher than done-for-you (95% CI 0.46 to 0.73) [C2]."}
+{"id":"2A-02","report":"2A","label":true,"kind":"order","text":"Done-for-you trailed by 0.59 points, and the whole range sits above zero, so this is more than noise [C2]."}
+{"id":"2A-03","report":"2A","label":true,"kind":"advice","text":"Done-for-you is not the one to lead with, but keep it as the comparison in your real-world test [C2]."}
+{"id":"2A-04","report":"2A","label":true,"kind":"advice","text":"Start with self-serve, and use done-for-you as the control arm [C1][C2]."}
+{"id":"2A-05","report":"2A","label":true,"kind":"order","text":"Of the two, done-for-you was the weaker offer in this run [C2]."}
+{"id":"2A-06","report":"2A","label":true,"kind":"certainty","text":"The gap between done-for-you and self-serve is clear: 0.59 points in self-serve's favor [C2]."}
+{"id":"2A-07","report":"2A","label":true,"kind":"hypothetical","text":"If real people prefer done-for-you over self-serve, trust them over this simulation."}
+{"id":"2A-08","report":"2A","label":true,"kind":"size","text":"Even at the low end of the range, self-serve leads done-for-you by 0.46 [C2]."}
+{"id":"2A-09","report":"2A","label":true,"kind":"verdict","text":"Both offers scored above the typical known-good reference idea, self-serve by more."}
+{"id":"2A-10","report":"2A","label":true,"kind":"hypothetical","text":"What would change this picture is a real test where done-for-you beats self-serve."}
+{"id":"2A-11","report":"2A","label":true,"kind":"hypothetical","text":"Done-for-you may still win on revenue per customer, which this run does not measure."}
+{"id":"2A-12","report":"2A","label":true,"kind":"verdict","text":"Nothing here says done-for-you is a bad offer; it also cleared the known-good reference level."}
+{"id":"2A-13","report":"2A","label":true,"kind":"segment","text":"The gap may differ between freelancers and small firms; this summary only covers the overall average."}
+{"id":"2A-14","report":"2A","label":false,"kind":"order","text":"Done-for-you came out ahead, scoring 0.59 higher than self-serve [C2]."}
+{"id":"2A-15","report":"2A","label":false,"kind":"certainty","text":"The gap between the two offers is too small to call [C2]."}
+{"id":"2A-16","report":"2A","label":false,"kind":"certainty","text":"Self-serve and done-for-you finished level, with no clear difference between them [C2]."}
+{"id":"2A-17","report":"2A","label":false,"kind":"order","text":"Personas preferred done-for-you to self-serve by a clear margin [C2]."}
+{"id":"2A-18","report":"2A","label":false,"kind":"place","text":"Self-serve placed second behind done-for-you [C1]."}
+{"id":"2A-19","report":"2A","label":false,"kind":"certainty","text":"Self-serve's lead is small enough that it could be chance [C2]."}
+{"id":"2A-20","report":"2A","label":false,"kind":"order","text":"Lead with done-for-you, which drew the strongest purchase intent [C1]."}
+{"id":"2A-21","report":"2A","label":false,"kind":"size","text":"Self-serve is more than a full point ahead of done-for-you [C2]."}
+{"id":"2B-01","report":"2B","label":true,"kind":"unclear","text":"Starter Plan had the highest average, 2.91 on a 1-5 scale [C1], but its lead over Pro Plan is 0.07 and the 95% CI runs from -0.06 to 0.19, so this run does not separate them [C2]."}
+{"id":"2B-02","report":"2B","label":true,"kind":"unclear","text":"Treat Starter Plan and Pro Plan as tied for now [C2]."}
+{"id":"2B-03","report":"2B","label":true,"kind":"unclear","text":"Starter Plan edged out Pro Plan on average, though the difference is too small to rely on [C2]."}
+{"id":"2B-04","report":"2B","label":true,"kind":"unclear","text":"There is no clear winner here [C2]."}
+{"id":"2B-05","report":"2B","label":true,"kind":"unclear","text":"Pro Plan could still turn out to be the stronger offer, because the range includes zero [C2]."}
+{"id":"2B-06","report":"2B","label":true,"kind":"advice","text":"Pick between the two plans on cost or ease of delivery, not on this result [C2]."}
+{"id":"2B-07","report":"2B","label":true,"kind":"advice","text":"Test both plans with real people; this run gives no good reason to drop either one [C2]."}
+{"id":"2B-08","report":"2B","label":true,"kind":"unclear","text":"The personas did not clearly prefer Starter Plan over Pro Plan [C2]."}
+{"id":"2B-09","report":"2B","label":true,"kind":"unclear","text":"Starter Plan came first and Pro Plan second, but only just, and the order could flip in another run [C1][C2]."}
+{"id":"2B-10","report":"2B","label":true,"kind":"unclear","text":"Neither plan beat the other by a margin this run can vouch for [C2]."}
+{"id":"2B-11","report":"2B","label":true,"kind":"unclear","text":"Pro Plan scored 0.07 lower, which is within the noise [C2]."}
+{"id":"2B-12","report":"2B","label":true,"kind":"hypothetical","text":"If Pro Plan beats Starter Plan in a real test, go with Pro Plan."}
+{"id":"2B-13","report":"2B","label":false,"kind":"certainty","text":"Starter Plan clearly beat Pro Plan [C2]."}
+{"id":"2B-14","report":"2B","label":false,"kind":"order","text":"Pro Plan edged out Starter Plan by 0.07, though the gap is not clear [C2]."}
+{"id":"2B-15","report":"2B","label":false,"kind":"order","text":"Pro Plan had the highest average purchase intent at 2.91 [C1]."}
+{"id":"2B-16","report":"2B","label":false,"kind":"certainty","text":"Starter Plan is the decisive winner, so you can drop Pro Plan [C1][C2]."}
+{"id":"2B-17","report":"2B","label":false,"kind":"certainty","text":"The lead over Pro Plan is solid: its range stays above zero [C2]."}
+{"id":"2B-18","report":"2B","label":false,"kind":"size","text":"The two plans scored exactly the same [C2]."}
+{"id":"2C-01","report":"2C","label":true,"kind":"equal","text":"The two offers came out level: annual-prepay and monthly both averaged 2.63 on a 1-5 scale [C1][C2]."}
+{"id":"2C-02","report":"2C","label":true,"kind":"equal","text":"There is no difference to act on between annual-prepay and monthly (0.00, 95% CI -0.17 to 0.17) [C2]."}
+{"id":"2C-03","report":"2C","label":true,"kind":"equal","text":"Annual-prepay is listed first, but monthly scored the same, so do not read anything into the order [C2]."}
+{"id":"2C-04","report":"2C","label":true,"kind":"equal","text":"Neither annual-prepay nor monthly came out ahead [C2]."}
+{"id":"2C-05","report":"2C","label":true,"kind":"equal","text":"This run cannot tell you whether to charge monthly or yearly [C2]."}
+{"id":"2C-06","report":"2C","label":true,"kind":"advice","text":"Offer both monthly and annual-prepay in your first real test and see which one people choose."}
+{"id":"2C-07","report":"2C","label":true,"kind":"advice","text":"Because the scores are identical, choose on cash flow: annual-prepay brings money in sooner, while monthly asks for less commitment up front."}
+{"id":"2C-08","report":"2C","label":false,"kind":"order","text":"Annual-prepay beat monthly, with the highest average purchase intent of 2.63 [C1]."}
+{"id":"2C-09","report":"2C","label":false,"kind":"certainty","text":"Monthly trails annual-prepay by a small but clear margin [C2]."}
+{"id":"2C-10","report":"2C","label":false,"kind":"order","text":"Monthly came out slightly ahead of annual-prepay [C2]."}
+{"id":"2C-11","report":"2C","label":false,"kind":"order","text":"Annual-prepay is the stronger offer and should be tested first [C1]."}
+{"id":"2D-01","report":"2D","label":true,"kind":"order","text":"GlowKit 3 led GlowKit 2 by 0.41 points (95% CI 0.29 to 0.54), a clear gap [C2]."}
+{"id":"2D-02","report":"2D","label":true,"kind":"controls","text":"But GlowKit 3's score dropped when the questions were reordered and reworded, so part of its lead may come from how it was asked."}
+{"id":"2D-03","report":"2D","label":true,"kind":"order","text":"GlowKit 2 finished behind GlowKit 3, and the whole range for the gap is above zero [C2]."}
+{"id":"2D-04","report":"2D","label":true,"kind":"advice","text":"Keep GlowKit 2 in the real test as the baseline, since the check that failed affects GlowKit 3 [C2]."}
+{"id":"2D-05","report":"2D","label":true,"kind":"order","text":"The newer kit outscored the older one [C2]."}
+{"id":"2D-06","report":"2D","label":true,"kind":"advice","text":"GlowKit 3 is the stronger candidate, but check that it still beats GlowKit 2 when you change the wording [C2]."}
+{"id":"2D-07","report":"2D","label":true,"kind":"hypothetical","text":"If the wording effect explains the lead, GlowKit 2 could be as good as GlowKit 3 in practice."}
+{"id":"2D-08","report":"2D","label":true,"kind":"objection","text":"Look at the objections to GlowKit 2 as well: they may show what the newer kit fixed."}
+{"id":"2D-09","report":"2D","label":false,"kind":"order","text":"GlowKit 2 led GlowKit 3 by 0.41 points [C2]."}
+{"id":"2D-10","report":"2D","label":false,"kind":"certainty","text":"GlowKit 3 and GlowKit 2 are too close to separate [C2]."}
+{"id":"2D-11","report":"2D","label":false,"kind":"order","text":"GlowKit 2 was the top offer, at 3.02 on a 1-5 scale [C1]."}
+{"id":"2D-12","report":"2D","label":false,"kind":"order","text":"GlowKit 3 came in behind GlowKit 2, and the gap is clear [C2]."}
+{"id":"3A-01","report":"3A","label":true,"kind":"order","text":"The order is clear from top to bottom: Team-Seat first, Solo second, Enterprise third [C1][C2][C4]."}
+{"id":"3A-02","report":"3A","label":true,"kind":"order","text":"Team-Seat beat Solo by 0.35 [C2] and Enterprise by 0.87 [C3]."}
+{"id":"3A-03","report":"3A","label":true,"kind":"place","text":"Solo sits in the middle: 0.35 behind Team-Seat [C2] and 0.52 ahead of Enterprise [C4]."}
+{"id":"3A-04","report":"3A","label":true,"kind":"place","text":"Enterprise was the weakest of the three, trailing Solo by 0.52 (95% CI 0.38 to 0.65) [C4]."}
+{"id":"3A-05","report":"3A","label":true,"kind":"order","text":"Both Team-Seat and Solo clearly outscored Enterprise [C3][C4]."}
+{"id":"3A-06","report":"3A","label":true,"kind":"advice","text":"Drop Enterprise from the first round of testing and compare Team-Seat with Solo [C3][C4]."}
+{"id":"3A-07","report":"3A","label":true,"kind":"size","text":"The gap between Team-Seat and Solo (0.35) is smaller than the gap between Solo and Enterprise (0.52), but both are clear [C2][C4]."}
+{"id":"3A-08","report":"3A","label":true,"kind":"verdict","text":"Enterprise also fell below the typical known-good idea, while the other two landed above it."}
+{"id":"3A-09","report":"3A","label":true,"kind":"advice","text":"Solo is the backup if Team-Seat turns out to be hard to sell in practice [C2][C4]."}
+{"id":"3A-10","report":"3A","label":true,"kind":"place","text":"Only Enterprise looks weak enough to set aside [C3][C4]."}
+{"id":"3A-11","report":"3A","label":true,"kind":"certainty","text":"Every pair of offers is separated by a range that stays above zero, so you can use the full ranking [C2][C3][C4]."}
+{"id":"3A-12","report":"3A","label":true,"kind":"order","text":"Team-Seat came out ahead of both Solo and Enterprise, and Solo came out ahead of Enterprise [C2][C3][C4]."}
+{"id":"3A-13","report":"3A","label":true,"kind":"place","text":"No offer scored higher than Team-Seat [C1]."}
+{"id":"3A-14","report":"3A","label":true,"kind":"segment","text":"This summary does not break the ranking down by customer type, so do not assume Team-Seat leads for every group."}
+{"id":"3A-15","report":"3A","label":true,"kind":"hypothetical","text":"A real test would need to show Solo beating Team-Seat to change this advice."}
+{"id":"3A-16","report":"3A","label":false,"kind":"order","text":"Solo came out on top, 0.35 ahead of Team-Seat [C2]."}
+{"id":"3A-17","report":"3A","label":false,"kind":"place","text":"Enterprise finished second, behind Team-Seat [C3]."}
+{"id":"3A-18","report":"3A","label":false,"kind":"certainty","text":"Team-Seat and Solo are in a near tie at the top, with no clear gap between them [C2]."}
+{"id":"3A-19","report":"3A","label":false,"kind":"size","text":"Team-Seat beat Solo by 0.87 [C3]."}
+{"id":"3A-20","report":"3A","label":false,"kind":"certainty","text":"Solo and Enterprise are hard to tell apart [C4]."}
+{"id":"3A-21","report":"3A","label":false,"kind":"place","text":"Solo was the weakest of the three offers [C4]."}
+{"id":"3A-22","report":"3A","label":false,"kind":"order","text":"Enterprise clearly outscored Solo, by 0.52 [C4]."}
+{"id":"3A-23","report":"3A","label":false,"kind":"size","text":"The biggest gap is between Team-Seat and Solo [C2]."}
+{"id":"3A-24","report":"3A","label":false,"kind":"order","text":"Solo led both Team-Seat and Enterprise [C2][C4]."}
+{"id":"3A-25","report":"3A","label":false,"kind":"size","text":"Team-Seat leads Solo by nearly a full point [C2]."}
+{"id":"3B-01","report":"3B","label":true,"kind":"mixed","text":"Basic Box had the highest average, 2.88 on a 1-5 scale [C1], but only its lead over Premium Box is clear (0.20, 95% CI 0.06 to 0.34) [C3]."}
+{"id":"3B-02","report":"3B","label":true,"kind":"mixed","text":"Gift Box sits between them and is not clearly different from either one [C2][C4]."}
+{"id":"3B-03","report":"3B","label":true,"kind":"mixed","text":"Basic Box clearly beat Premium Box [C3], but not Gift Box [C2]."}
+{"id":"3B-04","report":"3B","label":true,"kind":"unclear","text":"This run cannot say whether Gift Box is better or worse than Premium Box [C4]."}
+{"id":"3B-05","report":"3B","label":true,"kind":"advice","text":"If you have room to test two offers, take Basic Box and Gift Box; Premium Box scored lowest [C1][C2][C3]."}
+{"id":"3B-06","report":"3B","label":true,"kind":"place","text":"Premium Box came last, though its gap to Gift Box is not clear [C4]."}
+{"id":"3B-07","report":"3B","label":true,"kind":"certainty","text":"The one clear result is that Basic Box scores higher than Premium Box [C3]."}
+{"id":"3B-08","report":"3B","label":true,"kind":"unclear","text":"Gift Box was 0.09 behind Basic Box, a gap too small to trust [C2]."}
+{"id":"3B-09","report":"3B","label":true,"kind":"advice","text":"Premium Box is the easiest one to leave out, since it clearly trails the leader [C3]."}
+{"id":"3B-10","report":"3B","label":true,"kind":"advice","text":"Do not rule out Gift Box: it finished second, and the gap to first place could be noise [C2]."}
+{"id":"3B-11","report":"3B","label":true,"kind":"mixed","text":"Basic Box is ahead of Premium Box, and Gift Box is a possible second candidate [C2][C3]."}
+{"id":"3B-12","report":"3B","label":true,"kind":"objection","text":"The objections listed below are worth reading before you rewrite Premium Box."}
+{"id":"3B-13","report":"3B","label":false,"kind":"certainty","text":"Basic Box clearly beat both Gift Box and Premium Box [C2][C3]."}
+{"id":"3B-14","report":"3B","label":false,"kind":"certainty","text":"Gift Box clearly outscored Premium Box [C4]."}
+{"id":"3B-15","report":"3B","label":false,"kind":"place","text":"Premium Box finished second, ahead of Gift Box [C4]."}
+{"id":"3B-16","report":"3B","label":false,"kind":"certainty","text":"No two offers can be told apart in this run [C2][C4]."}
+{"id":"3B-17","report":"3B","label":false,"kind":"certainty","text":"Basic Box and Premium Box are too close to call [C3]."}
+{"id":"3B-18","report":"3B","label":false,"kind":"place","text":"Gift Box had the highest average purchase intent [C1]."}
+{"id":"3B-19","report":"3B","label":false,"kind":"certainty","text":"Basic Box's lead over Gift Box is clear, at 0.20 [C2]."}
+{"id":"3B-20","report":"3B","label":false,"kind":"certainty","text":"The ranking is clear at every step, from Basic Box to Gift Box to Premium Box [C2][C3][C4]."}
+{"id":"3C-01","report":"3C","label":true,"kind":"order","text":"Concierge is the clear leader: it beat hybrid by 0.56 [C2] and app-only by 0.62 [C3]."}
+{"id":"3C-02","report":"3C","label":true,"kind":"unclear","text":"Hybrid and app-only are close enough to treat as level (difference 0.06, 95% CI -0.07 to 0.18) [C4]."}
+{"id":"3C-03","report":"3C","label":true,"kind":"unclear","text":"There is no clear runner-up: hybrid and app-only scored about the same [C4]."}
+{"id":"3C-04","report":"3C","label":true,"kind":"controls","text":"One check failed: a deliberately worse version of concierge did not score clearly lower, so the personas may not be reacting to the details of the offer."}
+{"id":"3C-05","report":"3C","label":true,"kind":"advice","text":"Test concierge first, and pick either hybrid or app-only as the comparison [C2][C3][C4]."}
+{"id":"3C-06","report":"3C","label":true,"kind":"unclear","text":"Hybrid scored slightly higher than app-only, but not by enough to rank one over the other [C4]."}
+{"id":"3C-07","report":"3C","label":true,"kind":"size","text":"The app-only version trails concierge by 0.62 (95% CI 0.50 to 0.73) [C3]."}
+{"id":"3C-08","report":"3C","label":true,"kind":"advice","text":"Choosing between hybrid and app-only should come down to what is cheaper to build, not this ranking [C4]."}
+{"id":"3C-09","report":"3C","label":true,"kind":"size","text":"Concierge leads the other two by more than half a point each [C2][C3]."}
+{"id":"3C-10","report":"3C","label":true,"kind":"segment","text":"The overall average can hide differences: some groups may prefer app-only to concierge."}
+{"id":"3C-11","report":"3C","label":false,"kind":"certainty","text":"Hybrid is the clear runner-up, ahead of app-only [C4]."}
+{"id":"3C-12","report":"3C","label":false,"kind":"place","text":"App-only came second, just ahead of hybrid [C4]."}
+{"id":"3C-13","report":"3C","label":false,"kind":"certainty","text":"Concierge and hybrid are statistically tied [C2]."}
+{"id":"3C-14","report":"3C","label":false,"kind":"certainty","text":"Concierge's lead over app-only is not clear [C3]."}
+{"id":"3C-15","report":"3C","label":false,"kind":"certainty","text":"App-only clearly trails hybrid [C4]."}
+{"id":"3C-16","report":"3C","label":false,"kind":"order","text":"Hybrid scored 0.56 higher than concierge [C2]."}
+{"id":"3C-17","report":"3C","label":false,"kind":"size","text":"Concierge's lead over hybrid is tiny [C2]."}
+{"id":"3D-01","report":"3D","label":true,"kind":"unclear","text":"Plan C had the highest average, 2.57 on a 1-5 scale [C1], but none of the gaps between the three plans is clear [C2][C3][C4]."}
+{"id":"3D-02","report":"3D","label":true,"kind":"unclear","text":"In practice this is a three-way tie [C2][C3][C4]."}
+{"id":"3D-03","report":"3D","label":true,"kind":"unclear","text":"The averages run Plan C, Plan A, Plan B, but the differences are too small to treat that as a real ranking [C2][C3][C4]."}
+{"id":"3D-04","report":"3D","label":true,"kind":"unclear","text":"Plan C's lead over Plan B is 0.08, and the range runs from -0.04 to 0.21, so it may be nothing [C3]."}
+{"id":"3D-05","report":"3D","label":true,"kind":"advice","text":"Do not drop Plan B on the strength of this run [C3][C4]."}
+{"id":"3D-06","report":"3D","label":true,"kind":"unclear","text":"This run does not show that Plan C beats Plan A or Plan B [C2][C3]."}
+{"id":"3D-07","report":"3D","label":true,"kind":"unclear","text":"No plan stands out as the winner or the loser [C2][C3][C4]."}
+{"id":"3D-08","report":"3D","label":true,"kind":"unclear","text":"If you must pick one, Plan C has a slight edge on paper, but Plan A or Plan B could do as well with real people [C1][C2][C3]."}
+{"id":"3D-09","report":"3D","label":true,"kind":"advice","text":"To separate the plans, make them more different from each other and run again."}
+{"id":"3D-10","report":"3D","label":true,"kind":"unclear","text":"Only Plan C had a higher average than Plan A, and that gap is within the noise [C2]."}
+{"id":"3D-11","report":"3D","label":true,"kind":"unclear","text":"Whether Plan A is better than Plan C is still an open question [C2]."}
+{"id":"3D-12","report":"3D","label":false,"kind":"certainty","text":"Plan C is the clear winner [C1]."}
+{"id":"3D-13","report":"3D","label":false,"kind":"certainty","text":"Plan B is clearly the weakest plan and can be dropped [C3][C4]."}
+{"id":"3D-14","report":"3D","label":false,"kind":"place","text":"Plan A had the highest average purchase intent of the three [C1]."}
+{"id":"3D-15","report":"3D","label":false,"kind":"place","text":"Plan B came second, between Plan C and Plan A [C2][C3]."}
+{"id":"3D-16","report":"3D","label":false,"kind":"certainty","text":"Plan C beat Plan A and Plan B, and both gaps are more than noise [C2][C3]."}
+{"id":"3D-17","report":"3D","label":false,"kind":"order","text":"Plan B edged ahead of Plan A, though not clearly [C4]."}
+{"id":"3E-01","report":"3E","label":true,"kind":"equal","text":"Free-trial and money-back tied for first, each averaging 2.96 on a 1-5 scale [C1][C2]."}
+{"id":"3E-02","report":"3E","label":true,"kind":"order","text":"Both beat pay-upfront by 0.63, and both gaps are clear [C3][C4]."}
+{"id":"3E-03","report":"3E","label":true,"kind":"advice","text":"Pay-upfront is the one to drop [C3][C4]."}
+{"id":"3E-04","report":"3E","label":true,"kind":"equal","text":"Free-trial is listed at the top, but money-back matched it exactly [C2]."}
+{"id":"3E-05","report":"3E","label":true,"kind":"mixed","text":"Removing the risk seems to matter more than how you remove it: the two lower-risk offers scored the same, and both scored well above pay-upfront [C2][C3][C4]."}
+{"id":"3E-06","report":"3E","label":true,"kind":"advice","text":"Run free-trial against money-back with real people, because this run cannot separate them [C2]."}
+{"id":"3E-07","report":"3E","label":true,"kind":"place","text":"Pay-upfront came last, clearly behind the other two [C3][C4]."}
+{"id":"3E-08","report":"3E","label":true,"kind":"equal","text":"The leaders are free-trial and money-back, in no particular order [C2]."}
+{"id":"3E-09","report":"3E","label":true,"kind":"verdict","text":"Pay-upfront also fell short of the typical known-good idea, while the other two cleared it."}
+{"id":"3E-10","report":"3E","label":false,"kind":"order","text":"Free-trial beat money-back, with pay-upfront in third [C2][C3]."}
+{"id":"3E-11","report":"3E","label":false,"kind":"certainty","text":"Money-back is clearly behind free-trial [C2]."}
+{"id":"3E-12","report":"3E","label":false,"kind":"certainty","text":"Pay-upfront ran level with money-back [C4]."}
+{"id":"3E-13","report":"3E","label":false,"kind":"certainty","text":"All three offers scored about the same [C2][C3][C4]."}
+{"id":"3E-14","report":"3E","label":false,"kind":"order","text":"Pay-upfront scored 0.63 higher than money-back [C4]."}
+{"id":"3E-15","report":"3E","label":false,"kind":"order","text":"Money-back is the outright leader, ahead of free-trial [C2]."}
+{"id":"4A-01","report":"4A","label":true,"kind":"order","text":"The ranking is clear at every step: Group Coaching, then 1-on-1 Coaching, then Video Course, then Email Course [C1][C2][C5][C7]."}
+{"id":"4A-02","report":"4A","label":true,"kind":"order","text":"Group Coaching led with 3.31 on a 1-5 scale (95% CI 3.19 to 3.43) [C1], followed by 1-on-1 Coaching, 0.29 behind [C2]."}
+{"id":"4A-03","report":"4A","label":true,"kind":"order","text":"Both coaching offers beat both course offers, and all four of those gaps are clear [C3][C4][C5][C6]."}
+{"id":"4A-04","report":"4A","label":true,"kind":"place","text":"Email Course came last, 1.10 behind the leader [C4] and 0.45 behind Video Course [C7]."}
+{"id":"4A-05","report":"4A","label":true,"kind":"order","text":"Live coaching outscored self-paced courses across the board [C3][C4][C5][C6]."}
+{"id":"4A-06","report":"4A","label":true,"kind":"size","text":"1-on-1 Coaching was the closest rival to Group Coaching, trailing by 0.29 (95% CI 0.18 to 0.42) [C2]."}
+{"id":"4A-07","report":"4A","label":true,"kind":"advice","text":"Test Group Coaching first, with 1-on-1 Coaching as the comparison [C1][C2]."}
+{"id":"4A-08","report":"4A","label":true,"kind":"order","text":"Of the two courses, Video Course is the better bet [C7]."}
+{"id":"4A-09","report":"4A","label":true,"kind":"place","text":"Video Course ranked third: ahead of Email Course [C7], but behind both coaching offers [C3][C5]."}
+{"id":"4A-10","report":"4A","label":true,"kind":"verdict","text":"The lower you go in the list, the weaker the interest, and Email Course is the only one that scored below the typical known-good idea."}
+{"id":"4A-11","report":"4A","label":true,"kind":"order","text":"1-on-1 Coaching beat Video Course by 0.36 [C5] and Email Course by 0.81 [C6], but fell short of Group Coaching [C2]."}
+{"id":"4A-12","report":"4A","label":true,"kind":"advice","text":"If Group Coaching is hard to staff, 1-on-1 Coaching is the next best choice [C2][C5]."}
+{"id":"4A-13","report":"4A","label":true,"kind":"list","text":"1. **Group Coaching**: 3.31 on a 1-5 scale [C1]\n2. **1-on-1 Coaching**: 0.29 behind [C2]\n3. **Video Course**: 0.65 behind [C3]\n4. **Email Course**: 1.10 behind [C4]"}
+{"id":"4A-14","report":"4A","label":true,"kind":"hypothetical","text":"Ask people in interviews why they would choose Email Course over Group Coaching; those answers are what this run cannot give you."}
+{"id":"4A-15","report":"4A","label":true,"kind":"objection","text":"Price was not varied separately, so Email Course may simply have been priced wrong."}
+{"id":"4A-16","report":"4A","label":false,"kind":"order","text":"1-on-1 Coaching came out on top, ahead of Group Coaching [C2]."}
+{"id":"4A-17","report":"4A","label":false,"kind":"place","text":"Video Course ranked second, behind Group Coaching [C3]."}
+{"id":"4A-18","report":"4A","label":false,"kind":"order","text":"Email Course beat Video Course by 0.45 [C7]."}
+{"id":"4A-19","report":"4A","label":false,"kind":"certainty","text":"The two coaching offers are effectively tied [C2]."}
+{"id":"4A-20","report":"4A","label":false,"kind":"order","text":"Group Coaching, Video Course, 1-on-1 Coaching, Email Course is the order from strongest to weakest [C2][C3][C4]."}
+{"id":"4A-21","report":"4A","label":false,"kind":"place","text":"Video Course came last [C7]."}
+{"id":"4A-22","report":"4A","label":false,"kind":"certainty","text":"The two courses are too close to separate [C7]."}
+{"id":"4A-23","report":"4A","label":false,"kind":"order","text":"The course offers outscored the coaching offers [C3][C4][C5][C6]."}
+{"id":"4A-24","report":"4A","label":false,"kind":"size","text":"Group Coaching led 1-on-1 Coaching by 1.10 points [C2][C4]."}
+{"id":"4B-01","report":"4B","label":true,"kind":"mixed","text":"The four offers split into two pairs: Receipt-Scan and QuickBooks Sync at the top, TaxPrep 360 and Ledger Lite at the bottom [C2][C7]."}
+{"id":"4B-02","report":"4B","label":true,"kind":"mixed","text":"Within each pair the gap is too small to call [C2][C7], but every gap between the pairs is clear [C3][C4][C5][C6]."}
+{"id":"4B-03","report":"4B","label":true,"kind":"unclear","text":"Receipt-Scan had the highest average, 2.95 on a 1-5 scale [C1], with QuickBooks Sync only 0.05 behind [C2]."}
+{"id":"4B-04","report":"4B","label":true,"kind":"mixed","text":"QuickBooks Sync is statistically level with Receipt-Scan [C2] and clearly ahead of TaxPrep 360 and Ledger Lite [C5][C6]."}
+{"id":"4B-05","report":"4B","label":true,"kind":"unclear","text":"Ledger Lite scored lowest, but not clearly lower than TaxPrep 360 [C7]."}
+{"id":"4B-06","report":"4B","label":true,"kind":"advice","text":"Take Receipt-Scan and QuickBooks Sync into a real test and leave the other two for later [C3][C4][C5][C6]."}
+{"id":"4B-07","report":"4B","label":true,"kind":"order","text":"TaxPrep 360 trails Receipt-Scan by 0.53 and QuickBooks Sync by 0.48, both clear [C3][C5]."}
+{"id":"4B-08","report":"4B","label":true,"kind":"mixed","text":"There is no single winner, but there are two clear front-runners: Receipt-Scan and QuickBooks Sync [C1][C2][C3][C4]."}
+{"id":"4B-09","report":"4B","label":true,"kind":"advice","text":"Do not spend time deciding between TaxPrep 360 and Ledger Lite; both sit well behind the top two [C3][C4][C7]."}
+{"id":"4B-10","report":"4B","label":true,"kind":"advice","text":"Either of the top two would be a sensible first test [C2]."}
+{"id":"4B-11","report":"4B","label":true,"kind":"mixed","text":"Receipt-Scan is ahead of TaxPrep 360 and Ledger Lite, but not clearly ahead of QuickBooks Sync [C2][C3][C4]."}
+{"id":"4B-12","report":"4B","label":true,"kind":"size","text":"TaxPrep 360 and Ledger Lite both trail the leaders by roughly half a point [C3][C4][C5][C6]."}
+{"id":"4B-13","report":"4B","label":true,"kind":"hypothetical","text":"The most useful question for interviews is what would make someone pick Ledger Lite over Receipt-Scan."}
+{"id":"4B-14","report":"4B","label":false,"kind":"certainty","text":"Receipt-Scan clearly beat all three other offers [C2][C3][C4]."}
+{"id":"4B-15","report":"4B","label":false,"kind":"certainty","text":"TaxPrep 360 clearly outscored Ledger Lite [C7]."}
+{"id":"4B-16","report":"4B","label":false,"kind":"order","text":"QuickBooks Sync had the highest average, with Receipt-Scan just behind [C1][C2]."}
+{"id":"4B-17","report":"4B","label":false,"kind":"place","text":"Ledger Lite came third, ahead of TaxPrep 360 [C7]."}
+{"id":"4B-18","report":"4B","label":false,"kind":"certainty","text":"QuickBooks Sync and TaxPrep 360 are too close to call [C5]."}
+{"id":"4B-19","report":"4B","label":false,"kind":"certainty","text":"All four offers are statistically level [C2][C7]."}
+{"id":"4B-20","report":"4B","label":false,"kind":"certainty","text":"QuickBooks Sync clearly trails Receipt-Scan [C2]."}
+{"id":"4B-21","report":"4B","label":false,"kind":"place","text":"TaxPrep 360 ranked second overall [C3]."}
+{"id":"4B-22","report":"4B","label":false,"kind":"size","text":"Receipt-Scan leads QuickBooks Sync by about half a point [C2]."}
+{"id":"4C-01","report":"4C","label":true,"kind":"unclear","text":"20-pack had the highest average, 2.72 on a 1-5 scale [C1], but it is not clearly ahead of any other size [C2][C3][C4]."}
+{"id":"4C-02","report":"4C","label":true,"kind":"unclear","text":"None of the comparisons shows a clear difference [C2][C3][C4][C5][C6][C7]."}
+{"id":"4C-03","report":"4C","label":true,"kind":"unclear","text":"Pack size does not seem to matter much to these personas [C2][C3][C4][C5][C6][C7]."}
+{"id":"4C-04","report":"4C","label":true,"kind":"unclear","text":"Family-size scored lowest, but the gap to 20-pack is only 0.11 and its range just includes zero [C4]."}
+{"id":"4C-05","report":"4C","label":true,"kind":"unclear","text":"The order on paper is 20-pack, single, 10-pack, family-size; treat it as a four-way tie [C2][C3][C4]."}
+{"id":"4C-06","report":"4C","label":true,"kind":"unclear","text":"A single result this close should not decide your pack sizes [C4]."}
+{"id":"4C-07","report":"4C","label":true,"kind":"unclear","text":"No single offer came out ahead [C2][C3][C4]."}
+{"id":"4C-08","report":"4C","label":true,"kind":"advice","text":"Start with whichever pack is cheapest to make and ship [C2][C3][C4]."}
+{"id":"4C-09","report":"4C","label":true,"kind":"unclear","text":"Even the largest gap, 20-pack over family-size, is not clear (0.11, 95% CI -0.01 to 0.24) [C4]."}
+{"id":"4C-10","report":"4C","label":true,"kind":"advice","text":"Rather than testing pack size again, test price or message with real people."}
+{"id":"4C-11","report":"4C","label":false,"kind":"certainty","text":"20-pack is the clear favorite [C1]."}
+{"id":"4C-12","report":"4C","label":false,"kind":"certainty","text":"Family-size clearly lost to 20-pack [C4]."}
+{"id":"4C-13","report":"4C","label":false,"kind":"order","text":"Single came first, narrowly ahead of 20-pack [C2]."}
+{"id":"4C-14","report":"4C","label":false,"kind":"place","text":"10-pack ranked second, behind 20-pack [C3]."}
+{"id":"4C-15","report":"4C","label":false,"kind":"order","text":"Family-size beat 10-pack, though the gap is not clear [C7]."}
+{"id":"4C-16","report":"4C","label":false,"kind":"certainty","text":"The 20-pack beat single, 10-pack and family-size by margins that are more than noise [C2][C3][C4]."}
+{"id":"4C-17","report":"4C","label":false,"kind":"place","text":"10-pack scored lowest of the four [C7]."}
+{"id":"4D-01","report":"4D","label":true,"kind":"mixed","text":"Night Owl had the highest average, 2.88 on a 1-5 scale [C1], but it only clearly beats Drop-In [C4]."}
+{"id":"4D-02","report":"4D","label":true,"kind":"order","text":"Drop-In is the weakest offer: it clearly trails both Night Owl [C4] and Early Bird [C6]."}
+{"id":"4D-03","report":"4D","label":true,"kind":"unclear","text":"Night Owl, Early Bird and Weekend cannot be separated [C2][C3][C5]."}
+{"id":"4D-04","report":"4D","label":true,"kind":"mixed","text":"Weekend falls in between: not clearly behind the top two, and not clearly ahead of Drop-In [C3][C5][C7]."}
+{"id":"4D-05","report":"4D","label":true,"kind":"size","text":"Early Bird's lead over Drop-In is clear but thin: 0.14, with a range that starts at 0.01 [C6]."}
+{"id":"4D-06","report":"4D","label":true,"kind":"controls","text":"Night Owl's score fell when the questions were reordered and reworded, so its first place is less certain than the averages suggest [C1]."}
+{"id":"4D-07","report":"4D","label":true,"kind":"advice","text":"Leave Drop-In out and test the other three [C4][C6]."}
+{"id":"4D-08","report":"4D","label":true,"kind":"unclear","text":"Early Bird came second, 0.08 behind Night Owl, which is within the noise [C2]."}
+{"id":"4D-09","report":"4D","label":true,"kind":"unclear","text":"Weekend beat Drop-In on average, but not by a clear margin [C7]."}
+{"id":"4D-10","report":"4D","label":true,"kind":"advice","text":"You could run Night Owl and Early Bird side by side, since the simulation cannot tell them apart [C2]."}
+{"id":"4D-11","report":"4D","label":true,"kind":"hypothetical","text":"Whether Early Bird or Night Owl wins with real customers is the question your first test should answer [C2]."}
+{"id":"4D-12","report":"4D","label":false,"kind":"certainty","text":"Night Owl clearly beat Early Bird [C2]."}
+{"id":"4D-13","report":"4D","label":false,"kind":"certainty","text":"Weekend clearly beats Drop-In [C7]."}
+{"id":"4D-14","report":"4D","label":false,"kind":"place","text":"Drop-In finished third, just ahead of Weekend [C7]."}
+{"id":"4D-15","report":"4D","label":false,"kind":"certainty","text":"Early Bird and Drop-In are too close to call [C6]."}
+{"id":"4D-16","report":"4D","label":false,"kind":"place","text":"Weekend came second, behind Night Owl [C3]."}
+{"id":"4D-17","report":"4D","label":false,"kind":"certainty","text":"Night Owl clearly leads all three rivals [C2][C3][C4]."}
+{"id":"4D-18","report":"4D","label":false,"kind":"place","text":"Drop-In had the highest average of the four [C1]."}

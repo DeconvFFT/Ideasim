@@ -7,7 +7,7 @@ import numpy as np
 
 from . import impact, ssr, stats
 from .gateway import one_line
-from .plan import json_data
+from .plan import as_data, json_data
 
 REPLY_LABELS = {"empty": "empty", "not_json": "not JSON", "cut_off": "cut off at max_tokens",
                 "refused": "refused"}  # model_replies kinds (gateway.incident, run.Context.note_reply_issue)
@@ -20,6 +20,7 @@ WRITER_SYSTEM = (
     "sales. A citation or number that does not trace to <data> blocks the report. Plain words."
 )
 
+GO_BY_TABLE = "Go by the ranked offers table, not by this sentence"  # judge.order_reasons, before it quotes one
 RANKING_CAVEAT = ("Simulated personas, not people. Read results as relative rankings between offers and framings, "
                   "not as forecasts of how many people will buy.")
 CAVEATS = [
@@ -138,6 +139,16 @@ def writer_prompt(rep: dict) -> str:
     return "Write the summary.\n<data>\n" + json_data(data) + "\n</data>"
 
 
+def rewrite_prompt(rep: dict) -> str:
+    """The writer's prompt again, with the draft that did not pass and why (rep["summary_rewrite"])."""
+    old = rep["summary_rewrite"]
+    return (writer_prompt(rep) + "\n\nThis is your first draft:\n<draft>\n" + as_data(old["first_draft"])
+            + "\n</draft>\n\nA script checked it against <data> and did not accept it, for these reasons:\n<reasons>\n"
+            + "\n".join(f"- {as_data(why)}" for why in old["reasons"])
+            + "\n</reasons>\n\nWrite the whole summary again without these problems. The new one replaces the draft "
+              "and is checked the same way, so do not mention the draft or the check.")
+
+
 def finalise(rep: dict) -> None:
     flags = []
     c = rep.get("controls", {})
@@ -200,7 +211,14 @@ def render_md(rep: dict) -> str:
     if rep["flags"]:
         L += ["", "Flags:"] + [f"- {f}" for f in _flags(rep["flags"], said)]
     L += ["", "## Summary", ""] + ([impact.summary(rep), ""] if said else [])
-    L += [rep.get("summary", ""), "", "## Ranked offers (purchase intent, 1-5)", "",
+    L += [rep.get("summary", ""), ""]
+    if old := rep.get("summary_rewrite"):
+        why = "; ".join(r.partition(f". {GO_BY_TABLE}")[0] for r in old["reasons"])
+        L += [f"A rewrite was tried once and failed ({old['failed']}), so this is the first draft. It did not pass the "
+              f"judge's checks: {why}." if "failed" in old else
+              f"This summary was rewritten once, because the first draft did not pass the judge's checks: {why}. The "
+              "first draft is in report.json, under summary_rewrite.", ""]
+    L += ["## Ranked offers (purchase intent, 1-5)", "",
           "| Rank | Offer | Mean | 95% CI | n |", "|---|---|---|---|---|"]
     for a in rep["arms"]:
         L.append(f"| {a['rank']} | {a['arm']} | {a['mean']:.2f} | {a['ci'][0]:.2f} to {a['ci'][1]:.2f} | {a['n']} |")
