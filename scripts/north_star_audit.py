@@ -71,7 +71,7 @@ CLAUSES = [Clause(*c) for c in [
      "                self._bill(key, req, usage, usd, seconds, run_id, failed=err.kind, **extra)",
      "                self._last_cost.setdefault(key, (0.0, 0))",
      "test_failed_calls.py::test_error_replies_are_logged_at_the_usage_they_report_and_stop_at_the_cap",
-     "DID NOT RAISE BudgetExceeded"),
+     "Actual message: '3 planner calls in a row failed"),
     ("M0", "stops at budget", "the call that would cross the cap is refused", "gateway.py",
      "        if self.spent_usd + est_usd > self.budget.usd + 1e-12:", "        if False:",
      "test_gateway.py::test_budget_stops_before_the_call_that_would_exceed_it", "DID NOT RAISE BudgetExceeded"),
