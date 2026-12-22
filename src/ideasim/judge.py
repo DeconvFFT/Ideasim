@@ -664,10 +664,18 @@ def judge(ctx, rep: dict) -> dict:
         sample = withhold_persona_text(draft, sample)
     report_mod.finalise(draft)
     md = report_mod.render_md(draft)
-    lenses = {"full": _ask(ctx, "judge", md, sample), "output_only": _ask(ctx, "judge_b", md, None)}
-    for lens, v in lenses.items():
-        if v is None:
-            reasons.append(f"judge lens {lens} gave no valid checklist")
+    lenses = {}
+    for lens, role, seen in (("full", "judge", sample), ("output_only", "judge_b", None)):
+        problem = "gave no valid checklist"
+        try:
+            lenses[lens] = _ask(ctx, role, md, seen)
+        except gw_mod.BudgetExceeded as e:
+            if "summary_rewrite" not in rep:
+                raise
+            # The second writer call may have used what this one needed. That blocks the report, but may not lose it.
+            lenses[lens], problem = None, f"was not asked: {gw_mod.one_line(e, NOTES_MAX)}"
+        if lenses[lens] is None:
+            reasons.append(f"judge lens {lens} {problem}")
     status, unanswered = "pass", []
     if all(v is not None for v in lenses.values()):
         a, b = lenses["full"], lenses["output_only"]

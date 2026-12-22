@@ -214,7 +214,9 @@ def render_md(rep: dict) -> str:
     L += [rep.get("summary", ""), ""]
     if old := rep.get("summary_rewrite"):
         why = "; ".join(r.partition(f". {GO_BY_TABLE}")[0] for r in old["reasons"])
-        L += [f"This summary was rewritten once, because the first draft did not pass the judge's checks: {why}. The "
+        L += [f"A rewrite was tried once and failed ({old['failed']}), so this is the first draft. It did not pass the "
+              f"judge's checks: {why}." if "failed" in old else
+              f"This summary was rewritten once, because the first draft did not pass the judge's checks: {why}. The "
               "first draft is in report.json, under summary_rewrite.", ""]
     L += ["## Ranked offers (purchase intent, 1-5)", "",
           "| Rank | Offer | Mean | 95% CI | n |", "|---|---|---|---|---|"]

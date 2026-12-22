@@ -28,11 +28,11 @@ class Drafts(sim.MockSim):
         return super().__call__(req) if text is None else Reply(text, 10, 10)
 
 
-def _run(tmp_path, backend, **kw):
+def _run(tmp_path, backend, usd=20.0, **kw):
     """The run's report.json and report.md."""
     cfg = run_mod.RunConfig(**{"idea_path": IDEA, "grounding_path": POP, "out_dir": tmp_path, "seed": 5,
                                "per_segment": 4, "references_dir": ROOT / "fixtures" / "reference", **kw})
-    out = run_mod.run(cfg, g.Gateway(backend=backend, budget=g.Budget(usd=20.0))).out_dir
+    out = run_mod.run(cfg, g.Gateway(backend=backend, budget=g.Budget(usd=usd))).out_dir
     return json.loads((out / "report.json").read_text()), (out / "report.md").read_text()
 
 
@@ -136,3 +136,74 @@ def test_every_reason_of_the_trace_is_either_the_claims_or_the_summary_s():
     assert judge.claim_reasons(rep) == ["claim C1 number 3.70 is not in its evidence"]
     assert judge.summary_reasons(rep) == REASONS
     assert judge.trace(rep) == judge.claim_reasons(rep) + judge.summary_reasons(rep)
+
+
+class Costly(Drafts):
+    """The same, with replies that use this many tokens each way for a role, and the errors its later calls raise."""
+
+    def __init__(self, *drafts, tokens=None, second=None):
+        super().__init__(*drafts)
+        self.tokens, self.second = tokens or {}, second
+
+    def __call__(self, req):
+        reply = super().__call__(req)
+        if self.second and req.role == "writer" and len(self.sent["writer"]) == 2:
+            raise self.second
+        return Reply(reply.text, *[self.tokens[req.role]] * 2) if req.role in self.tokens else reply
+
+
+TIMEOUT = g.CallFailed("claude CLI timed out after 600s (role writer)", "timeout")
+
+
+def _assert_blocked_on_the_first_draft(rep, md, failed):
+    assert rep["status"] == rep["judge"]["status"] == "blocked" and rep["summary"] == LIE
+    assert set(REASONS) <= set(rep["judge"]["reasons"])
+    assert rep["summary_rewrite"] == {"first_draft": LIE, "reasons": REASONS, "failed": failed}
+    assert "rewritten once" not in md
+    (line,) = [x for x in md.splitlines() if "A rewrite was tried once and failed" in x]
+    assert failed in line and all(why in line for why in REASONS)
+    assert all(part in md for part in (LIE, "## Ranked offers", "## Findings", "## Controls"))
+
+
+def test_a_second_writer_call_that_fails_does_not_cost_the_owner_the_report(tmp_path):
+    backend = Costly(LIE, second=TIMEOUT)
+    rep, md = _run(tmp_path, backend)
+    _assert_blocked_on_the_first_draft(rep, md, str(TIMEOUT))
+    assert rep["cost"]["by_role"]["writer"]["calls"] == 2
+    for (req,) in (backend.sent["judge"], backend.sent["judge_b"]):
+        assert LIE in req.prompt and "timed out" not in req.prompt and "rewrite" not in req.prompt
+
+
+def test_a_budget_with_no_room_for_a_second_writer_call_does_not_cost_the_owner_the_report(tmp_path):
+    backend = Costly(LIE, TRUE, tokens={"writer": 20_000})
+    rep, md = _run(tmp_path, backend, usd=0.9)
+    assert len(backend.sent["writer"]) == 1
+    _assert_blocked_on_the_first_draft(rep, md, "budget $0.90 would be exceeded (spent $0.5051)")
+
+
+@pytest.mark.parametrize("second", [None, TIMEOUT])
+def test_a_second_writer_call_that_uses_the_judges_budget_does_not_cost_the_owner_the_report(tmp_path, second):
+    backend = Costly(LIE, TRUE, tokens={"writer": 20_000, "judge": 20_000}, second=second)
+    rep, md = _run(tmp_path, backend, usd=1.0)
+    assert rep["status"] == "blocked" and rep["summary"] == (LIE if second else TRUE)
+    assert "judge lens output_only was not asked: budget $1.00 spent" in rep["judge"]["reasons"]
+    assert "judge_b" not in backend.sent and "## Ranked offers" in md
+
+
+def test_a_budget_that_ends_at_the_judges_still_stops_a_run_with_no_rewrite(tmp_path):
+    with pytest.raises(g.BudgetExceeded):
+        _run(tmp_path, Costly(TRUE, tokens={"writer": 20_000, "judge": 30_000}), usd=1.0)
+
+
+def test_a_recording_made_before_the_rewrite_still_replays(tmp_path):
+    rec = tmp_path / "rec.jsonl"
+    _run(tmp_path / "a", g.RecordedBackend(rec, fallback=Costly(LIE, second=TIMEOUT)))
+    rep, md = _run(tmp_path / "b", g.RecordedBackend(rec))
+    assert rep["summary_rewrite"]["failed"].startswith("no recording for role=writer")
+    _assert_blocked_on_the_first_draft(rep, md, rep["summary_rewrite"]["failed"])
+
+
+def test_each_reason_is_given_to_the_writer_once(tmp_path):
+    backend = Drafts(LIE + " Again: 73.", TRUE)
+    rep, _ = _run(tmp_path, backend)
+    assert rep["summary_rewrite"]["reasons"] == REASONS
