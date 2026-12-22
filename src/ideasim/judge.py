@@ -149,7 +149,8 @@ def absolute_claims(text: str) -> list[str]:
 # carry order become tags; short patterns over offers and tags say who is ahead of whom. A false block costs the owner
 # the report, so a pattern counts only when every other word around it is one this check knows (_PLAIN). A phrase nobody
 # thought of here ("fell short of the best score", "once Basic plan is set aside") is then left to the model judges, not
-# misread. tests/test_judge_order.py and tests/test_judge_order_places.py count the misses and the false blocks.
+# misread. tests/test_judge_order.py and tests/test_judge_order_places.py count the misses and the false blocks. On 266
+# sentences by another author (tests/test_judge_held_out.py) it blocks 0 of 166 true ones and catches 40 of 100 false.
 
 _LIKED = (r"(?:appealing|attractive|popular|promising|compelling|desirable|wanted|preferred|persuasive|convincing|"
           r"(?:purchase |buying )?(?:intent|interest|demand|enthusiasm))")
