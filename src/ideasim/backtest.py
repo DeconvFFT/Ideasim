@@ -637,6 +637,10 @@ class _Reask:
         return True
 
 
+# What stops the whole backtest. After any other failed call it goes on to the next item.
+ENDS_IT = (gw_mod.BudgetExceeded, gw_mod.RecordingError)
+
+
 def _attempt(one, it: Item, backend) -> tuple[dict, gw_mod.Gateway]:
     """one(it): the item's row and the gateway its calls went through. An item that failed on a replayed reply is run
     once more when the run may ask for that reply again; the first attempt stays in the cost log only."""
@@ -1558,7 +1562,7 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
         row = _row(name, split, it)
         try:
             res = run_mod.run(rc, gw)
-        except gw_mod.BudgetExceeded:
+        except ENDS_IT:
             raise
         except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError, AttributeError, TypeError,
                 OverflowError) as e:
@@ -1590,7 +1594,7 @@ def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend,
         try:
             p = parse_probability(gw.call("baseline", baseline_prompt(it), system=BASELINE_SYSTEM,
                                           run_id=f"single:{it.id}", seed=cfg.seed))
-        except gw_mod.BudgetExceeded:
+        except ENDS_IT:
             raise
         except gw_mod.GatewayError as e:
             p, row["error"] = None, f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}"
@@ -1779,6 +1783,13 @@ def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
     return kept
 
 
+def _errors(rows: list[dict], most: int) -> str:
+    """The failed rows' errors, one indented line each."""
+    bad = [r for r in rows if not r["ok"]]
+    return "".join(f"\n  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:most]) + (
+        f"\n  and {len(bad) - most} more" if len(bad) > most else "")
+
+
 def failed_predictions(rows: list[dict], backend) -> str | None:
     """Why the sealed test must not be opened on these predictions, and what to do; None when every prediction the gate
     compares came through. One failed prediction closes the gate, and the test is scored once, so scoring it then would
@@ -1798,9 +1809,7 @@ def failed_predictions(rows: list[dict], backend) -> str | None:
     n = len(bad)
     return ("the sealed test was not opened, so this run did not use up its one scoring: "
             f"{n} prediction{'' if n == 1 else 's'} the gate compares failed, and scoring with a failed prediction "
-            "closes the gate.\n" +
-            "\n".join(f"  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:20]) +
-            (f"\n  and {n - 20} more" if n > 20 else "") + f"\n{rerun}.")
+            f"closes the gate.{_errors(bad, 20)}\n{rerun}.")
 
 
 def preflight(cfg: BacktestConfig, backend) -> tuple[FrozenSet, Ledger, dict | None]:
@@ -1899,7 +1908,7 @@ def _evaluate(cfg: BacktestConfig, backend) -> dict:
                                                                          runs)
             fit = [r for r in dev_rows if r["ok"]]
             if len({r["outcome"] for r in fit}) < 2:
-                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling")
+                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling" + _errors(dev_rows, 3))
             pl = platt_fit([r["score"] for r in fit], [r["outcome"] for r in fit])
             sl, ic = pl.slope_intercept()
             calib[name] = {"a": r6(pl.a), "b": r6(pl.b), "mu": r6(pl.mu), "sd": r6(pl.sd), "slope": r6(sl),

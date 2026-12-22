@@ -568,8 +568,9 @@ class RecordedBackend:
                 self.record(req, reply)
             except (OSError, RecordingError) as e:
                 self._unsaved = getattr(e, "strerror", None) or str(e)
-                raise UnsavedReply(f"the reply could not be saved in {self.path} ({self._unsaved})", "unsaved",
-                                   billing_classes(reply)) from e
+                raise UnsavedReply(f"the reply could not be saved in {self.path} ({self._unsaved}). Fix that, then run "
+                                   "this again: it replays every reply saved before and asks for this one again",
+                                   "unsaved", billing_classes(reply)) from e
             return reply
 
     def __call__(self, req: Request) -> Reply:
@@ -819,7 +820,7 @@ class Gateway:
                 # A call that failed cheaply says nothing about what the next one costs.
                 now_usd, now_tok = self._last_cost[key]
                 self._last_cost[key] = (max(last_usd, now_usd), max(last_tok, now_tok))
-            if err is e:
+            if err is e and not isinstance(e, RecordingError):  # that one ends the run by itself, and says why
                 self.failures.failed(req.role, req.model, err)
             raise
         seconds = round(time.monotonic() - t0, 3)
