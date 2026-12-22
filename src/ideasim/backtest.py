@@ -574,6 +574,9 @@ class Ledger:
                      "fingerprint": fingerprint, "test_ids": sorted(test_ids), "forced": forced,
                      "reason": force_reason.strip() if forced else None}
             if slip:
+                # An earlier attempt that left its results and never finished still has its slip here. Were it left,
+                # output_removed would put it back as if it were this attempt's, and clear the earlier one.
+                self._slip(begun=True).unlink(missing_ok=True)
                 with self._slip().open("w") as f:
                     f.write(self.line_sha({**entry, "prev": prev}))
                     f.flush()

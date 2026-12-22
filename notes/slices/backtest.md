@@ -290,6 +290,8 @@ Round two:
   taken away and the attempt is `aborted`. For a run that is killed, a file next to the ledger (`.nothing-written`)
   names the open attempt until its first output file is about to be made. While it is there the attempt reads as
   aborted. Copying the ledger without that file errs on the safe side: the attempt counts.
+  Opening an attempt first deletes what an earlier one left there, so that a forced re-score that is stopped cannot
+  clear an earlier attempt that left results.
 - **Unusable persona replies** (2026-12-22): a prediction with more than 1 in 10 (`UNUSABLE_ONE_IN`) of its persona
   replies refused, cut off, empty or not JSON is a failed one, so the sealed test stays closed for it. Fixed before any
   real backtest call; the real runs until then had about 1 in 5,000.

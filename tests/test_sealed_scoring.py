@@ -228,6 +228,26 @@ def test_a_crash_once_a_result_may_have_been_written_counts(tmp_path, where, lef
         bt.evaluate(_cfg(tmp_path, 2), sim.MockSim())
 
 
+@pytest.mark.parametrize("again", ["_append", "abort_sealed", "_drop_slip"])
+def test_a_forced_try_that_is_stopped_does_not_clear_an_earlier_one_that_left_results(tmp_path, monkeypatch, again):
+    """The first try's slip became the second's when the second was stopped while it scored. A second stop, before its
+    line was in the ledger or before the slips were gone, left the first as one that had written nothing, and the
+    sealed test open. A slip whose own line never got into the ledger must not clear it either."""
+    assert _child(CRASH, tmp_path, "closing").returncode == CRASHED
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as mp:
+        mp.setattr(bt, "score_predictors", stop)
+        mp.setattr(bt.Ledger, again, stop)
+        with pytest.raises(KeyboardInterrupt):
+            bt.evaluate(_cfg(tmp_path, 2, force_reason="the first try was killed"), sim.MockSim())
+    assert _left(tmp_path) == RESULTS and [s["attempt"] for s in _ledger(tmp_path).status()["scorings"]] == [1]
+    with pytest.raises(bt.SealedTestUsed, match="attempt 1,"):
+        bt.evaluate(_cfg(tmp_path, 3), sim.MockSim())
+
+
 def test_a_result_that_cannot_be_taken_away_again_counts(tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(disk.Together, "remove", lambda self: (_ for _ in ()).throw(OSError(5, "Input/output error")))
