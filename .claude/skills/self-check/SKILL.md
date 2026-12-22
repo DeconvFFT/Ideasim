@@ -33,7 +33,7 @@ A round is one review plus its fixes. One is normal, two is the limit.
 3. When you think you're done, call that the first draft. Give a fresh subagent the ask, the original and the result, but not your reasons. Tell it to critique like a picky expert and to show where each problem is and what it saw.
 4. Settle each point by looking at the evidence. Fix what holds and drop what doesn't. A reviewer's objection is a claim to check, not an order.
 5. Take one more full pass. In a second round, give the reviewer the list of what was found and fixed.
-6. If you can't tell whether the new version is better, have a fresh subagent compare the two without knowing which is new. Keep the new one only if it wins.
+6. If you can't tell whether the new version is better, have a fresh subagent compare the two without knowing which is new. If the new one doesn't win, undo the changes of taste but keep every fix for a fault you confirmed.
 
 Subagents usually can't start their own, so if a helper made the work, you run the review on it. If you are the reviewer, don't start another one. If you can't start a subagent at all, reread the work cold against the original and say nobody else reviewed it. No test can say whether motion or visual feel is right, so say a person needs to look.
 
