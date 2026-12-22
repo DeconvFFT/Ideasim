@@ -49,6 +49,10 @@ When a check is false, the note names the sentence at fault. Return JSON:
 {{"checks": {{"no_absolute_market_claims": bool, "cited_sentences_follow": bool}}, "notes": "one short sentence"}}"""
 
 
+# "2. ", "3) " or "**4.** " before the words of a list item.
+_LIST_MARKER = re.compile(r"^[ \t>*_#+-]*\(?\d{1,2}[.)][*_]*(?=[ \t]+\S)", re.M)
+
+
 def _nums(text: str) -> list[str]:
     return NUM.findall(text)
 
@@ -486,7 +490,7 @@ def trace(rep: dict) -> list[str]:
         reasons.append("summary cites no claim")
     for c in sorted(cited - ids):
         reasons.append(f"summary cites unknown claim {c}")
-    stripped = re.sub(r"\[C\d+\]", "", s)
+    stripped = _LIST_MARKER.sub("", re.sub(r"\[C\d+\]", "", s))
     for n in _nums(_without_names(stripped, numbered)):
         if n not in claim_nums:
             reasons.append(f"summary number {n} is not supported by any claim")

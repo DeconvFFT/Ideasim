@@ -58,3 +58,20 @@ def test_a_run_on_offers_with_numbers_in_their_names_is_not_blocked(tmp_path):
     rep = _run(tmp_path / "out", sim.MockSim(), idea)
     assert rep["judge"]["reasons"] == [] and rep["status"] != "blocked"
     assert any("30-day trial" in c["text"] for c in rep["claims"])
+
+
+@pytest.mark.parametrize("steps", [
+    "\n1. Test self-serve first [C1].\n2. Keep done-for-you as the comparison [C2].\n3. Then decide.",
+    "\n1) Test self-serve first.\n2) Keep done-for-you.", "\n(1) Test self-serve first.\n(2) Keep done-for-you.",
+    "\n**2. Keep done-for-you.** It is the comparison.", "\n**2.** Keep done-for-you.", "\n   - 3. Then decide.",
+    "\n10. Then decide.",
+])
+def test_the_marker_of_a_numbered_list_is_not_a_figure(steps):
+    assert _why(TWO, steps) == []
+
+
+@pytest.mark.parametrize("said", ["The mean was 2. That is low.", "\n2.50 is the mean.", "\n2 of the checks failed.",
+                                  "\n2. It scored 2.50.", "\n73 personas liked it.", "The mean was:\n2.",
+                                  "\n100. That many liked it."])
+def test_a_figure_that_only_looks_like_a_list_marker_still_needs_support(said):
+    assert _why(TWO, said) != []
