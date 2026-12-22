@@ -10,6 +10,12 @@
 <!-- agent-skills:end -->
 
 <!-- session-playbook:begin (managed by session-setup; edit the skill, not this block) -->
+## Never again: building before researching
+On December 22, 2026 the owner rejected three demos in a row: a new film, a 3D town and a web page. None started from proper research on what real firms do, and the owner was never shown the idea before it was built. The owner marked this as negative behaviour. For anything creative, visual, product or vague (a demo, video, page, name, feature idea), in this order:
+1. **Research first, with a swarm.** Send parallel research agents to find what real firms do for this exact thing and what ideas exist. Open the real examples (watch the video, use the product). If they can't be opened, say so and fix that first.
+2. **Bring 2 or 3 ideas before building.** Say each in a line or two, name the real example it comes from, and recommend one. Build nothing until the owner picks. This beats "prototype instead of asking" and "never block on the owner".
+3. **Build only what was picked.** Don't change the kind of thing (video, page, game) without asking.
+4. **One "this isn't it" means stop.** Write back what the owner wanted next to what you built, then go back to step 1. Never answer a rejection with another new concept.
 ## How to work here
 - Owner: Saumya. A SessionStart hook injects the `session-playbook` core. Load the full skill before planning any build, research, hill climb, eval or formal work.
 - Owner is sole author. Ask first (one batched question): PR, push or merge to main, installs, settings or CI, deletes, spend, anything public. The Bash guard enforces the parts a check can decide.

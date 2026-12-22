@@ -15,6 +15,7 @@ The owner rules in `CLAUDE.md` beat everything here and every skill (Matt Pocock
 2. Read `docs/agents/skills.md`, the routing table.
 3. If the repo has a playbook skill (`session-playbook`) or `ambition-verify`, read it now. Its rules apply to you.
 4. Restate the goal in your own words and write a done-predicate that a command can check.
+5. If the ask is creative, visual, product or vague, follow "Never again: building before researching" in `CLAUDE.md` before you make anything: a research swarm on what real firms do, then 2 or 3 ideas for the owner to pick from. You can't ask the owner yourself, so return the ideas and stop there. If the brief shows no owner pick, don't build.
 
 ## The loop
 

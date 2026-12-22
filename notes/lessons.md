@@ -18,3 +18,9 @@ Each one names the check that now stops it.
   through. The strict rule had blocked none of the real summaries. Before loosening a check, count what it costs on
   real output, and make a wrong block cheap first (here: one rewrite). `tests/test_judge_true_summaries.py` now holds
   every false sentence the looser rules let through.
+- **2026-12-22: three rejected demos, no proper research, and the idea never shown first.** The owner liked the first film. The next three tries
+  (a new film, a 3D town, a clickable web page) were each a concept made up here, and each rejection was answered with
+  another new concept instead of stopping. Research on real launches was a look at a few home pages. Owner's words: "I
+  don't know why you keep making random things" and "Why did you not use research swarms". The rule is now in `CLAUDE.md`
+  ("Never again: building before researching") and in the coordinator agent. No automatic check stops this yet; a hook
+  would, and that needs the owner's yes.
