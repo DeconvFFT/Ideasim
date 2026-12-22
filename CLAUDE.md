@@ -5,6 +5,7 @@
 - Issue tracker: local markdown in `.scratch/`. See `docs/agents/issue-tracker.md`.
 - Triage labels: the five defaults. See `docs/agents/triage-labels.md`.
 - Domain docs: single-context, `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+- Before you hand over any work, follow `.claude/skills/self-check/SKILL.md`: one look for a small fix, the Verify command for code, a fresh reviewer for anything people will see.
 - Check the install: `bash docs/agents/check-skills.sh` ends with PASS.
 <!-- agent-skills:end -->
 
