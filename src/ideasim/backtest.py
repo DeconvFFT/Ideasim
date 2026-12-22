@@ -1915,6 +1915,18 @@ def _errors(rows: list[dict], most: int) -> str:
         f"\n  and {len(bad) - most} more" if len(bad) > most else "")
 
 
+def _rerun(backend) -> str:
+    """How to ask again for what failed without paying for the rest again."""
+    if _can_ask(backend):
+        return ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
+                "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
+    if isinstance(backend, gw_mod.RecordedBackend):
+        return ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
+                "with --spend-ok and --reask-unusable: it pays only for what failed")
+    return ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
+            "record:<file> for it, so that a later rerun pays only for what failed")
+
+
 def failed_predictions(rows: list[dict], backend) -> str | None:
     """Why the sealed test must not be opened on these predictions, and what to do; None when every prediction the gate
     compares came through. One failed prediction closes the gate, and the test is scored once, so scoring it then would
@@ -1922,19 +1934,10 @@ def failed_predictions(rows: list[dict], backend) -> str | None:
     bad = [r for r in rows if not r["ok"] and r["predictor"] in ("hybrid",) + GATE_BASELINES]
     if not bad:
         return None
-    if _can_ask(backend):
-        rerun = ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
-                 "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
-    elif isinstance(backend, gw_mod.RecordedBackend):
-        rerun = ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
-                 "with --spend-ok and --reask-unusable: it pays only for what failed")
-    else:
-        rerun = ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
-                 "record:<file> for it, so that a later rerun pays only for what failed")
     n = len(bad)
     return ("the sealed test was not opened, so this run did not use up its one scoring: "
             f"{n} prediction{'' if n == 1 else 's'} the gate compares failed, and scoring with a failed prediction "
-            f"closes the gate.{_errors(bad, 20)}\n{rerun}.")
+            f"closes the gate.{_errors(bad, 20)}\n{_rerun(backend)}.")
 
 
 def preflight(cfg: BacktestConfig, backend) -> tuple[FrozenSet, Ledger, dict | None]:
@@ -2037,7 +2040,8 @@ def _evaluate(cfg: BacktestConfig, backend) -> dict:
                                                                          runs)
             fit = [r for r in dev_rows if r["ok"]]
             if len({r["outcome"] for r in fit}) < 2:
-                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling" + _errors(dev_rows, 3))
+                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling. {_rerun(backend)}. "
+                                    "What failed:" + _errors(dev_rows, 3))
             pl = platt_fit([r["score"] for r in fit], [r["outcome"] for r in fit])
             sl, ic = pl.slope_intercept()
             calib[name] = {"a": r6(pl.a), "b": r6(pl.b), "mu": r6(pl.mu), "sd": r6(pl.sd), "slope": r6(sl),
@@ -2203,10 +2207,11 @@ def _who_was_asked(s: dict) -> str:
 
 def _unusable_replies(s: dict) -> str:
     """One swarm's line of the summary, from _replies_short."""
+    if not s["unusable"]:
+        return f"all {s['asked']} persona replies could be used."
     said = [f"{i} ({n['unusable']} of {n['asked']}{', so it is a failed prediction' if i in s['failed'] else ''})"
             for i, n in s["by_prediction"].items()]
-    return (f"{s['unusable'] or 'none'} of {s['asked']} persona replies could not be used"
-            + (f": {', '.join(said)}." if said else "."))
+    return f"{s['unusable']} of {s['asked']} persona replies could not be used: {', '.join(said)}."
 
 
 def render_md(m: dict) -> str:

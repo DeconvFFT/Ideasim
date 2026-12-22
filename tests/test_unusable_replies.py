@@ -87,7 +87,7 @@ def test_a_run_without_unusable_replies_says_so(capsys, model, real):
     assert rc == 0, err
     m, page = _results(out)
     assert m["persona_replies"]["hybrid"] == {"asked": 128, "unusable": 0, "by_prediction": {}, "failed": []}
-    assert "hybrid: none of 128 persona replies could not be used." in page
+    assert "hybrid: all 128 persona replies could be used." in page
 
 
 @pytest.mark.parametrize("bad, asked, too_many", [(0, 10, False), (1, 10, False), (1, 9, True), (2, 20, False),
@@ -113,6 +113,18 @@ def test_a_prediction_with_more_than_one_in_ten_keeps_the_sealed_test_closed_and
     assert {q.role for q in model.asked if _room(venture) in q.prompt and q.role == "worker"} == {"worker"}
     assert sum(q.role == "worker" for q in model.asked) == 2
     assert _counts(_rows(out)[venture]) == (0, 16, True)
+
+
+def test_when_they_fail_the_dev_split_the_message_names_the_flag_that_asks_again(tmp_path, capsys, model, real):
+    """The same command again replays the same refusals and stops at the same place."""
+    model.spoilt = {venture: (2, UNUSABLE["refused"]) for venture in bt.load_frozen(real).split["dev"]}
+    argv = (*PANEL, "--split", "dev", "--predictors", "hybrid,base_rate", "--grounding", RUST, "--backend",
+            f"record:{tmp_path / 'r.jsonl'}")
+    rc, _, err = _evaluate(capsys, real, *argv)
+    assert rc == 5 and "too few successful dev runs" in err and "2 of 16 persona replies could not be used" in err
+    assert "--reask-unusable" in err
+    model.spoilt = {}
+    assert _evaluate(capsys, real, *argv)[0] == 5 and _evaluate(capsys, real, *argv, "--reask-unusable")[0] == 0
 
 
 def test_a_failed_prediction_is_scored_as_one_and_its_counts_are_kept(capsys, model, real):
