@@ -91,7 +91,11 @@ class Held:
         self.new = not os.path.exists(path)
         self.fd = self._open()
         if self.new:
-            sync_folder(Path(path).parent)
+            try:
+                sync_folder(Path(path).parent)
+            except BaseException:
+                self.close()
+                raise
 
     def _open(self) -> int:
         while True:

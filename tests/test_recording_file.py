@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from ideasim import backtest as bt, cli, gateway as g
+from ideasim import backtest as bt, cli, disk, gateway as g
 from test_spend_lock import COMMANDS, SET, _argv, paid_calls, pp  # noqa: F401 (paid_calls is a fixture)
 
 WORKER = g.PINNED["worker"]
@@ -310,3 +310,17 @@ def test_a_script_that_calls_evaluate_holds_the_recording_from_start_to_end(tmp_
         bt.evaluate(cfg, rec)
         bt.leakage_probe(bt.load_items(SET / bt.ITEMS_NAME)[:2], rec)
     assert during == [False] * 4 and _free(path)
+
+
+def test_a_new_file_whose_folder_cannot_be_flushed_is_let_go(tmp_path):
+    """The lock stayed with the failed attempt, so the next one was told that another run had the file."""
+    def broken(folder):
+        raise OSError(5, "Input/output error")
+
+    rec = g.RecordedBackend(tmp_path / "r.jsonl", fallback=_answer)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(disk, "sync_folder", broken)
+        with pytest.raises(g.RecordingError, match="cannot be written.*Nothing was asked"):
+            rec(_ask(1))
+    assert not rec.path.exists()
+    assert rec(_ask(1)).text == rec(_ask(1)).text and len(rec.path.read_text().splitlines()) == 1

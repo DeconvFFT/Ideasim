@@ -559,7 +559,7 @@ class Ledger:
             if prev:
                 raise LedgerError("the ledger already has lines; a genesis line can only start an empty ledger")
             return self._append(fd, prev, {"kind": "genesis", "version": VERSION, "fingerprint": fingerprint,
-                                          "split_seed": split_seed, "test_ids": sorted(test_ids)})
+                                           "split_seed": split_seed, "test_ids": sorted(test_ids)})
 
     def open_sealed(self, fingerprint: str, test_ids, now: str, force_reason: str | None = None,
                     slip: bool = False) -> dict:
