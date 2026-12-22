@@ -178,7 +178,8 @@ def test_a_budget_with_no_room_for_a_second_writer_call_does_not_cost_the_owner_
     backend = Costly(LIE, TRUE, tokens={"writer": 20_000})
     rep, md = _run(tmp_path, backend, usd=0.9)
     assert len(backend.sent["writer"]) == 1
-    _assert_blocked_on_the_first_draft(rep, md, "budget $0.90 would be exceeded (spent $0.5051)")
+    _assert_blocked_on_the_first_draft(rep, md, "budget $0.90 would be exceeded (spent $0.5051; the cap is "
+                                              "--budget-usd)")
 
 
 @pytest.mark.parametrize("second", [None, TIMEOUT])
@@ -186,7 +187,8 @@ def test_a_second_writer_call_that_uses_the_judges_budget_does_not_cost_the_owne
     backend = Costly(LIE, TRUE, tokens={"writer": 20_000, "judge": 20_000}, second=second)
     rep, md = _run(tmp_path, backend, usd=1.0)
     assert rep["status"] == "blocked" and rep["summary"] == (LIE if second else TRUE)
-    assert "judge lens output_only was not asked: budget $1.00 spent" in rep["judge"]["reasons"]
+    assert ("judge lens output_only was not asked: budget $1.00 spent (the cap is --budget-usd)"
+            in rep["judge"]["reasons"])
     assert "judge_b" not in backend.sent and "## Ranked offers" in md
 
 

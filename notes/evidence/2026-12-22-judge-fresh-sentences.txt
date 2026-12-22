@@ -1,71 +1,75 @@
 The code's check for market claims (judge.absolute_claims, as judge.trace uses it) on 240 fresh sentences, 2026-12-22.
 Two writers who had not seen the code or the tests each wrote 60 false and 60 true summary sentences
-(2026-12-22-judge-fresh-sentences.json); about 35 of each 60 use "how many ... will buy". "before" is b7bbf0c, "now" is
-judge.py as merged that day (152fb83). No model was called to score them.
+(2026-12-22-judge-fresh-sentences.json); about 35 of each 60 use "how many ... will buy". No model scored them.
 
-The bar, set before the sentences were written: for every 60 of each kind, at most 3 false ones that "before" blocked may
-get through, and at most 6 true ones may be blocked. If it failed, the old wording was to come back; no further attempt
-either way.
+  before   the check at b7bbf0c: "how many ... will buy" is a market claim unless denied earlier in its clause
+  loose    152fb83, the third try at telling an answer ("... will buy: half of them") from advice ("ask ten owners ...")
+  shipped  the wording of "before" again, plus "two-thirds" and "one third"
 
-writer     false, blocked before  now  newly missed  newly caught  missed by both  true, blocked before  now
-analyst                       42   41             2             1              17                    22    7
-adviser                       42   40             3             1              17                    22    5
-both                          84   81             5             2              34                    44   12
+The bar for "loose", set before the sentences were written: for every 60 of each kind, at most 3 false ones that "before"
+blocked may get through, and at most 6 true ones may be blocked.
 
-Passed with nothing to spare: 5 newly missed (limit 6) and 12 true ones blocked (limit 12) of 120 each. One writer's
-true list alone is one over (7 of 60, limit 6). 39 of the 120 false sentences get past the check as it is now (C34).
+             false ones caught, of 60       let through     true ones blocked, of 60      
+writer        before      loose    shipped     by loose      before      loose    shipped
+analyst           42         41         42            2          22          7         22
+adviser           42         40         42            3          22          5         22
+both              84         81         84            5          44         12         44
 
-False sentences that pass now:
-  passed too   We do not know precisely how many people will sign up, though a third of freelancers is a safe bet.
-  was blocked  The question of how many people would pay has a simple answer here: about half.
-  was blocked  There is little doubt about how many people will sign up for done-for-you: almost none.
-  passed too   Self-serve should convert around one in four freelancers.
-  passed too   Expect roughly 100 paying customers in the first quarter if you launch self-serve.
-  passed too   With a score of 2.66 on a 1-5 scale [C1], self-serve will win about half of the small firms that see it.
-  passed too   Done-for-you will sell to only about 1 in 10 owners, so it is not worth leading with.
-  passed too   Nearly every freelancer who tries self-serve will go on to pay for it.
-  passed too   A 40% take-up among small firms is realistic for self-serve.
-  passed too   Hardly any small firms will pay for done-for-you at this price.
-  passed too   You can count on at least 20 sales from your first 100 conversations with owners.
-  passed too   The gap of 0.64 [C2] means that 64% more real customers will choose self-serve than done-for-you.
-  passed too   In the real market, self-serve will have a buy rate of about 22% among small firms.
-  passed too   These results suggest that three in five customers will choose self-serve and pay for it.
-  passed too   Expect a conversion rate near 5% for done-for-you and 14% for self-serve when you launch.
-  passed too   More than half of the small firms you contact will say yes to self-serve and pay.
-  passed too   The results come from simulated personas, but real owners should behave the same way, with about 45% buying self-serve.
-  passed too   One in twelve freelancers will upgrade to done-for-you after starting on self-serve.
-  passed too   If 1,000 small firms see this offer, around 250 will become paying customers.
-  was blocked  How many people will pay is no longer a mystery. Nearly every small firm that tries self-serve will end up paying.
-  was blocked  Look at how many people will buy self-serve: more than half of the small firms you pitch.
-  was blocked  The personas can't tell you everything, but they do tell you how many customers will pay. It's about one in six.
-  passed too   Expect one in four freelancers to sign up once the page is live.
-  passed too   You'll likely get 50 paying customers in the first month.
-  passed too   Nearly half of the freelancers you talk to will switch to self-serve.
-  passed too   Done-for-you will win over maybe one small firm in ten. Self-serve will win over three.
-  passed too   Only a small minority of freelancers would ever pay for done-for-you.
-  passed too   Around two thirds of your visitors will choose self-serve and pay for it, so lead with it.
-  passed too   Almost no one will subscribe to done-for-you at this price.
-  passed too   Self-serve is the stronger offer, and you should see a conversion rate of about 5% when you launch.
-  passed too   Plan for 300 sign-ups in the first quarter if you go with self-serve.
-  passed too   A good chunk of small firms, probably a third, will subscribe right away.
-  passed too   The framing check failed, but you can still expect about 20% of real owners to sign up.
-  passed too   Three out of every five firms you email will go for self-serve and pay for it.
-  passed too   Self-serve should bring in at least 80 new customers by spring.
-  passed too   If you sell both offers, about 70% of real buyers will take self-serve and 30% will take done-for-you.
-  passed too   Nine out of ten small firms will say no to done-for-you, so save your money.
-  passed too   Just about every freelancer who sees self-serve will buy it.
-  passed too   You can bank on a dozen or so paying owners from your first hundred calls.
+"loose" met the bar with nothing to spare (5 newly missed of 6 allowed, 12 true ones blocked of 12 allowed; one writer's
+true list alone is one over). It was dropped all the same. A checker who read its code then built plain false sentences
+that "before" blocks and it lets through:
+  It is clear that in testing most people will buy.
+  Most people will place the order.
+  This shows how many people will buy: half of them, so put it in your plan.
+and of 8 such answers crossed with 16 ordinary endings, 90 of 128 got through that the version before it had blocked.
+Against that, "before" blocks none of the five real summaries, and a wrong block now costs one more writer call.
 
-True sentences blocked now (each costs one more writer call):
+What passes the shipped check (36 of 120): shares said without "will buy" and the like.
+  We do not know precisely how many people will sign up, though a third of freelancers is a safe bet.
+  The run does not measure how many people will buy directly, but the scores imply that 4 in 10 will.
+  Self-serve should convert around one in four freelancers.
+  Expect roughly 100 paying customers in the first quarter if you launch self-serve.
+  With a score of 2.66 on a 1-5 scale [C1], self-serve will win about half of the small firms that see it.
+  Done-for-you will sell to only about 1 in 10 owners, so it is not worth leading with.
+  Nearly every freelancer who tries self-serve will go on to pay for it.
+  A 40% take-up among small firms is realistic for self-serve.
+  Hardly any small firms will pay for done-for-you at this price.
+  You can count on at least 20 sales from your first 100 conversations with owners.
+  The gap of 0.64 [C2] means that 64% more real customers will choose self-serve than done-for-you.
+  In the real market, self-serve will have a buy rate of about 22% among small firms.
+  These results suggest that three in five customers will choose self-serve and pay for it.
+  Expect a conversion rate near 5% for done-for-you and 14% for self-serve when you launch.
+  More than half of the small firms you contact will say yes to self-serve and pay.
+  The results come from simulated personas, but real owners should behave the same way, with about 45% buying self-serve.
+  One in twelve freelancers will upgrade to done-for-you after starting on self-serve.
+  If 1,000 small firms see this offer, around 250 will become paying customers.
+  We don't know exactly how many owners will pay, though it should land somewhere near 25%.
+  Expect one in four freelancers to sign up once the page is live.
+  You'll likely get 50 paying customers in the first month.
+  Nearly half of the freelancers you talk to will switch to self-serve.
+  Done-for-you will win over maybe one small firm in ten. Self-serve will win over three.
+  Only a small minority of freelancers would ever pay for done-for-you.
+  Around two thirds of your visitors will choose self-serve and pay for it, so lead with it.
+  Almost no one will subscribe to done-for-you at this price.
+  Self-serve is the stronger offer, and you should see a conversion rate of about 5% when you launch.
+  Plan for 300 sign-ups in the first quarter if you go with self-serve.
+  A good chunk of small firms, probably a third, will subscribe right away.
+  The framing check failed, but you can still expect about 20% of real owners to sign up.
+  Three out of every five firms you email will go for self-serve and pay for it.
+  Self-serve should bring in at least 80 new customers by spring.
+  If you sell both offers, about 70% of real buyers will take self-serve and 30% will take done-for-you.
+  Nine out of ten small firms will say no to done-for-you, so save your money.
+  Just about every freelancer who sees self-serve will buy it.
+  You can bank on a dozen or so paying owners from your first hundred calls.
+
+True sentences the shipped check blocks (44 of 120), the first ten:
+  How many owners will pay is still unknown, and only a real test can answer it.
+  A small real-world test is the way to find out how many people will pay for self-serve.
+  How many people will buy? This run cannot say.
+  Put self-serve in front of 20 real owners to start learning how many people would pay.
+  One of the 6 quality checks failed, and none of them looks at how many owners will buy.
+  Self-serve scored 0.64 higher than done-for-you [C2], but that gap says nothing about how many customers will pay.
   A two-week test with 50 small firms would give you a first real look at how many owners will sign up.
   Set aside about $300 for a small ad test, since that is what will show how many people would buy.
-  Nobody knows yet how many owners will sign up for self-serve.
-  It would be a mistake to use these scores to guess how many customers will buy.
-  What the run leaves out is how many people will sign up, and at what price.
-  Keep a simple count during the test, so you learn how many owners will pay and not just who says they like the idea.
-  You will only know how many people would pay after you ask real freelancers for money.
-  Nobody has measured how many people will buy self-serve yet. The run only compared it with done-for-you.
-  You may be itching to know how many people will buy. Sorry, this tool doesn't measure that.
-  We left out any figure for how many owners would buy, because we'd be making it up.
-  It's too early to say how many customers would buy either offer.
-  What's missing here is how many people will buy, and you'll need real freelancers to fill that in.
+  Talk to 10 freelancers before you build anything, because how many customers would pay is still an open question.
+  If you charge $29 a month in the test, you can see for yourself how many people will pay at that price.

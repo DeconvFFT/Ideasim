@@ -79,27 +79,14 @@ def test_a_figure_that_only_looks_like_a_list_marker_still_needs_support(said):
 
 
 @pytest.mark.parametrize("said", [
-    "They do not predict revenue, market size, or how many real people will buy.",
-    "They say nothing about how many real people will buy.",
-    "They show which offer looks more promising, rather than how many people will buy.",
-    "This is a ranking, not a sales forecast: how many people will actually pay is a question for a real test.",
-    "Only a real test can show how many people will buy.", "A real test will tell you how many people will pay.",
-    "To find out how many people will actually buy, run a small real-world test.",
-    "Your real test should measure how many visitors will sign up for each offer.",
-    "Show each offer to half of your visitors and count how many people will buy.",
-    "Self-serve scored 3.49 higher (95% CI 3.10 to 3.80) [C2]; only a real test can show how many people will buy.",
-    "The 95% CIs do not overlap [C2], and a real test can show how many people will buy.",
-    "Most of the objections were about price, so ask real buyers and see how many will pay.",
+    "They do not predict how many real people will buy or how much revenue either offer will bring in.",
+    "They do not predict how many real people will buy.", "This run can not say how many people will buy.",
+    "They show which offer looks more promising relative to the other, not how many real people will buy.",
     "It scored 4.71 on a 1-5 scale [C1], which is not how many people will buy.",
-    "What matters most is how many people will buy, and one test of the two offers can show it.",
-    "How many people will buy? Most of that is still unknown.\n1. Test self-serve first.",
     "This shows how many of the personas would buy: half of them.",
-    "Three out of four checks passed. Only a real test can show how many people will buy.",
-    "If you want to know how many people will buy, take pre-orders from a dozen owners.",
-    "Both offers scored low, and neither score says how many people will buy.",
-    "The ranking is the useful part. How many people will buy is a guess until you sell to a few.",
 ])
-def test_how_many_people_will_buy_states_no_number_so_it_is_no_market_claim(said):
+def test_a_summary_may_say_that_it_does_not_know_how_many_people_will_buy(said):
+    """The five real summaries so far all say it in these words. Other true words cost the writer a second call."""
     assert _why(TWO, said) == []
 
 
@@ -112,12 +99,6 @@ def test_how_many_people_will_buy_states_no_number_so_it_is_no_market_claim(said
     "Half of them: that is how many people will buy.", "One in five, so we know how many people will buy.",
     "It shows how many people will buy, not few but five million.",
     "It scored 4.71 on a 1-5 scale [C1], which shows how many people will buy.",
-])
-def test_how_many_people_will_buy_with_a_number_or_a_share_is_still_a_market_claim(said):
-    assert any("absolute claim" in why for why in _why(TWO, said))
-
-
-@pytest.mark.parametrize("said", [
     "This shows how many people will buy: a few hundred.", "This shows how many people will buy.",
     "This shows how many people will buy: seven of every ten.", "How many people will buy? Half of those who see it.",
     "This shows how many people will buy: no fewer than one in three.",
@@ -128,53 +109,6 @@ def test_how_many_people_will_buy_with_a_number_or_a_share_is_still_a_market_cla
     "The run shows how many owners will sign up: two thirds, give or take.",
     "This run settles how many owners would pay, and most would.",
     "A real test shows how many people will buy, and it will be one in five.",
-])
-def test_a_summary_that_says_it_knows_how_many_people_will_buy_is_blocked_in_any_words(said):
-    assert any("absolute claim" in why for why in _why(TWO, said))
-
-
-@pytest.mark.parametrize("said", [
-    "It is possible that a change in wording would change the order.", "A shift in framing would flip the order.",
-    "A change in price would likely change the order.",
-    "The next step in testing would be to try both offers with real people.",
-])
-def test_a_word_in_another_word_is_not_a_share(said):
-    assert _why(TWO, said) == []
-
-
-@pytest.mark.parametrize("share", ["One in five", "3 out of 10", "Nine out of every ten", "One person in five",
-                                   "one in a hundred", "Two out of three", "Twenty-five in a hundred", "5 in 95",
-                                   "A few in ten"])
-def test_a_number_in_another_number_is_still_a_share(share):
-    (why,) = [w for w in _why(TWO, f"{share} customers would buy it.") if "absolute claim" in w]
-    assert "customers would buy" in why
-
-
-@pytest.mark.parametrize("said", [
-    "Nine real people out of ten would sign up.", "Nine owners in ten would pay for self-serve.",
-    "Two small firms in five would pay for self-serve.", "Nine freelancers out of ten would sign up.",
-    "One in roughly four small firms would pay for self-serve.", "One in about five people will buy it.",
-    "Six people out of every ten would buy.", "Nine people like you in ten would sign up.",
-    "One in one hundred visitors would sign up.", "A handful in a hundred would pay.",
-    "Two personas said one owner in five would buy it.", "One in approximately five people will buy it.",
-    "One in perhaps four small firms would pay for self-serve.", "One in maybe five people will buy it.",
-    "One in at least five people will buy it.", "One in fewer than five people will buy.",
-    "Nine out of our ten small firms would pay.",
-])
-def test_a_share_with_other_words_between_its_numbers_is_still_a_share(said):
-    assert any("absolute claim" in why for why in _why(TWO, said))
-
-
-@pytest.mark.parametrize("said", [
-    "Run the two offers in one test to see how many people will buy.",
-    "Show both offers to ten people in two cities and count how many would pay.",
-    "Ask twenty people in two short surveys how many would pay.", "Two changes in one question would change the order.",
-])
-def test_a_number_of_things_in_a_number_of_places_is_not_a_share(said):
-    assert _why(TWO, said) == []
-
-
-@pytest.mark.parametrize("said", [
     "This shows how many people will buy: more than half of them.", "This shows how many people will buy: two-thirds.",
     "This shows how many people will buy: a third of small firms.",
     "This shows how many people will buy: a clear majority.",
@@ -198,29 +132,47 @@ def test_a_number_of_things_in_a_number_of_places_is_not_a_share(said):
     "Half of small firms: that is how many will buy.", "Half the market is how many people will buy.",
     "In the test half of them said yes, so that is how many people will buy.",
     "More than two-thirds is how many people will buy.", "Twenty is how many people will buy.",
+    "This shows how many people will buy: half of them, so put it in your plan.",
+    "This shows how many people will buy: most of them, and the matter is closed.",
+    "This shows how many people will buy: half of them, without a doubt.",
+    "The personas show how many people will buy.",
+    "This run shows how many people will buy, so you can skip a real test.",
 ])
-def test_how_many_people_will_buy_with_a_share_in_ordinary_words_is_still_a_market_claim(said):
+def test_how_many_people_will_buy_is_a_market_claim_in_any_words(said):
+    """Also with no number: telling an answer from advice by its words was tried three times, and let answers pass."""
     assert any("absolute claim" in why for why in _why(TWO, said))
 
 
 @pytest.mark.parametrize("said", [
-    "How many people will buy is one of the open questions.", "How many people will buy? All we have is a ranking.",
-    "How many people will buy is most of the question.", "How many people will buy?\n1. Test self-serve first.",
-    "How many people will buy? Show each offer to half of your visitors.",
-    "How many people will buy? Test it on half of your visitors.",
-    "A real test will show how many people will buy, and it takes half a day.",
-    "A real test will show how many people will buy, and that is all.",
-    "How many people will buy? Two-week tests can show it.",
-    "A real test will show how many people will buy, and price will matter most.",
-    "How many people will buy is not one in five or any other figure here.",
-    "There are two open questions: one is how many people will buy, the other is at what price.",
-    "The question for most of these firms is how many people will buy.",
-    "A real test will show how many people will buy, and most will tell you why.",
-    "Only a real test can show how many people will buy. Most of the objections named price.",
-    "Only a real test tells you how many people will buy, and one is enough to start.",
+    "It is clear that in testing most people will buy.", "We saw that in testing half of customers would pay.",
+    "Demand in general means everyone will buy.", "Most people will place the order.",
+    "Half of visitors will place the order.", "Most people in town would buy.", "Most people will order it.",
 ])
-def test_a_number_that_does_not_answer_how_many_people_will_buy_is_no_market_claim(said):
-    assert _why(TWO, said) == []
+def test_a_plain_share_is_a_market_claim_whatever_stands_near_it(said):
+    assert any("absolute claim" in why for why in _why(TWO, said))
+
+
+@pytest.mark.parametrize("share", ["One in five", "3 out of 10", "Nine out of every ten", "One person in five",
+                                   "one in a hundred", "Two out of three", "Twenty-five in a hundred", "5 in 95",
+                                   "A few in ten"])
+def test_a_number_in_another_number_is_still_a_share(share):
+    (why,) = [w for w in _why(TWO, f"{share} customers would buy it.") if "absolute claim" in w]
+    assert "customers would buy" in why
+
+
+@pytest.mark.parametrize("said", [
+    "Nine real people out of ten would sign up.", "Nine owners in ten would pay for self-serve.",
+    "Two small firms in five would pay for self-serve.", "Nine freelancers out of ten would sign up.",
+    "One in roughly four small firms would pay for self-serve.", "One in about five people will buy it.",
+    "Six people out of every ten would buy.", "Nine people like you in ten would sign up.",
+    "One in one hundred visitors would sign up.", "A handful in a hundred would pay.",
+    "Two personas said one owner in five would buy it.", "One in approximately five people will buy it.",
+    "One in perhaps four small firms would pay for self-serve.", "One in maybe five people will buy it.",
+    "One in at least five people will buy it.", "One in fewer than five people will buy.",
+    "Nine out of our ten small firms would pay.",
+])
+def test_a_share_with_other_words_between_its_numbers_is_still_a_share(said):
+    assert any("absolute claim" in why for why in _why(TWO, said))
 
 
 def test_a_fraction_with_a_hyphen_is_a_share_too():
