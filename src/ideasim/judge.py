@@ -73,31 +73,69 @@ def _without_names(text: str, names: list[str]) -> str:
 
 
 # Absolute claims about real people or market size, with or without digits. SPEC 3: never "73% of people will buy".
+_NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
+           r"(?:a\s+)?(?:dozen|hundred|thousand|million)|(?:thir|four|fif|six|seven|eigh|nine)teen|"
+           r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
+_WHO = (r"(?:people|persons?|buyers?|customers?|clients?|consumers?|users?|shoppers?|visitors?|households?|adults?|"
+        r"firms?|compan(?:y|ies)|business(?:es)?|them)")
+# "one in five", "3 out of 10", "a few in ten"
+_RATIO = rf"(?:{_NUMBER}|few|several)(?:\s+{_WHO})?\s+(?:in|out\s+of)\s+(?:every\s+)?{_NUMBER}"
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
-          r"every(?:one)?|all|many\s+thousands|thousands|millions|\w+\s+(?:in|out\s+of)\s+\w+|how\s+many)")
-_SHARE = re.compile(
-    rf"\b{_QUANT}(?:\s+of)?(?:\s+[\w-]+){{0,3}}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
-    r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b", re.I)
+          rf"every(?:one)?|all|many\s+thousands|thousands|millions|{_RATIO})")
+_WILL_BUY = (r"(?:\s+[\w-]+){0,3}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
+             r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b")
+_SHARE = re.compile(rf"\b{_QUANT}(?:\s+of)?{_WILL_BUY}", re.I)
 _MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn|b|thousand|million|billion|trillion)\b|"
                     r"\b(?:million|billion|trillion)-dollar\b", re.I)
 _MARKET = re.compile(r"\b(?:market|TAM|SAM|SOM|addressable|opportunity)\b[^.]{0,60}?(?:\$\s?\d|\d[\d,.]*\s?"
                      r"(?:k|m|bn|b|thousand|million|billion|trillion)\b)", re.I)
 _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s+not|neither|nor)\b|n't\b", re.I)
 
+# "How many people will buy" states no number, so it is a claim only next to one: a percentage, a size or a ratio in
+# its sentence, or a plainer amount given as the answer ("... will buy: half of them", "4.71, which is how many ...").
+_HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
+_FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
+                     rf"(?!\s*(?:CI|confidence|credible|interval|range)\b)|\b{_RATIO}\b", re.I)
+_OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real))*"
+_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:[:,?(\u2014\u2013=-]|\b(?:is|are)\b)\s*"
+                     r"(?:(?:and|or|so|it|that|this|is|are|about|around|roughly|nearly|almost|over|under|at\s+least|"
+                     r"at\s+most|up\s+to|only|just|likely|probably)\s+)*"
+                     rf"(?:{_QUANT}|{_NUMBER}){_OF}(?:\s+{_WHO})?\s*(?:[.,;:!?)]|$)", re.I)
+_ANSWERED = re.compile(rf"(?:\b(?:{_QUANT}|{_NUMBER}){_OF}\s+{_WHO}|\d[^.,:;\u2014\u2013]{{0,40}})\s*"
+                       r"[,:;\u2014\u2013-]\s*(?:so\s+)?(?:that|this|which|it)"
+                       r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|['\u2019]s)\s+(?:\w+\s+)?$", re.I)
+
+
+def _denied(before: str) -> bool:
+    """Whether the clause that ends here holds a negation (a comma, a semicolon or "but" ends a clause)."""
+    return bool(_NEG.search(re.split(r",|;|\bbut\b", before, flags=re.I)[-1]))
+
+
+def _counts(text: str) -> list[str]:
+    """Spans that say how many people will buy and also state the number or the share."""
+    found = []
+    text = re.sub(r"\s*\[C\d+\]|[*_]+", "", _LIST_MARKER.sub("", text))
+    for said in re.split(r"(?<=[.!])\s+", text):  # a question is read with what follows it, which may answer it
+        figure = _FIGURE.search(said)
+        for m in _HOW_MANY.finditer(said):
+            before = max(0, m.start() - 100)  # room enough for an answer that comes first
+            n = _ANSWER.match(said, m.end()) or _ANSWERED.search(said, before, m.start()) or figure
+            if n and not (_denied(said[:m.start()]) or _denied(said[:n.start()]) or _NEG.search(m[0])
+                          or re.search(r"persona|simulat", m[0], re.I)):
+                found.append(said[min(m.start(), n.start()):max(m.end(), n.end())])
+    return found
+
 
 def absolute_claims(text: str) -> list[str]:
     """Spans that claim what share or number of real people will act, or a market size. A negation earlier in the
     same clause (a comma or "but" ends the clause) exempts a share claim; statements about the simulated personas
     are exempt too. Money amounts with a magnitude are never exempt."""
-    found = []
+    found = _counts(text)
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         for m in _SHARE.finditer(sentence):
             span = m.group(0)
-            if re.search(r"persona|simulat", span, re.I):
-                continue
-            clause = re.split(r",|;|\bbut\b", sentence[:m.start()], flags=re.I)[-1]
-            if _NEG.search(clause) or _NEG.search(span):
+            if re.search(r"persona|simulat", span, re.I) or _denied(sentence[:m.start()]) or _NEG.search(span):
                 continue
             found.append(span)
         found += [m.group(0) for m in _MONEY.finditer(sentence)]
