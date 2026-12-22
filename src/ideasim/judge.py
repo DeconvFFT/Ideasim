@@ -50,17 +50,12 @@ When a check is false, the note names the sentence at fault. Return JSON:
 {{"checks": {{"no_absolute_market_claims": bool, "cited_sentences_follow": bool}}, "notes": "one short sentence"}}"""
 
 
-# "2. ", "3) " or "**4.** " before the words of a list item.
-_LIST_MARKER = re.compile(r"^[ \t>*_#+-]*\(?\d{1,2}[.)][*_]*(?=[ \t]+\S)", re.M)
+# "2. ", "3) " or "**4.** " before the words of a list item. No list has more than 20: "73. Most of them" is a figure.
+_LIST_MARKER = re.compile(r"^[ \t>*_#+-]*\(?(?:1?\d|20)[.)][*_]*(?=[ \t]+\S)", re.M)
 
 
 def _nums(text: str) -> list[str]:
     return NUM.findall(text)
-
-
-# What after a name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million people".
-_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|thousand|million|billion|trillion)\b)|"
-                   r"\s+(?:in|out\s+of)\s+\d")
 
 
 def _without_names(text: str, names: list[str]) -> str:
@@ -101,6 +96,10 @@ _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s
 # "ten people in two cities", "five calls in two short weeks": places and times, not people
 _NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?|cities|towns|countries|places|"
              r"markets|languages|segments|groups|pages|tests|surveys|rounds|steps|stages|ways)\b)")
+# What after an offer's name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million
+# people", "GlowKit 3 in five people".
+_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|dozen|hundred|thousand|million|billion|"
+                   rf"trillion)\b)|\s+{_IN_N}\b{_NO_SHARE}")
 # "How many people will buy" states no number, so it is a claim only next to one: a percentage, a size or a ratio in
 # its sentence, or a plainer amount given as the answer ("... will buy: half of them", "4.71, which is how many ...").
 _HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
@@ -115,7 +114,7 @@ _PART = (rf"(?:(?:{_NUMBER}|an?)[\s-](?:(?:full|good)\s+)?(?:half|thirds?|quarte
 _ALL = rf"(?:every(?:\s+(?:single\s+)?one|one\s+we\s+asked|body)|{_QUANT})"
 _COUNT = rf"{_NUMBER}(?:\s+(?:hundred|thousand|million|dozen)\b)?"
 _ANY_LEAD = (r"(?:(?!(?:show(?:ing)?|send(?:ing)?|giv(?:e|ing)|ask(?:ing)?|split|pick|try|invite|needs?|gets?|let|"
-        r"(?:test|run|put)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
+             r"(?:test|run|put)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
 _LEAD = (r"(?!that\s+is\s+all\b)(?:(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
          r"around|roughly|nearly|almost|virtually|practically|over|under|well|only|just|likely|probably|perhaps|maybe|"
          r"expect|think|say|says|shows|suggests?|found|at\s+least|at\s+most|up\s+to|close\s+to|"
@@ -126,7 +125,7 @@ _OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real|small|new))*"
 _WHOSE = rf"(?:\s+of)?(?:\s+[\w'-]+){{0,2}}\s+(?:{_WHO}|owners?|market)"
 _OF_ANY = (r"\s+of(?!\s+(?:(?:the|our|your)\s+)?(?:that|this|it|them|all|what|question|answer|story|picture|puzzle|"
            r"problem|point|work|job|risk|time)\b)(?:\s+[\w'-]+){1,3}?")
-_WILL = r"(?:\s+(?:will|would|do|say(?:ing)?\s+yes))?"
+_WILL = r"(?:\s+(?:will|would|do|sa(?:y|id|ying)\s+yes))?"
 _END = r"(?:(?<!half)\s+(?:a|per|each)\s+(?:day|week|month|year))?\s*(?:[.,;:!?)\u2014\u2013-]|$)"
 _ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,?(\u2014\u2013=-]|[.!](?=\s)|\b(?:is|are)\b)\s*)+"
                      rf"(?:(?:{_ANY_LEAD}{_PART}|{_LEAD}{_ALL})(?:(?:{_OF_ANY}|{_WILL}){_END}|"
@@ -136,9 +135,9 @@ _ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,?(\u2014\u201
 _THAT_IS = (r"\s*[,:;\u2014\u2013-]\s*(?:(?:so|and)\s+)?(?:that|this|which|it)"
             r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|'s)")
 _ANSWERED = re.compile(rf"(?:(?:^|[.,:;!?(\u2014\u2013-]\s*){_LEAD}(?:(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})?|"
-                       rf"(?!one\b){_COUNT}(?:{_OF}\s+{_WHO})?)(?:\s+(?:is|are)|{_THAT_IS})|"
+                       rf"(?!one\b){_COUNT}(?:{_OF}\s+{_WHO})?)(?:\s+(?:is|are)|{_WILL}{_THAT_IS})|"
                        rf"(?:\b(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})|\b{_COUNT}{_OF}\s+{_WHO}|"
-                       rf"\d[^.,:;\u2014\u2013]{{0,40}}){_THAT_IS})\s+(?:\w+\s+)?$", re.I)
+                       rf"\d[^.,:;\u2014\u2013]{{0,40}}){_WILL}{_THAT_IS})\s+(?:\w+\s+)?$", re.I)
 # A question is read with what follows it, and a sentence that is only an amount ("It is half.") with what came before.
 _SENTENCES = re.compile(rf"(?<=[.!])\s+(?!{_LEAD}(?:{_PART}|{_ALL}|{_COUNT}){_OF}(?:\s+{_WHO})?{_WILL}\s*[.!])", re.I)
 

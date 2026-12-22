@@ -165,6 +165,7 @@ def test_a_number_of_things_in_a_number_of_places_is_not_a_share(said):
     "This shows how many people would pay, with more than half saying yes.",
     "We know how many people will buy. More than half of them.", "We know how many people will buy. It is a third.",
     "Half of small firms: that is how many will buy.", "Half the market is how many people will buy.",
+    "In the test half of them said yes, so that is how many people will buy.",
     "More than two-thirds is how many people will buy.", "Twenty is how many people will buy.",
 ])
 def test_how_many_people_will_buy_with_a_share_in_ordinary_words_is_still_a_market_claim(said):
@@ -191,3 +192,36 @@ def test_a_number_that_does_not_answer_how_many_people_will_buy_is_no_market_cla
 def test_a_fraction_with_a_hyphen_is_a_share_too():
     for share in ("Two-thirds of small firms", "One third of small firms", "Three-quarters of them"):
         assert any("absolute claim" in why for why in _why(TWO, f"{share} would pay for self-serve.")), share
+
+
+def test_an_offer_s_name_that_starts_another_offer_s_name_is_not_cut_out_of_it():
+    for top, low in (("$29", "$29 for 3 months"), ("$29 for 3 months", "$29")):
+        assert _why(_two(top, low), f"{low} came second.") == []
+
+
+@pytest.mark.parametrize("top, said", [
+    ("30", "It would earn $30 a head."), ("30", "Show it to 5-30 people."),
+    ("GlowKit 3", "With GlowKit 3 in 5 personas said yes."), ("GlowKit 3", "With GlowKit 3 in five people will buy."),
+    ("GlowKit 3", "For GlowKit 3 out of four people would pay."),
+    ("GlowKit 3", "With GlowKit 3 hundred people will buy."), ("GlowKit 3", "With GlowKit 3 dozen people will buy."),
+])
+def test_digits_that_belong_to_a_price_a_range_or_a_share_are_not_the_offer_s_name(top, said):
+    assert _why(_two(top, "Bookkeeper Plan"), said) != []
+
+
+def test_an_offer_with_a_number_in_its_name_can_be_put_in_one_test():
+    rep = _two("GlowKit 3", "GlowKit 2")
+    assert _why(rep, "Put GlowKit 2 and GlowKit 3 in one test. Then sell GlowKit 3 in two cities.") == []
+
+
+def test_a_claim_is_read_for_market_claims_but_not_for_the_offer_s_own_name():
+    rep = _two("$1 million cover", "Bookkeeper Plan")
+    assert _why(rep, "") == []
+    rep["claims"][1]["text"] = "Most people will buy $1 million cover, a $2 million market."
+    assert [why for why in _why(rep, "") if "absolute" in why] == [
+        "claim C2 makes an absolute claim: 'Most people will buy'", "claim C2 makes an absolute claim: '$2 million'"]
+
+
+def test_a_figure_too_large_for_a_list_marker_still_needs_support():
+    for said in ("How many liked it?\n73. Most of them.", "The share was\n73. That is a lot."):
+        assert _why(TWO, said) == ["summary number 73 is not supported by any claim"]
