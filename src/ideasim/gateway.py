@@ -29,6 +29,7 @@ run can report them instead of scoring them quietly. See notes/audit/harness-aud
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -49,6 +50,8 @@ from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
+
+from . import disk
 
 # Role -> exact model id. Planner, judge and writer never answer as personas; workers never plan.
 PINNED: dict[str, str] = {
@@ -154,6 +157,15 @@ class CallFailed(GatewayError):
         super().__init__(message)
         self.kind = kind
         self.usage = usage
+
+
+class RecordingError(GatewayError):
+    """The recording cannot be read, or cannot take a reply. The run ends on it: the next call would be paid for and
+    its reply lost."""
+
+
+class UnsavedReply(CallFailed, RecordingError):
+    """A call that was paid for and whose reply could not be saved."""
 
 
 class RepeatedFailures(BudgetExceeded):
@@ -432,6 +444,29 @@ def incident(reply: Reply) -> str | None:
     return None
 
 
+def json_incident(reply: Reply) -> str | None:
+    """incident, for a reply that was asked for as JSON (a persona's): "not_json" too, when no parser can read it. It
+    judges the shape alone, never what the reply says, and finds what a run counts (run.Context.ask)."""
+    kind = incident(reply)
+    if kind is None:
+        try:
+            reply_json(reply.text)
+        except ValueError:
+            kind = "not_json"
+    return kind
+
+
+class ReplyText(str):
+    """The text of a reply as Gateway.call hands it over, with why it cannot be used as asked (incident), if so."""
+    incident: str | None = None
+
+
+def _handed_over(reply: Reply, kind: str | None) -> ReplyText:
+    text = ReplyText(no_lone_surrogates(reply.text))
+    text.incident = kind
+    return text
+
+
 def unusable(role: str, kind: str, max_tokens: int) -> GatewayError:
     """The error a strict call raises for a reply its caller cannot go on without (gateway.incident's kinds)."""
     what = {"cut_off": f"was cut off at its output cap ({max_tokens} tokens)", "refused": "was a refusal",
@@ -460,17 +495,66 @@ class ScriptedBackend:
 
 class RecordedBackend:
     """Replays recorded replies. `record` appends one; a miss raises MissingRecording, or asks `fallback` and records
-    its reply when there is one (ask)."""
+    its reply when there is one (ask).
+
+    A reply is one line of the file, and it counts as saved once the disk has the whole line (disk.append). Text after
+    the last newline is a reply that never got that far, from a run that was killed: it is left out when the file is
+    read, and cut off before the next reply is added. Any other line that is no reply is an error."""
+
+    _FIELDS = {"key": str, "text": str, "input_tokens": int, "output_tokens": int}  # what a replay cannot do without
 
     def __init__(self, path: Path, fallback: Backend | None = None):
         self.path = Path(path)
         self.fallback = fallback
-        self._rows: dict[str, dict] = {}
-        if self.path.exists():
-            for line in self.path.read_text().splitlines():
-                if line.strip():
-                    row = json.loads(line)
-                    self._rows[row["key"]] = row
+        self._unsaved = ""  # why a paid reply could not be saved
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = self.path.read_bytes() if self.path.exists() else b""
+        except OSError as e:
+            raise RecordingError(f"the recording {self.path} cannot be read ({e.strerror})") from e
+        whole = data.rfind(b"\n") + 1
+        rows = [self._row(line, n) for n, line in enumerate(data[:whole].split(b"\n"), 1) if line.strip()]
+        self._rows: dict[str, dict] = {row["key"]: row for row in rows}
+        self._paid = rows  # every line, also one that a later reply to the same request replaced
+        self._size, self._whole = len(data), whole
+
+    def _row(self, line: bytes, n: int) -> dict:
+        try:
+            row = json.loads(line.decode())
+        except (ValueError, RecursionError):
+            row = None
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), t) for k, t in self._FIELDS.items()):
+            raise RecordingError(f"line {n} of the recording {self.path} is not a reply, so the file was damaged or "
+                                 "edited. Nothing was asked. The other lines may hold replies that were paid for: keep "
+                                 "a copy of the file, then take that line out")
+        return row
+
+    @contextlib.contextmanager
+    def hold(self):
+        """Keeps every other process from adding to the file until the block ends. Two runs that add to one recording
+        would each pay for what the other already asked."""
+        with contextlib.ExitStack() as stack:
+            try:
+                held = stack.enter_context(disk.hold(self.path))
+            except disk.InUse as e:
+                raise RecordingError(f"another run is adding to the recording {self.path}. Nothing was asked. Wait for "
+                                     "it to end, then run this again: it replays what that run paid for") from e
+            except OSError as e:
+                raise RecordingError(f"the recording {self.path} cannot be written ({e.strerror}). Nothing was "
+                                     "asked") from e
+            with held.lock:
+                self._catch_up(held)
+            yield held
+
+    def _catch_up(self, held: disk.Held) -> None:
+        """Reads the file again when something was added to it since: by a run that has ended, or by this process
+        through another RecordedBackend."""
+        if not held.in_place():
+            raise RecordingError(f"the recording {self.path} was moved or replaced during the run. Nothing was asked")
+        if os.fstat(held.fd).st_size != self._size:
+            self._load()
 
     def record(self, req: Request, reply: Reply) -> None:
         """Keeps the reply for req. Its text goes through redact(), as the cost log does (owner decision O19), so a
@@ -478,37 +562,68 @@ class RecordedBackend:
         row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort,
                **{k: v for k, v in asdict(reply).items() if k != "replayed"}}
         row["text"] = redact(row["text"])
-        self._rows[row["key"]] = row
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as f:
-            f.write(json.dumps(row, sort_keys=True) + "\n")
+        line = (json.dumps(row, sort_keys=True) + "\n").encode()
+        with self.hold() as held, held.lock:
+            self._catch_up(held)
+            if self._size > self._whole:
+                os.ftruncate(held.fd, self._whole)
+                self._size = self._whole
+            disk.append(held.fd, line)
+            self._rows[row["key"]] = row
+            self._paid.append(row)
+            self._size = self._whole = self._size + len(line)
+
+    def paid(self) -> tuple[int, Fraction, int]:
+        """How many paid replies the file holds, what they cost in USD at the prices a cap counts with (price), and how
+        many of them are left out of that because their model has no known price."""
+        usd, unknown = Fraction(0), 0
+        for row in self._paid:
+            try:
+                usd += price(row.get("model"), billing_classes(self._reply(row)))
+            except (KeyError, CallFailed):
+                unknown += 1
+        return len(self._paid), usd, unknown
 
     def holds(self, req: Request) -> bool:
         """Whether this request would be answered from the recording, which costs nothing."""
         return req.key() in self._rows
 
     def ask(self, req: Request) -> Reply:
-        """A new reply from the fallback, recorded. The file is tried first, so nothing is paid for a reply that could
-        not be saved; if it still cannot be when the reply is there, the call was paid for and is a CallFailed."""
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.open("a").close()
-        except OSError as e:
-            raise GatewayError(f"the recording {self.path} cannot be written ({e.strerror}). Nothing was asked") from e
-        reply = self.fallback(req)
-        try:
-            self.record(req, reply)
-        except OSError as e:
-            raise CallFailed(f"the reply could not be saved in {self.path} ({e.strerror})", "unsaved",
-                             billing_classes(reply)) from e
-        return reply
+        """A new reply from the fallback, recorded. Whether it could be saved is checked first, as far as that can be
+        known, so nothing is paid for a reply that would be lost; if it still cannot be saved when it is there, the
+        call was paid for and is a CallFailed, and no other is made."""
+        with self.hold() as held:
+            if self._unsaved:
+                raise RecordingError(f"an earlier reply could not be saved in {self.path} ({self._unsaved}). Nothing "
+                                     "was asked")
+            if not disk.has_room(Path(held.path).parent):  # the disk that holds the file, where self.path is a link
+                raise RecordingError(f"the disk has no room for the recording {self.path} ({disk.NO_ROOM}). Nothing "
+                                     "was asked. Make some, then run this again: it replays what was already paid for")
+            reply = self.fallback(req)
+            try:
+                self.record(req, reply)
+            except (OSError, RecordingError) as e:
+                self._unsaved = getattr(e, "strerror", None) or str(e)
+                raise UnsavedReply(f"the reply could not be saved in {self.path} ({self._unsaved}). Fix that, then run "
+                                   "this again: it replays every reply saved before and asks for this one again",
+                                   "unsaved", billing_classes(reply)) from e
+            return reply
 
     def __call__(self, req: Request) -> Reply:
-        row = self._rows.get(req.key())
-        if row is None:
+        if not self.holds(req):
             if self.fallback is None:
                 raise MissingRecording(f"no recording for role={req.role} key={req.key()[:12]}")
-            return self.ask(req)
+            with self.hold():
+                if not self.holds(req):  # a run that has ended since the file was read may have paid for it
+                    return self.ask(req)
+        return self.replay(req)
+
+    def replay(self, req: Request) -> Reply:
+        """The reply held for a request that holds() says is held."""
+        return self._reply(self._rows[req.key()])
+
+    @staticmethod
+    def _reply(row: dict) -> Reply:
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
                      row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
@@ -748,7 +863,7 @@ class Gateway:
                 # A call that failed cheaply says nothing about what the next one costs.
                 now_usd, now_tok = self._last_cost[key]
                 self._last_cost[key] = (max(last_usd, now_usd), max(last_tok, now_tok))
-            if err is e:
+            if err is e and not isinstance(e, RecordingError):  # that one ends the run by itself, and says why
                 self.failures.failed(req.role, req.model, err)
             raise
         seconds = round(time.monotonic() - t0, 3)
@@ -772,14 +887,15 @@ class Gateway:
     def _check_budget(self, role: str) -> None:
         est_usd, est_tok = self._last_cost.get(role, (0.0, 0))
         if self.spent_usd >= self.budget.usd:
-            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} spent")
+            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} spent (the cap is --budget-usd)")
         if self.spent_usd + est_usd > self.budget.usd + 1e-12:
-            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} would be exceeded (spent ${self.spent_usd:.4f})")
+            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} would be exceeded (spent ${self.spent_usd:.4f}; the "
+                                 "cap is --budget-usd)")
         if self.budget.tokens is not None and self.spent_tokens + est_tok > self.budget.tokens:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
+             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
         """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart.
         max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
         prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
@@ -795,7 +911,7 @@ class Gateway:
         reply, kind = self._send(self.backend, req, role, run_id)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
-        return no_lone_surrogates(reply.text)
+        return _handed_over(reply, kind)
 
     def by_role(self) -> dict[str, dict]:
         """Per-role totals: calls, tokens by billing class (USAGE_FIELDS) and USD. USD is the exact sum of each call's
@@ -1271,7 +1387,7 @@ class RoutedGateway(Gateway):
         return [*super()._tallies(role, model), self._by_model.setdefault((role, model), _tally())]
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
+             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
         # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
@@ -1294,7 +1410,7 @@ class RoutedGateway(Gateway):
         if withheld:
             extra["withheld"] = withheld
         reply, kind = self._send(backend, req, f"{role}@{model}", run_id, **extra)
-        text = no_lone_surrogates(reply.text)
+        text = _handed_over(reply, kind)
         if self._taint is not None and role in self.private_roles:
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)

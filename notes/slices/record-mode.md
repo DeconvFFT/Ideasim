@@ -105,3 +105,16 @@ None of these pass the text through `redact()` unless the line says so.
   (`src/ideasim/plan.py:147`).
 - Outside `runs/` (the `--memory` folder, off by default for `run`): the transcript events
   (`src/ideasim/memory.py:157`) hold every worker answer, raw.
+
+## The recording survives a full disk, a stop and a second run (2026-12-22)
+
+- A reply is one line, and it is saved once the disk has the whole line (`disk.append`: written, flushed, or cut off
+  again). Text after the last newline is a reply that was never whole: it is left out on load and cut off, under the
+  lock, before the next reply is added. Any other bad line is an error that names the file and the line.
+- A command with `record:<file>` holds the file from its start to its end (`cli.recording_held`), and a second one is
+  refused before it asks anything. The lock is the operating system's, so it is gone when the process is, also after
+  `kill -9`. Not tried: two machines that share the file over a network drive may not see each other's lock.
+- Less than 10 MB free on the recording's disk stops a run before the next paid call.
+- What a stop can still cost: the reply that could not be saved, or on `kill -9` the calls in flight (at most
+  `RunConfig.max_workers`). Those are asked, and paid for, again.
+- Tests: `tests/test_recording_file.py`, `tests/test_what_was_paid.py`.

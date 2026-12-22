@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ideasim import backtest as bt, cli, gateway as g, sim, stats
+from ideasim import backtest as bt, cli, disk, gateway as g, sim, stats
 from test_cli import _bt_copy, _cli, _printed_path, _real_set
 from test_crates_backtest_build import build, full
 
@@ -357,7 +357,7 @@ def test_a_call_that_fails_again_is_all_a_rerun_asks_and_the_good_plan_before_it
 def test_a_persona_s_replayed_answer_is_never_the_one_to_ask_again(tmp_path):
     """Workers run at once, so one's answer can be replayed after another's call failed. It is not what failed the
     item."""
-    recording = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: g.Reply("as asked", 100, 10))
+    recording = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: g.Reply('{"q": "as asked"}', 100, 10))
     ask = {role: g.Request(role, g.PINNED[role], f"a {role} is asked") for role in g.PINNED}
     for req in ask.values():
         recording(req)
@@ -396,6 +396,44 @@ def test_an_error_that_is_not_the_plans_fault_still_stops_the_run(tmp_path, clau
     with pytest.raises(TypeError, match="a bug"):
         bt.evaluate(bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", grounding_path=RUST,
                                       scorer="hashing", selfcheck_worlds=0), g.ClaudeCLIBackend())
+
+
+@pytest.mark.parametrize("fault, says", [("no room", "the disk has no room for the recording"),
+                                         ("lost", "could not be saved")])
+@pytest.mark.parametrize("role, after", [("planner", 7), ("worker", 8), ("baseline", 1), (bt.PROBE_ROLE, 5)])
+def test_a_recording_that_cannot_be_written_ends_the_backtest_at_once(tmp_path, capsys, claude, real, fault, says,
+                                                                      role, after):
+    """It went on to every other item, and in the end said that too few dev runs had come through."""
+    rec, append = tmp_path / "r.jsonl", disk.append
+
+    def full() -> bool:
+        return sum(q.role == role for q in claude.asked) >= after
+
+    def fails(fd, data):
+        if fault == "lost" and full():
+            raise OSError(28, "No space left on device")
+        append(fd, data)
+
+    argv = (*GATE, "--split", "test", "--grounding", RUST, "--backend", f"record:{rec}")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(disk, "append", fails)
+        mp.setattr(disk, "has_room", lambda folder: not (fault == "no room" and full()))
+        rc, out, err = _evaluate(capsys, real, *argv)
+    assert rc == 5 and err.startswith("stopped: ") and says in err and str(rec) in err, err
+    assert out == "" and _scorings(real) == []
+    in_flight = 7 if role == "worker" else 0  # run.RunConfig.max_workers at once: the others' calls were out already
+    assert sum(q.role == role for q in claude.asked) <= after + in_flight
+    saved, claude.asked = {json.loads(x)["key"] for x in rec.read_text().splitlines()}, []
+    rc, out, err = _evaluate(capsys, real, *argv)
+    assert rc == 0 and claude.asked and not saved & {q.key() for q in claude.asked}, err
+
+
+def test_when_too_few_dev_runs_come_through_the_message_says_what_stopped_them(capsys, claude, real):
+    claude.bad, claude.spoilt = ("planner", "", "I would rather not plan this."), lambda req: req.role == "planner"
+    rc, _, err = _evaluate(capsys, real, "--split", "dev", "--predictors", "hybrid,base_rate", "--grounding", RUST,
+                           "--backend", "claude-cli")
+    assert rc == 5 and "too few successful dev runs" in err and "reply is not JSON" in err
+    assert err.count("\n") <= 5
 
 
 # ---------------------------------------------------------------- the dollar cap counts money, not replays

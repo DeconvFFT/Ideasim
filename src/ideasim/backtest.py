@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import math
@@ -60,6 +59,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 
+from . import disk
 from . import gateway as gw_mod
 from . import idea as idea_mod
 from . import plan as plan_mod
@@ -380,10 +380,21 @@ class Ledger:
         return _sha(json.dumps(entry, sort_keys=True).encode())
 
     @staticmethod
-    def _parse(text: str) -> tuple[dict | None, list[dict], str]:
+    def _written(text: str) -> str:
+        """The ledger without a last line that a crash cut short. No step goes on before the disk has its line, so what
+        that line was to record never happened. One that only lacks its newline is a line."""
+        head, newline, last = text.rpartition("\n")
+        try:
+            json.loads(last or "0")
+        except json.JSONDecodeError:
+            return head + newline
+        return text
+
+    @classmethod
+    def _parse(cls, text: str) -> tuple[dict | None, list[dict], str]:
         """(genesis or None, scoring entries, head hash) after checking the whole chain."""
         prev, gen, out = "", None, []
-        for k, line in enumerate(text.splitlines(), 1):
+        for k, line in enumerate(cls._written(text).splitlines(), 1):
             if not line.strip():
                 continue
             try:
@@ -402,7 +413,10 @@ class Ledger:
         return gen, out, prev
 
     def _read(self) -> tuple[dict | None, list[dict], str]:
-        return self._parse(self.path.read_text()) if self.path.exists() else (None, [], "")
+        gen, entries, head = self._parse(self.path.read_text()) if self.path.exists() else (None, [], "")
+        if dead := self._left_nothing(entries):
+            entries.append(self._abort(dead["attempt"], self.ENDED, dead["time"]))
+        return gen, entries, head
 
     def entries(self) -> list[dict]:
         """Scoring entries (opened, scored, aborted), oldest first; the genesis line is not a scoring entry."""
@@ -416,16 +430,61 @@ class Ledger:
         return self._read()[2]
 
     @contextlib.contextmanager
-    def _locked(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a+") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+    def held(self):
+        """Keeps other processes from adding to the ledger until the block ends. A run on the sealed test holds it from
+        start to end: a second one is refused before it asks anything, and an attempt that is still open when a run
+        begins is one whose run has ended."""
+        with contextlib.ExitStack() as stack:
             try:
-                f.seek(0)
-                _gen, entries, head = self._parse(f.read())
-                yield f, entries, head
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                held = stack.enter_context(disk.hold(self.path))
+            except disk.InUse as e:
+                raise BacktestError(f"another run has this set's sealed test ({self.path}). Nothing was asked. Wait "
+                                    "for it to end") from e
+            yield held
+
+    @contextlib.contextmanager
+    def _locked(self):
+        with self.held() as held, held.lock:
+            if not held.in_place():
+                raise LedgerError(f"the ledger {self.path} was moved or replaced during the run")
+            text = os.pread(held.fd, os.fstat(held.fd).st_size, 0).decode()
+            _gen, entries, head = self._parse(text)
+            whole = self._written(text)
+            if whole != text:
+                os.ftruncate(held.fd, len(whole.encode()))
+            elif whole and not whole.endswith("\n"):
+                disk.append(held.fd, b"\n")
+            yield held.fd, entries, head
+
+    # An attempt that ends without a word (a kill, a power cut) counts, because its output may exist. The slip is how
+    # that is known not to be so: a file next to the ledger that names the attempt's `opened` line, put there before
+    # the line is written and moved out of the way before the first output file is made. It takes no line of its own in
+    # the ledger, and moving it needs no room on a full disk.
+    SLIP = ".nothing-written"
+    ENDED = "the run ended before it wrote anything"
+
+    def _slip(self, begun: bool = False) -> Path:
+        return self.path.with_name(self.SLIP + ".begun" * begun)
+
+    def _left_nothing(self, entries: list[dict]) -> dict | None:
+        """The attempt that is still open although its slip says it wrote nothing."""
+        with contextlib.suppress(FileNotFoundError):
+            line = self._slip().read_bytes()
+            closed = {e["attempt"] for e in entries if e["kind"] != "opened"}
+            still_open = [e for e in entries if e["attempt"] not in closed]
+            return next((e for e in still_open if self.line_sha(e).encode() == line), None)
+        return None
+
+    def output_begins(self) -> None:
+        """Said before the first output file of the open attempt is made: from here on it counts if its run ends."""
+        os.replace(self._slip(), self._slip(begun=True))
+        disk.sync_folder(self.path.parent)
+
+    def output_removed(self) -> None:
+        """Said once every output file of the open attempt is gone again."""
+        with contextlib.suppress(FileNotFoundError):  # it had not begun
+            os.replace(self._slip(begun=True), self._slip())
+        disk.sync_folder(self.path.parent)
 
     @staticmethod
     def _prior(entries: list[dict], test_ids) -> list[dict]:
@@ -452,7 +511,7 @@ class Ledger:
             last = prior[-1]
             done = any(e["kind"] == "scored" and e["attempt"] == last["attempt"] for e in entries)
             how = "" if done else ("; it never finished, so the process was probably killed while scoring, and it "
-                                   "counts because its output may exist")
+                                   "counts because its output may exist, also as hidden files that end in .part")
             raise SealedTestUsed(f"sealed test split already scored (attempt {last['attempt']}, opened "
                                  f"{last['time']}{how}); re-scoring needs a written reason (force_reason)")
         if len(force_reason.strip()) < MIN_REASON:
@@ -488,28 +547,42 @@ class Ledger:
         entries = self.entries()
         self._refuse(self._prior(entries, test_ids), entries, force_reason)
 
-    def _append(self, f, prev: str, entry: dict) -> dict:
+    @staticmethod
+    def _append(fd: int, prev: str, entry: dict) -> dict:
         entry = {**entry, "prev": prev}
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
+        disk.append(fd, (json.dumps(entry, sort_keys=True) + "\n").encode())
         return entry
 
     def start(self, fingerprint: str, split_seed: int, test_ids) -> dict:
         """The genesis line, written once at freeze."""
-        with self._locked() as (f, entries, prev):
+        with self._locked() as (fd, entries, prev):
             if prev:
                 raise LedgerError("the ledger already has lines; a genesis line can only start an empty ledger")
-            return self._append(f, prev, {"kind": "genesis", "version": VERSION, "fingerprint": fingerprint,
-                                          "split_seed": split_seed, "test_ids": sorted(test_ids)})
+            return self._append(fd, prev, {"kind": "genesis", "version": VERSION, "fingerprint": fingerprint,
+                                           "split_seed": split_seed, "test_ids": sorted(test_ids)})
 
-    def open_sealed(self, fingerprint: str, test_ids, now: str, force_reason: str | None = None) -> dict:
-        with self._locked() as (f, entries, prev):
+    def open_sealed(self, fingerprint: str, test_ids, now: str, force_reason: str | None = None,
+                    slip: bool = False) -> dict:
+        """The next attempt. slip: the caller says when it begins to write (output_begins), so that an attempt that
+        ends before that does not count."""
+        with self._locked() as (fd, entries, prev):
+            if dead := self._left_nothing(entries):
+                entries.append(self._append(fd, prev, self._abort(dead["attempt"], self.ENDED, now)))
+                prev = self.line_sha(entries[-1])
             forced = self._refuse(self._prior(entries, test_ids), entries, force_reason)
-            attempt = 1 + sum(e["kind"] == "opened" for e in entries)
-            return self._append(f, prev, {"kind": "opened", "attempt": attempt, "time": now, "fingerprint": fingerprint,
-                                          "test_ids": sorted(test_ids), "forced": forced,
-                                          "reason": force_reason.strip() if forced else None})
+            entry = {"kind": "opened", "attempt": 1 + sum(e["kind"] == "opened" for e in entries), "time": now,
+                     "fingerprint": fingerprint, "test_ids": sorted(test_ids), "forced": forced,
+                     "reason": force_reason.strip() if forced else None}
+            if slip:
+                # An earlier attempt that left its results and never finished still has its slip here. Were it left,
+                # output_removed would put it back as if it were this attempt's, and clear the earlier one.
+                self._slip(begun=True).unlink(missing_ok=True)
+                with self._slip().open("w") as f:
+                    f.write(self.line_sha({**entry, "prev": prev}))
+                    f.flush()
+                    os.fsync(f.fileno())
+                disk.sync_folder(self.path.parent)
+            return self._append(fd, prev, entry)
 
     @staticmethod
     def _open_attempt(entries: list[dict], attempt: int) -> None:
@@ -519,23 +592,37 @@ class Ledger:
             raise LedgerError(f"attempt {attempt} is already closed")
 
     def close_sealed(self, attempt: int, metrics_sha: str, now: str) -> dict:
-        with self._locked() as (f, entries, prev):
+        with self._locked() as (fd, entries, prev):
             self._open_attempt(entries, attempt)
-            return self._append(f, prev, {"kind": "scored", "attempt": attempt, "time": now,
-                                          "metrics_sha256": metrics_sha})
+            entry = self._append(fd, prev, {"kind": "scored", "attempt": attempt, "time": now,
+                                            "metrics_sha256": metrics_sha})
+        self._drop_slip()
+        return entry
 
     def abort_sealed(self, attempt: int, error: str, now: str) -> dict:
         """Record that an opened attempt failed before writing any output, so it does not count as a scoring."""
-        with self._locked() as (f, entries, prev):
+        with self._locked() as (fd, entries, prev):
             self._open_attempt(entries, attempt)
-            return self._append(f, prev, {"kind": "aborted", "attempt": attempt, "time": now, "error": error[:200],
-                                          "note": "failed before any output was written; not a scoring"})
+            entry = self._append(fd, prev, self._abort(attempt, error, now))
+        self._drop_slip()
+        return entry
+
+    @staticmethod
+    def _abort(attempt: int, error: str, now: str) -> dict:
+        return {"kind": "aborted", "attempt": attempt, "time": now, "error": error[:200],
+                "note": "failed before any output was written; not a scoring"}
+
+    def _drop_slip(self) -> None:
+        for slip in (self._slip(), self._slip(begun=True)):
+            with contextlib.suppress(OSError):  # one that is left names a closed attempt, so it says nothing
+                slip.unlink()
 
 
 # ---------------------------------------------------------------- spend across many gateways
 
 class _Spend:
-    """One dollar cap across every gateway the backtest opens; each gateway also keeps its own per-run cap.
+    """One dollar cap across every gateway one command opens; each gateway also keeps its own per-run cap. What earlier
+    commands paid for is not in it (RecordedBackend.paid).
 
     The backend is wrapped so every call, from any gateway, is checked against the shared total before it is made,
     the same way a Gateway checks its own cap: refuse once the total is spent, or when the last call of the same role
@@ -547,8 +634,9 @@ class _Spend:
     swarm on that. A failed call was started, so it counts. `failures` is shared by every gateway: an outage stops the
     backtest, not one item after another."""
 
-    def __init__(self, total_usd: float):
+    def __init__(self, total_usd: float, flag: str = "--budget-usd-total"):
         self.total = total_usd
+        self.flag = flag
         self.failures = gw_mod.Failures()
         self._spent = 0.0
         self._last: dict[tuple[str, str], float] = {}
@@ -566,7 +654,8 @@ class _Spend:
                 last = self._last.get(key, 0.0)
                 if not held(req) and (self._spent >= self.total or self._spent + last > self.total + 1e-12):
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
-                                                f"(spent ${self._spent:.4f})")
+                                                f"(spent ${self._spent:.4f}). The cap, {self.flag}, is on what this "
+                                                "command alone spends: the next one starts again at $0")
             try:
                 reply = backend(req)
                 if reply.replayed:
@@ -591,31 +680,51 @@ class _Spend:
                               pins=pins, efforts=efforts, failures=self.failures)
 
 
+def _can_ask(backend) -> bool:
+    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
+    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
+
+
+def _held(backend):
+    """Keeps other runs off the recording this one adds to, from its first call to its last."""
+    return backend.hold() if _can_ask(backend) else contextlib.nullcontext()
+
+
 class _Reask:
     """A recording that asks again for a reply the run could not use. Such a reply is recorded like any other (a plan
-    that does not hold together, a single call with no number), so a rerun would meet it again for ever.
+    that does not hold together, a single call with no number, a persona's refusal), so a rerun would meet it again for
+    ever.
 
-    A replayed reply that failed its item is asked for once more in a run, through the recording, so the new reply
-    takes its place in later replays and the old one stays in the file. A reply is judged unusable by its shape alone,
-    before any label is read, so asking again cannot favour an outcome."""
+    A replayed reply that failed its item, or a persona's that is unusable, is asked for once more in a run, through
+    the recording, so the new reply takes its place in later replays and the old one stays in the file. A reply is
+    judged unusable by its shape alone, before any label is read, so asking again cannot favour an outcome."""
 
-    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; a persona may answer anything
+    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; one persona's cannot fail it
 
     def __init__(self, recording: gw_mod.RecordedBackend):
         self.recording = recording
         self._last: tuple[gw_mod.Request, gw_mod.Reply] | None = None  # None while a call is out, and after an error
         self._again: set[str] = set()
+        self._answered: set[str] = set()  # persona requests this run has had a reply to
+        self._choosing = threading.Lock()
+
+    def _due(self, req: gw_mod.Request) -> bool:
+        """Whether the next call for this request goes to the model although the recording holds a reply."""
+        key = req.key()
+        return key in self._again or (req.role == "worker" and key not in self._answered and self.recording.holds(req)
+                                      and gw_mod.json_incident(self.recording.replay(req)) is not None)
 
     def holds(self, req: gw_mod.Request) -> bool:
-        return req.key() not in self._again and self.recording.holds(req)
+        return self.recording.holds(req) and not self._due(req)
 
     def __call__(self, req: gw_mod.Request) -> gw_mod.Reply:
         self._last = None
-        if req.key() in self._again:
+        with self._choosing:
+            due = self._due(req)
             self._again.discard(req.key())
-            reply = self.recording.ask(req)
-        else:
-            reply = self.recording(req)
+            if req.role == "worker":
+                self._answered.add(req.key())
+        reply = self.recording.ask(req) if due else self.recording(req)
         self._last = req, reply
         return reply
 
@@ -625,6 +734,10 @@ class _Reask:
             return False
         self._again.add(self._last[0].key())
         return True
+
+
+# What stops the whole backtest. After any other failed call it goes on to the next item.
+ENDS_IT = (gw_mod.BudgetExceeded, gw_mod.RecordingError)
 
 
 def _attempt(one, it: Item, backend) -> tuple[dict, gw_mod.Gateway]:
@@ -721,8 +834,9 @@ def leakage_probe(items, backend, models=None, log_dir: Path | None = None, budg
     """Ask each model (role leak_probe, pinned per model through the gateway) whether it knows each outcome."""
     models = tuple(models or default_probe_models())
     log = Path(log_dir) / "leakage_probe.cost.jsonl" if log_dir else None
-    gws = {m: _Spend(budget_usd).gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
-    return _probe(items, gws)
+    gws = {m: _Spend(budget_usd, "--budget-usd").gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
+    with _held(backend):
+        return _probe(items, gws)
 
 
 def _probe_summary(rows: list[dict]) -> dict:
@@ -1502,13 +1616,14 @@ class BacktestConfig:
     predictors: tuple[str, ...] = PREDICTORS
     scorer: str = "auto"  # passed to run.RunConfig: "auto" is the product scorer; "hashing" is fast for mocks
     efforts: dict[str, str] | None = None  # role -> effort level for every predictor's calls (gateway.Gateway.efforts)
-    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that failed its item (_Reask)
+    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that could not be used (_Reask)
 
 
 def _row(name: str, split: str, it: Item) -> dict:
     return {"id": it.id, "split": split, "predictor": name, "outcome": it.outcome, "outcome_value": it.outcome_value,
             "score": None, "probability": None, "ok": True, "error": None, "run_id": None, "controls": None,
             "scorer": None, "segments_unasked": None, "segments_thin": None,
+            "persona_replies": None, "persona_replies_unusable": None,
             "usd": 0.0, "tokens": 0}
 
 
@@ -1532,6 +1647,25 @@ def _items_short(rows: list[dict]) -> dict:
             "thin": sorted(r["id"] for r in ran if r["segments_thin"])}
 
 
+# A prediction fails when more than 1 in this many of the persona replies its score is made of could not be used: cut
+# off, refused, empty or not JSON. Fixed on 2026-12-22, before any real backtest call was made, so it was not chosen by
+# looking at results. The real runs until then had about 1 such reply in 5,000.
+UNUSABLE_ONE_IN = 10
+
+
+def too_many_unusable(unusable: int, asked: int) -> bool:
+    return unusable * UNUSABLE_ONE_IN > asked
+
+
+def _replies_short(rows: list[dict]) -> dict:
+    """How many persona replies of a swarm's items could not be used, the dev split's too, and which items had one."""
+    ran = {r["id"]: (r["persona_replies_unusable"], r["persona_replies"]) for r in rows
+           if r["persona_replies"] is not None}
+    return {"asked": sum(asked for _, asked in ran.values()), "unusable": sum(bad for bad, _ in ran.values()),
+            "by_prediction": {i: {"unusable": bad, "asked": asked} for i, (bad, asked) in ran.items() if bad},
+            "failed": sorted(i for i, counts in ran.items() if too_many_unusable(*counts))}
+
+
 def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spend: _Spend, out: Path,
                 runs: list) -> list[dict]:
     pins = all_opus_pins() if name == "all_opus" else None
@@ -1547,7 +1681,7 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
         row = _row(name, split, it)
         try:
             res = run_mod.run(rc, gw)
-        except gw_mod.BudgetExceeded:
+        except ENDS_IT:
             raise
         except (plan_mod.PlanError, gw_mod.GatewayError, ValueError, KeyError, AttributeError, TypeError,
                 OverflowError) as e:
@@ -1556,8 +1690,14 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                 raise
             row.update(ok=False, error=f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}")
         else:
+            asked, bad = res.persona_replies["base"]
+            row.update(run_id=res.run_id, persona_replies=asked, persona_replies_unusable=bad)
+            if too_many_unusable(bad, asked):
+                row.update(ok=False, error=f"{bad} of {asked} persona replies could not be used (cut off, refused, "
+                                           f"empty or not JSON), more than 1 in {UNUSABLE_ONE_IN}")
+                return row, gw
             c = res.report.get("controls", {})
-            row.update(score=r6(max(a["mean"] for a in res.report["arms"])), run_id=res.run_id,
+            row.update(score=r6(max(a["mean"] for a in res.report["arms"])),
                        scorer=res.report.get("embedder"), **_short_segments(res.report["segment_people"]),
                        controls=None if c.get("status") != "run" else
                        {"passed": bool(c.get("passed")),
@@ -1579,7 +1719,7 @@ def _single_rows(items, split: str, cfg: BacktestConfig, backend, spend: _Spend,
         try:
             p = parse_probability(gw.call("baseline", baseline_prompt(it), system=BASELINE_SYSTEM,
                                           run_id=f"single:{it.id}", seed=cfg.seed))
-        except gw_mod.BudgetExceeded:
+        except ENDS_IT:
             raise
         except gw_mod.GatewayError as e:
             p, row["error"] = None, f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}"
@@ -1768,9 +1908,23 @@ def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
     return kept
 
 
-def _can_ask(backend) -> bool:
-    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
-    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
+def _errors(rows: list[dict], most: int) -> str:
+    """The failed rows' errors, one indented line each."""
+    bad = [r for r in rows if not r["ok"]]
+    return "".join(f"\n  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:most]) + (
+        f"\n  and {len(bad) - most} more" if len(bad) > most else "")
+
+
+def _rerun(backend) -> str:
+    """How to ask again for what failed without paying for the rest again."""
+    if _can_ask(backend):
+        return ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
+                "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
+    if isinstance(backend, gw_mod.RecordedBackend):
+        return ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
+                "with --spend-ok and --reask-unusable: it pays only for what failed")
+    return ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
+            "record:<file> for it, so that a later rerun pays only for what failed")
 
 
 def failed_predictions(rows: list[dict], backend) -> str | None:
@@ -1780,21 +1934,10 @@ def failed_predictions(rows: list[dict], backend) -> str | None:
     bad = [r for r in rows if not r["ok"] and r["predictor"] in ("hybrid",) + GATE_BASELINES]
     if not bad:
         return None
-    if _can_ask(backend):
-        rerun = ("Run the same command again with --reask-unusable. The recording holds every other reply, so the "
-                 "rerun pays only for what failed, and it asks again for a reply that came back but could not be used")
-    elif isinstance(backend, gw_mod.RecordedBackend):
-        rerun = ("This was a replay, which asks no model. To ask for what failed, use --backend record:<the same file> "
-                 "with --spend-ok and --reask-unusable: it pays only for what failed")
-    else:
-        rerun = ("This run kept no recording, so a rerun asks and pays for every call again. Use --backend "
-                 "record:<file> for it, so that a later rerun pays only for what failed")
     n = len(bad)
     return ("the sealed test was not opened, so this run did not use up its one scoring: "
             f"{n} prediction{'' if n == 1 else 's'} the gate compares failed, and scoring with a failed prediction "
-            "closes the gate.\n" +
-            "\n".join(f"  {r['predictor']}, {r['id']}: {gw_mod.one_line(r['error'], 200)}" for r in bad[:20]) +
-            (f"\n  and {n - 20} more" if n > 20 else "") + f"\n{rerun}.")
+            f"closes the gate.{_errors(bad, 20)}\n{_rerun(backend)}.")
 
 
 def preflight(cfg: BacktestConfig, backend) -> tuple[FrozenSet, Ledger, dict | None]:
@@ -1850,7 +1993,16 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     there leaves the ledger untouched, and so does a failed prediction, which would close the gate
     (failed_predictions). Then the ledger opens, predictions are compared with the labels, the outputs are written, and
     the ledger records the scoring. An error after the ledger opens but before any output is written is recorded as an
-    abort and does not count as a scoring."""
+    abort and does not count as a scoring. The output files come to be together, once the disk has them all; if that
+    fails, what is there of them is taken away again, and the attempt is an abort too. From the moment one may exist
+    until it is known to be gone, an attempt that ends counts."""
+    ledger = Ledger(Path(cfg.set_dir) / LEDGER_NAME)
+    alone = ledger.held() if cfg.split == "test" and ledger.path.exists() else contextlib.nullcontext()
+    with _held(backend), alone:
+        return _evaluate(cfg, backend)
+
+
+def _evaluate(cfg: BacktestConfig, backend) -> dict:
     fs, ledger, panel = preflight(cfg, backend)
     ask = _Reask(backend) if cfg.reask_unusable else backend
     out = Path(cfg.out_dir)
@@ -1888,7 +2040,8 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                                                                          runs)
             fit = [r for r in dev_rows if r["ok"]]
             if len({r["outcome"] for r in fit}) < 2:
-                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling")
+                raise BacktestError(f"{name}: too few successful dev runs to fit Platt scaling. {_rerun(backend)}. "
+                                    "What failed:" + _errors(dev_rows, 3))
             pl = platt_fit([r["score"] for r in fit], [r["outcome"] for r in fit])
             sl, ic = pl.slope_intercept()
             calib[name] = {"a": r6(pl.a), "b": r6(pl.b), "mu": r6(pl.mu), "sd": r6(pl.sd), "slope": r6(sl),
@@ -1948,9 +2101,13 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
                             "if this is a chance failure, rerun with more selfcheck_worlds or selfcheck_fpr_worlds")
     sealed = None
     if cfg.split == "test":  # from here on the sealed labels are compared with predictions
+        for folder in (out, ledger.path.parent):
+            if not disk.has_room(folder):
+                raise BacktestError("the sealed test was not opened: the disk has no room for the results in "
+                                    f"{folder} ({disk.NO_ROOM}). Make some, then run this again")
         sealed = ledger.open_sealed(fs.fingerprint, fs.split["test"], now=cfg.now or _utcnow(),
-                                    force_reason=cfg.force_reason)
-    writing = False
+                                    force_reason=cfg.force_reason, slip=True)
+    results = disk.Together(out)
     try:
         sc = score_predictors(preds, y, value, cfg.seed, cfg.n_boot, ranks=ranks)
         for k in active:
@@ -1971,10 +2128,10 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
 
         sealed_info = None
         if sealed is not None:
+            aborted = [e["attempt"] for e in Ledger.aborted(ledger.entries(), fs.split["test"])]
             sealed_info = {**{k: sealed[k] for k in ("attempt", "forced", "reason", "time")},
                            "ledger_head": Ledger.line_sha(sealed),
-                           "aborted_before": [e["attempt"] for e in Ledger.aborted(ledger.entries(),
-                                                                                    fs.split["test"])]}
+                           "aborted_before": [n for n in aborted if n != sealed["attempt"]]}
         m = {
             "version": VERSION, "primary_metric": "auroc", "accept_p": ACCEPT_P, "gate_p": GATE_P,
             "gate_bound": GATE_BOUND,
@@ -1994,6 +2151,8 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
             "predictors": sc["predictors"], "comparisons": sc["comparisons"],
             "acceptance": {k: {"accepted": c["beats"], "p": c["auroc"]["p"]} for k, c in sc["comparisons"].items()},
             "segments": {k: _items_short([r for r in rows if r["predictor"] == k]) for k in SWARMS if k in active},
+            "persona_replies": {k: _replies_short([r for r in rows if r["predictor"] == k]) for k in SWARMS
+                                if k in active},
             "control_pass_rate": control, "cost": costs, "cost_target": cost_target,
             "selfcheck": check, "sealed": sealed_info, "gate": gt, "m6_gate": gt["open"],
         }
@@ -2001,18 +2160,22 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
         md = render_md(m)
         order = {p: k for k, p in enumerate(PREDICTORS)}
         rows.sort(key=lambda r: (order[r["predictor"]], SPLITS.index(r["split"]), r["id"]))
-        writing = True  # from here an output may exist, so a failure counts as a scoring (conservative)
-        (out / "predictions.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
-        (out / "leakage.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in probe_rows))
-        (out / "metrics.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
-        (out / "metrics.md").write_text(md)
+        files = {"predictions.jsonl": "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows),
+                 "leakage.jsonl": "".join(json.dumps(r, sort_keys=True) + "\n" for r in probe_rows),
+                 "metrics.json": json.dumps(m, indent=2, sort_keys=True) + "\n", "metrics.md": md}
+        files = {name: text.encode() for name, text in files.items()}
+        if sealed is not None:
+            ledger.output_begins()
+        results.write(files)
     except BaseException as e:
-        if sealed is not None and not writing:
-            with contextlib.suppress(BacktestError, OSError):  # if this fails the attempt stays open, which counts
+        with contextlib.suppress(BacktestError, OSError):  # if any of it fails the attempt stays as it was
+            results.remove()
+            if sealed is not None:
+                ledger.output_removed()
                 ledger.abort_sealed(sealed["attempt"], type(e).__name__, now=cfg.now or _utcnow())
         raise
     if sealed is not None:
-        ledger.close_sealed(sealed["attempt"], _sha((out / "metrics.json").read_bytes()), now=cfg.now or _utcnow())
+        ledger.close_sealed(sealed["attempt"], _sha(files["metrics.json"]), now=cfg.now or _utcnow())
     return m
 
 
@@ -2040,6 +2203,15 @@ def _who_was_asked(s: dict) -> str:
                     "for less in those scores (metrics.json lists them).")
     return " ".join([*said, "predictions.jsonl names the segments, and each run's report.md says what to do about "
                      "them."])
+
+
+def _unusable_replies(s: dict) -> str:
+    """One swarm's line of the summary, from _replies_short."""
+    if not s["unusable"]:
+        return f"all {s['asked']} persona replies could be used."
+    said = [f"{i} ({n['unusable']} of {n['asked']}{', so it is a failed prediction' if i in s['failed'] else ''})"
+            for i, n in s["by_prediction"].items()]
+    return f"{s['unusable']} of {s['asked']} persona replies could not be used: {', '.join(said)}."
 
 
 def render_md(m: dict) -> str:
@@ -2122,6 +2294,9 @@ def render_md(m: dict) -> str:
                      + ", ".join(f"{k} {v:.2f}" for k, v in c["by_control"].items()) + ".")
     L += ["", "## Who was asked (swarm runs, the dev split's too)", ""]
     L += [f"- {name}: {_who_was_asked(s)}" for name, s in m["segments"].items()]
+    L += ["", "Persona replies that could not be used (cut off, refused, empty or not JSON). A prediction fails when "
+          f"that is more than 1 in {UNUSABLE_ONE_IN}.", ""]
+    L += [f"- {name}: {_unusable_replies(s)}" for name, s in m["persona_replies"].items()]
     lk = m["leakage"]
     L += ["", "## Leakage probe", "",
           f"Models probed: {', '.join(lk['models'])}. {lk['n_probed']} items probed, {lk['n_dropped']} dropped "
