@@ -39,6 +39,7 @@ def test_an_offer_s_name_is_known_however_the_writer_spells_it(said):
     ("30-day trial", "It rose by 1.30-day trial or not."), ("GlowKit 3", "GlowKit 3.5 is next."),
     ("GlowKit 3", "With GlowKit 3 million people will buy."), ("GlowKit 3", "Demand for GlowKit 3% higher."),
     ("30", "30% of people like it."), ("30", "30 people will buy it."), ("$30", "A $30 billion market."),
+    ("GlowKit 3", "With GlowKit 300 people will buy."), ("GlowKit 3", "GlowKit 30% of people liked it."),
 ])
 def test_the_same_digits_outside_the_name_still_need_support(top, said):
     assert _why(_two(top, "Bookkeeper Plan"), "") == []
@@ -92,6 +93,11 @@ def test_a_figure_that_only_looks_like_a_list_marker_still_needs_support(said):
     "It scored 4.71 on a 1-5 scale [C1], which is not how many people will buy.",
     "What matters most is how many people will buy, and one test of the two offers can show it.",
     "How many people will buy? Most of that is still unknown.\n1. Test self-serve first.",
+    "This shows how many of the personas would buy: half of them.",
+    "Three out of four checks passed. Only a real test can show how many people will buy.",
+    "If you want to know how many people will buy, take pre-orders from a dozen owners.",
+    "Both offers scored low, and neither score says how many people will buy.",
+    "The ranking is the useful part. How many people will buy is a guess until you sell to a few.",
 ])
 def test_how_many_people_will_buy_states_no_number_so_it_is_no_market_claim(said):
     assert _why(TWO, said) == []
@@ -108,6 +114,22 @@ def test_how_many_people_will_buy_states_no_number_so_it_is_no_market_claim(said
     "It scored 4.71 on a 1-5 scale [C1], which shows how many people will buy.",
 ])
 def test_how_many_people_will_buy_with_a_number_or_a_share_is_still_a_market_claim(said):
+    assert any("absolute claim" in why for why in _why(TWO, said))
+
+
+@pytest.mark.parametrize("said", [
+    "This shows how many people will buy: a few hundred.", "This shows how many people will buy.",
+    "This shows how many people will buy: seven of every ten.", "How many people will buy? Half of those who see it.",
+    "This shows how many people will buy: no fewer than one in three.",
+    "More than half. That is how many people will buy.", "How many people will buy? Not everyone, but more than half.",
+    "How many people will buy? At this price, most will.",
+    "How many people will buy? There is no doubt: more than half.", "How many people will buy? Count on half of them.",
+    "We know how many people will buy. The figure is two in three.",
+    "The run shows how many owners will sign up: two thirds, give or take.",
+    "This run settles how many owners would pay, and most would.",
+    "A real test shows how many people will buy, and it will be one in five.",
+])
+def test_a_summary_that_says_it_knows_how_many_people_will_buy_is_blocked_in_any_words(said):
     assert any("absolute claim" in why for why in _why(TWO, said))
 
 
@@ -134,7 +156,10 @@ def test_a_number_in_another_number_is_still_a_share(share):
     "One in roughly four small firms would pay for self-serve.", "One in about five people will buy it.",
     "Six people out of every ten would buy.", "Nine people like you in ten would sign up.",
     "One in one hundred visitors would sign up.", "A handful in a hundred would pay.",
-    "Two personas said one owner in five would buy it.",
+    "Two personas said one owner in five would buy it.", "One in approximately five people will buy it.",
+    "One in perhaps four small firms would pay for self-serve.", "One in maybe five people will buy it.",
+    "One in at least five people will buy it.", "One in fewer than five people will buy.",
+    "Nine out of our ten small firms would pay.",
 ])
 def test_a_share_with_other_words_between_its_numbers_is_still_a_share(said):
     assert any("absolute claim" in why for why in _why(TWO, said))

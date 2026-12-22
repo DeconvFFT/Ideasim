@@ -72,10 +72,9 @@ def _without_names(text: str, names: list[str]) -> str:
 _NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
            r"(?:a\s+)?(?:dozen|hundred|thousand|million)|(?:thir|four|fif|six|seven|eigh|nine)teen|"
            r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
-_WHO = (r"(?:people|persons?|buyers?|customers?|clients?|consumers?|users?|shoppers?|visitors?|households?|adults?|"
-        r"firms?|compan(?:y|ies)|business(?:es)?|them)")
 # The second number of a share ("in five", "out of every ten"); never "one": "two offers in one test" is no share.
-_IN_N = (r"(?:in|out\s+of)\s+(?:(?:every|each|any|the|about|around|roughly|nearly|almost|just|only)\s+){0,2}"
+_IN_N = (r"(?:in|out\s+of)\s+(?:(?:every|each|any|the|our|some|about|around|approximately|roughly|nearly|almost|"
+         r"just|only|perhaps|maybe|over|under|at\s+(?:least|most)|(?:more|less|fewer)\s+than)\s+){0,2}"
          rf"(?!(?:one|1)\b(?!\s+(?:hundred|thousand|million)\b)){_NUMBER}")
 # "one in five", "3 out of 10", "a few in ten", "nine shop owners in ten"
 _RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER}\b)[\w'\u2019-]+){{0,4}}?"
@@ -83,9 +82,10 @@ _RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
           rf"(?:one|two|three)[\s-](?:thirds?|quarters?)|every(?:one)?|all|many\s+thousands|thousands|"
-          rf"millions|{_RATIO})")
+          rf"millions|{_RATIO}|\w+\s+(?:in|out\s+of)\s+\w+)")
 _WILL_BUY = (r"(?:\s+[\w-]+){0,3}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
-             r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b")
+             r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|(?<!\bthe\s)order|try)\b")
+_X_IN_Y = re.compile(r"\w+\s+(?:in|out\s+of)\s", re.I)  # a share only with a number in it, not "a change in wording"
 _SHARE = re.compile(rf"\b{_QUANT}(?:\s+of)?{_WILL_BUY}", re.I)
 _MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn|b|thousand|million|billion|trillion)\b|"
                     r"\b(?:million|billion|trillion)-dollar\b", re.I)
@@ -100,46 +100,23 @@ _NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes
 # people", "GlowKit 3 in five people".
 _FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|dozen|hundred|thousand|million|billion|"
                    rf"trillion)\b)|\s+{_IN_N}\b{_NO_SHARE}")
-# "How many people will buy" states no number, so it is a claim only next to one: a percentage, a size or a ratio in
-# its sentence, or a plainer amount given as the answer ("... will buy: half of them", "4.71, which is how many ...").
+# "How many people will buy" states no number, yet a summary has no business answering it. So it counts as a claim
+# unless its sentence, or the one that answers it, denies it, calls it open or sends the reader to real buyers
+# (_NOT_SAID), and no percentage, size or ratio follows. A true sentence this misses costs one more writer call.
 _HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
 _FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
                      rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b{_NO_SHARE}", re.I)
-# An amount given as the answer. A share is one after almost any words ("in this run, more than half") but not after
-# advice ("show each page to half of them") or a denial; "most", "all" and a plain number are one only after _LEAD's
-# words, since "price mattered most" is no answer.
-_PART = (rf"(?:(?:{_NUMBER}|an?)[\s-](?:(?:full|good)\s+)?(?:half|thirds?|quarters?|fifths?|tenths?)|half|"
-         r"(?:(?:a|the)\s+)?(?:[\w-]+\s+)?majority|(?:a|the)\s+(?:large|big|good|fair|small|lion's)\s+share|"
-         r"the\s+bulk|hundreds|dozens|tens\s+of\s+thousands)")
-_ALL = rf"(?:every(?:\s+(?:single\s+)?one|one\s+we\s+asked|body)|{_QUANT})"
-_COUNT = rf"{_NUMBER}(?:\s+(?:hundred|thousand|million|dozen)\b)?"
-_ANY_LEAD = (r"(?:(?!(?:show(?:ing)?|send(?:ing)?|giv(?:e|ing)|ask(?:ing)?|split|pick|try|invite|needs?|gets?|let|"
-             r"(?:test|run)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
-_LEAD = (r"(?:(?!that\s+is\s+all\b)(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
-         r"around|roughly|nearly|almost|virtually|practically|over|under|well|only|just|likely|probably|perhaps|maybe|"
-         r"expect|think|say|says|shows|suggests?|found|at\s+least|at\s+most|up\s+to|close\s+to|"
-         r"(?:more|less|fewer)\s+than|as\s+(?:many|few|much)\s+as|(?:in\s+)?(?:the|our|this)\s+(?:best\s+)?"
-         r"(?:answer|guess|estimate|scores?|numbers?|run|test)),?\s+)*")
-_OF = r"(?:\s+of)?(?:\s+(?:all|the|these|those|your|our|real|small|new))*"
-# Whose share it is: "small firms", "of the market", "of freelancers", but not "of the question".
-_WHOSE = rf"(?:\s+of)?(?:\s+[\w'-]+){{0,2}}\s+(?:{_WHO}|owners?|market)"
-_OF_ANY = (r"\s+of(?!\s+(?:(?:the|our|your)\s+)?(?:that|this|it|them|all|what|question|answer|story|picture|puzzle|"
-           r"problem|point|work|job|risk|time)\b)(?:\s+[\w'-]+){1,3}?")
-_WILL = r"(?:\s+(?:will|would|do|sa(?:y|id|ying)\s+yes))?"
-_END = r"(?:(?<!half)\s+(?:a|per|each)\s+(?:day|week|month|year))?(?:\s*(?:[.,;:!?)\u2014\u2013]|$)|\s+-)"
-_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,.!?(\u2014\u2013=]|\s-+|\b(?:is|are)\b)\s*)+"
-                     rf"(?:(?:{_ANY_LEAD}{_PART}|{_LEAD}{_ALL})(?:(?:{_OF_ANY}|{_WILL}){_END}|"
-                     rf"{_WHOSE}(?:{_END}|\s+(?:with|in|like|who|that|we|to|will|would)\b))|"
-                     rf"{_LEAD}{_COUNT}{_OF}(?:\s+{_WHO})?{_END})", re.I)
-# The amount comes first: "Half of them: that is how many ...", "Two-thirds is how many ...".
-_THAT_IS = (r"\s*(?:[,:;\u2014\u2013]|\s-+)\s*(?:(?:so|and)\s+)?(?:that|this|which|it)"
-            r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|'s)")
-_ANSWERED = re.compile(rf"(?:(?:^|[.,:;!?(\u2014\u2013]|\s-+)\s*{_LEAD}(?:(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})?|"
-                       rf"(?!one\b){_COUNT}(?:{_OF}\s+{_WHO})?)(?:\s+(?:is|are)|{_WILL}{_THAT_IS})|"
-                       rf"(?:\b(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})|\b{_COUNT}{_OF}\s+{_WHO}|"
-                       rf"\d[^.,:;\u2014\u2013]{{0,40}}){_WILL}{_THAT_IS})\s+(?:\w+\s+)?$", re.I)
-# A question is read with what follows it, and a sentence that is only an amount ("It is half.") with what came before.
-_SENTENCES = re.compile(rf"(?<=[.!])\s+(?!{_LEAD}(?:{_PART}|{_ALL}|{_COUNT}){_OF}(?:\s+{_WHO})?{_WILL}\s*[.!])", re.I)
+_DO = (r"(?:ask|check|charge|collect|compare|count(?!\s+on\b)|find\s+out|interview|learn|look|measure|note|"
+       r"offer|put|record|run|see|sell|send|show|take|test|track|try|watch|write\s+down)")
+_NOT_SAID = re.compile(
+    r"\b(?:not|cannot|no|none|neither|nor|never|\w+n't)\b(?!\s+(?:a\s+)?(?:doubt|question|secret|mystery|surprise|just|"
+    r"only|merely|all|every\w*|less|fewer|more|under|below|few)\b)|"
+    r"\b(?:nothing|unknown|unclear|untested|open|rather\s+than|instead\s+of|without|until|separate|depends?|"
+    r"(?:a|any)\s+guess|(?:question|matter)s?(?=\s+(?:is|remains?|for|that|to|of)\b|\s*[:.,;]|$)|"
+    r"what\s+matters|a\s+ranking|"
+    r"real(?:-world)?\s+(?:\w+\s+)?(?:tests?|sales|orders?|money)|pre-?orders?|"
+    r"only\s+(?:real\s+)?(?:buyers|customers|sales))\b|"
+    rf"(?:^|[.,;:!?]\s*|\b(?:and|then|to|should|must|can|could|next|first|so)\s+){_DO}\b", re.I)
 
 
 def _denied(before: str) -> bool:
@@ -148,17 +125,19 @@ def _denied(before: str) -> bool:
 
 
 def _counts(text: str) -> list[str]:
-    """Spans that say how many people will buy and also state the number or the share."""
+    """Spans that speak of how many people will buy as something the report knows."""
     found = []
     text = re.sub(r"\s*\[C\d+\]|[*_\"\u201c\u201d]+", "", _LIST_MARKER.sub("", text)).replace("\u2019", "'")
-    for said in _SENTENCES.split(text):
-        figure = _FIGURE.search(said)
+    for said in re.split(r"(?<=[.!])\s+", text):  # a question stays with the sentence that answers it
+        figure = next((f for f in _FIGURE.finditer(said) if not _denied(said[:f.start()])), None)
         for m in _HOW_MANY.finditer(said):
-            before = max(0, m.start() - 100)  # room enough for an answer that comes first
-            n = _ANSWER.match(said, m.end()) or _ANSWERED.search(said, before, m.start()) or figure
-            if n and not (_denied(said[:m.start()]) or _denied(said[:n.start()]) or _NEG.search(m[0])
-                          or re.search(r"persona|simulat", m[0], re.I)):
-                found.append(said[min(m.start(), n.start()):max(m.end(), n.end())])
+            if re.search(r"persona|simulat", m[0], re.I):
+                continue
+            rest = said[:m.start()] + "\u2026" + said[m.end():]
+            if figure is None and _NOT_SAID.search(rest):
+                continue
+            ends = (m.start(), m.end(), *(figure.span() if figure else ()))
+            found.append(said[min(ends):max(ends)])
     return found
 
 
@@ -171,6 +150,8 @@ def absolute_claims(text: str) -> list[str]:
         for m in _SHARE.finditer(sentence):
             span = m.group(0)
             if re.search(r"persona|simulat", span, re.I) or _denied(sentence[:m.start()]) or _NEG.search(span):
+                continue
+            if _X_IN_Y.match(span) and not re.search(rf"\b{_NUMBER}\b", span, re.I):
                 continue
             found.append(span)
         found += [m.group(0) for m in _MONEY.finditer(sentence)]
