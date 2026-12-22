@@ -1,8 +1,9 @@
-"""Files that have to survive a full disk, a crash and a second run at the same time: the recording of paid replies and
-the sealed test's ledger."""
+"""Files that have to survive a full disk, a crash and a second run at the same time: the recording of paid replies,
+the sealed test's ledger and a backtest's results."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import os
 import threading
@@ -38,6 +39,48 @@ def append(fd: int, data: bytes) -> None:
         raise
 
 
+def sync_folder(folder: Path) -> None:
+    """Waits until the disk has the folder's list of names, so a file made or renamed in it is still there after a power
+    cut. Some network drives cannot be asked; an error that says the disk is full or broken is raised."""
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno in (errno.EIO, errno.ENOSPC, errno.EDQUOT):
+            raise
+    finally:
+        os.close(fd)
+
+
+class Together:
+    """Files that come to be in a folder all together. Each is written under a temporary name first, and only when the
+    disk has every one are they given their names. After an error, remove() takes away what write() left."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self._made: list[Path] = []
+
+    def write(self, files: dict[str, bytes]) -> None:
+        parts = {name: self.folder / f".{name}.part" for name in files}
+        for name, data in files.items():
+            self._made.append(parts[name])
+            with parts[name].open("wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+        for name, part in parts.items():
+            self._made.append(self.folder / name)
+            os.replace(part, self.folder / name)
+        sync_folder(self.folder)
+        sync_folder(self.folder.parent)
+
+    def remove(self) -> None:
+        for path in self._made:
+            path.unlink(missing_ok=True)
+        if self._made:
+            sync_folder(self.folder)
+
+
 class Held:
     """A file no other process may hold now. `lock` keeps this process to one writer at a time."""
 
@@ -47,6 +90,8 @@ class Held:
         self.lock = threading.Lock()
         self.new = not os.path.exists(path)
         self.fd = self._open()
+        if self.new:
+            sync_folder(Path(path).parent)
 
     def _open(self) -> int:
         while True:
