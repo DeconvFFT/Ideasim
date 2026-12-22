@@ -78,14 +78,29 @@ def make_backend(spec: str, spend_ok: bool = False):
 @contextlib.contextmanager
 def recording_held(spec: str, spend_ok: bool = False):
     """Holds the file of --backend record:<file> for as long as a command or script runs, so that no second run adds to
-    it meanwhile. Taken before anything else, so a run that has to wait has made no folder and asked nothing. Any other
-    backend adds to no file."""
+    it meanwhile. Taken before anything else, so a run that has to wait has made no folder and asked nothing. However
+    the command ends, it then says what the file's replies have cost over every command that added to it: a cap counts
+    one command. Any other backend adds to no file."""
     if spec.startswith("record:"):
         check_spend(spec, spend_ok)
-        with g.RecordedBackend(Path(spec.split(":", 1)[1])).hold():
-            yield
+        recording = g.RecordedBackend(Path(spec.split(":", 1)[1]))
+        with recording.hold():
+            try:
+                yield
+            finally:
+                with contextlib.suppress(g.RecordingError), recording.hold():  # it reads what was added meanwhile
+                    say_paid(recording)
     else:
         yield
+
+
+def say_paid(recording: g.RecordedBackend) -> None:
+    n, usd, unknown = recording.paid()
+    if n:
+        print(f"the recording {recording.path} holds {n} paid repl{'y' if n == 1 else 'ies'}, ${float(usd):.4f} in "
+              "all, at the list prices a cap counts with"
+              + (f"; {unknown} of them have no known price and are not in that sum" if unknown else ""),
+              file=sys.stderr)
 
 
 def backend_label(spec: str, local: bool) -> str:
@@ -506,11 +521,11 @@ def build_parser() -> argparse.ArgumentParser:
     be = bs.add_parser("evaluate", help="score one split: the swarm against the single call, the base rate and "
                                         "random; the sealed test scores once")
     be.add_argument("set_dir")
-    common(be)  # --budget-usd caps each swarm run; --budget-usd-total caps the whole backtest
+    common(be)  # --budget-usd caps each swarm run; --budget-usd-total caps the command
     be.add_argument("--split", choices=["dev", "validation", "test"], default="validation")
     be.add_argument("--budget-usd-total", type=float, default=100.0,
-                    help="cap on the money the whole backtest spends (default 100); a reply replayed from a recording "
-                         "costs nothing")
+                    help="cap on what this command alone spends (default 100): the next one starts again at 0, also on "
+                         "the same recording. A reply replayed from a recording costs nothing")
     be.add_argument("--predictors", type=_names, default=("hybrid", "all_opus", "single_call", "base_rate", "random"),
                     help="comma list; the gate reads hybrid, single_call and base_rate; all_opus is the cost "
                          "comparison (the dearest predictor)")

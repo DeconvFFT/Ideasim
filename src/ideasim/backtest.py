@@ -618,7 +618,8 @@ class Ledger:
 # ---------------------------------------------------------------- spend across many gateways
 
 class _Spend:
-    """One dollar cap across every gateway the backtest opens; each gateway also keeps its own per-run cap.
+    """One dollar cap across every gateway one command opens; each gateway also keeps its own per-run cap. What earlier
+    commands paid for is not in it (RecordedBackend.paid).
 
     The backend is wrapped so every call, from any gateway, is checked against the shared total before it is made,
     the same way a Gateway checks its own cap: refuse once the total is spent, or when the last call of the same role
@@ -630,8 +631,9 @@ class _Spend:
     swarm on that. A failed call was started, so it counts. `failures` is shared by every gateway: an outage stops the
     backtest, not one item after another."""
 
-    def __init__(self, total_usd: float):
+    def __init__(self, total_usd: float, flag: str = "--budget-usd-total"):
         self.total = total_usd
+        self.flag = flag
         self.failures = gw_mod.Failures()
         self._spent = 0.0
         self._last: dict[tuple[str, str], float] = {}
@@ -649,7 +651,8 @@ class _Spend:
                 last = self._last.get(key, 0.0)
                 if not held(req) and (self._spent >= self.total or self._spent + last > self.total + 1e-12):
                     raise gw_mod.BudgetExceeded(f"backtest budget ${self.total:.2f} spent or would be exceeded "
-                                                f"(spent ${self._spent:.4f})")
+                                                f"(spent ${self._spent:.4f}). The cap, {self.flag}, is on what this "
+                                                "command alone spends: the next one starts again at $0")
             try:
                 reply = backend(req)
                 if reply.replayed:
@@ -828,7 +831,7 @@ def leakage_probe(items, backend, models=None, log_dir: Path | None = None, budg
     """Ask each model (role leak_probe, pinned per model through the gateway) whether it knows each outcome."""
     models = tuple(models or default_probe_models())
     log = Path(log_dir) / "leakage_probe.cost.jsonl" if log_dir else None
-    gws = {m: _Spend(budget_usd).gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
+    gws = {m: _Spend(budget_usd, "--budget-usd").gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
     with _held(backend):
         return _probe(items, gws)
 

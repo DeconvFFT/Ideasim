@@ -517,6 +517,7 @@ class RecordedBackend:
         whole = data.rfind(b"\n") + 1
         rows = [self._row(line, n) for n, line in enumerate(data[:whole].split(b"\n"), 1) if line.strip()]
         self._rows: dict[str, dict] = {row["key"]: row for row in rows}
+        self._paid = rows  # every line, also one that a later reply to the same request replaced
         self._size, self._whole = len(data), whole
 
     def _row(self, line: bytes, n: int) -> dict:
@@ -569,7 +570,19 @@ class RecordedBackend:
                 self._size = self._whole
             disk.append(held.fd, line)
             self._rows[row["key"]] = row
+            self._paid.append(row)
             self._size = self._whole = self._size + len(line)
+
+    def paid(self) -> tuple[int, Fraction, int]:
+        """How many paid replies the file holds, what they cost in USD at the prices a cap counts with (price), and how
+        many of them are left out of that because their model has no known price."""
+        usd, unknown = Fraction(0), 0
+        for row in self._paid:
+            try:
+                usd += price(row.get("model"), billing_classes(self._reply(row)))
+            except (KeyError, CallFailed):
+                unknown += 1
+        return len(self._paid), usd, unknown
 
     def holds(self, req: Request) -> bool:
         """Whether this request would be answered from the recording, which costs nothing."""
@@ -607,7 +620,10 @@ class RecordedBackend:
 
     def replay(self, req: Request) -> Reply:
         """The reply held for a request that holds() says is held."""
-        row = self._rows[req.key()]
+        return self._reply(self._rows[req.key()])
+
+    @staticmethod
+    def _reply(row: dict) -> Reply:
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
                      row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
@@ -871,9 +887,10 @@ class Gateway:
     def _check_budget(self, role: str) -> None:
         est_usd, est_tok = self._last_cost.get(role, (0.0, 0))
         if self.spent_usd >= self.budget.usd:
-            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} spent")
+            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} spent (the cap is --budget-usd)")
         if self.spent_usd + est_usd > self.budget.usd + 1e-12:
-            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} would be exceeded (spent ${self.spent_usd:.4f})")
+            raise BudgetExceeded(f"budget ${self.budget.usd:.2f} would be exceeded (spent ${self.spent_usd:.4f}; the "
+                                 "cap is --budget-usd)")
         if self.budget.tokens is not None and self.spent_tokens + est_tok > self.budget.tokens:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
