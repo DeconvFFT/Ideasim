@@ -45,7 +45,7 @@ Before you rely on what a skill does, read its SKILL.md. The one-line summaries 
 | A big, foggy effort too large for one session | **wayfinder** (U) | U |
 | Work that fits no playbook, or runs while the owner is away | **figure-it-out** (P), inside **poteto-mode** (P) | P |
 | Two fixes on the same premise both failed | **principle-attack-the-premise** (P) | P |
-| Before saying done | Verify command in `CLAUDE.md`, then **principle-prove-it-works** (P) | R, P |
+| Before saying done | **self-check** (R) for the size of the check. Code: Verify command in `CLAUDE.md`, then **principle-prove-it-works** (P). Pages, charts, documents and messages: its fresh reviewer | R, P |
 | You changed UI (a page, component, stylesheet, Streamlit or HTML view, or UI copy), you're about to say UI work is done, or you're reviewing a UI PR | **ui-smells** (R): scan, fresh-eyes audit against the smell guide, fix by deleting. Its hook already flags smells in each UI file you edit | R |
 | Incoming issues or bug reports to sort | **triage** (U) | U |
 | A step only a human can take (credentials, dashboards, secrets) | **wizard** (M) | M |
@@ -98,6 +98,7 @@ Ask the owner only for decisions only they can make and for the actions `CLAUDE.
 
 ## Repo skills
 
+- `self-check` (M): Check your own work before you hand it over, sized to what it is. `ambition-verify` and the Verify command still set the minimum for code.
 - `ambition-verify` (M): How to aim high and prove it in this repo.
 - `session-playbook` (M): Saumya's operating playbook for every Claude session.
 - `vocabulary-board` (M): Create a standalone interactive image grid that teaches the vocabulary of a specific task, plus a glossary file agents can reuse.
