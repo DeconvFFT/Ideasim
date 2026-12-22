@@ -533,7 +533,7 @@ def build_parser() -> argparse.ArgumentParser:
     be.add_argument("--reask-unusable", action="store_true",
                     help="with --backend record:<file>, ask once more for a recorded reply that could not be used (a "
                          "plan that does not hold together, a single call with no number, a persona's reply that was "
-                         "cut off, refused, empty or not JSON); the rest is replayed")
+                         "cut off, refused, empty, not JSON or no answer); the rest is replayed")
     be.add_argument("--seed", type=int, default=0)
     be.add_argument("--per-segment", type=int, default=4)
     be.add_argument("--no-controls", action="store_true")

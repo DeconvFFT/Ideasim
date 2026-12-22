@@ -34,3 +34,12 @@ ledger of the scratch set:
 
 first line of its results:
 Sealed-test scoring: attempt 1, ledger head `6681073d235a3862` after it opened. Keep a copy of SEALED_LEDGER.jsonl with the set: cutting lines off its end is not detectable from the set alone, and this head hash is the record of what it held.
+
+Rehearsed again the same day on f752e06, after the recording and sealed-test code changed, on a new scratch copy with the
+commands of crates-frame.md, section 12, as written there (canary cap $1):
+  freeze      dev 28, validation 28, test 84                                                             exit 0
+  canary      stopped at $0.9376 with 8 items; 8 planner, 320 worker, 8 writer calls                     exit 3
+  the rest    28 baseline, 48 planner, 1920 worker, 47 writer                                            exit 0
+  canary + the rest = 56 planner and 2240 worker calls again: each reply was paid for once
+  sealed      84 baseline, 84 planner, 3360 worker, 76 writer; one attempt opened and scored             exit 0
+Each command now also prints what its recording has cost in all, the leak probe's $3.16 included.

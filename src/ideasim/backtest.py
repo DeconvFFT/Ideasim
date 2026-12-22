@@ -712,7 +712,7 @@ class _Reask:
         """Whether the next call for this request goes to the model although the recording holds a reply."""
         key = req.key()
         return key in self._again or (req.role == "worker" and key not in self._answered and self.recording.holds(req)
-                                      and gw_mod.json_incident(self.recording.replay(req)) is not None)
+                                      and gw_mod.json_incident(self.recording.replay(req), req.needs) is not None)
 
     def holds(self, req: gw_mod.Request) -> bool:
         return self.recording.holds(req) and not self._due(req)
@@ -1648,8 +1648,9 @@ def _items_short(rows: list[dict]) -> dict:
 
 
 # A prediction fails when more than 1 in this many of the persona replies its score is made of could not be used: cut
-# off, refused, empty or not JSON. Fixed on 2026-12-22, before any real backtest call was made, so it was not chosen by
-# looking at results. The real runs until then had about 1 such reply in 5,000.
+# off, refused, empty, not JSON, or without an answer to the purchase question. Fixed on 2026-12-22, before any real
+# backtest call was made, so it was not chosen by looking at results. The real runs until then had about 1 such reply in
+# 5,000.
 UNUSABLE_ONE_IN = 10
 
 
@@ -1694,7 +1695,7 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
             row.update(run_id=res.run_id, persona_replies=asked, persona_replies_unusable=bad)
             if too_many_unusable(bad, asked):
                 row.update(ok=False, error=f"{bad} of {asked} persona replies could not be used (cut off, refused, "
-                                           f"empty or not JSON), more than 1 in {UNUSABLE_ONE_IN}")
+                                           f"empty, not JSON or no answer), more than 1 in {UNUSABLE_ONE_IN}")
                 return row, gw
             c = res.report.get("controls", {})
             row.update(score=r6(max(a["mean"] for a in res.report["arms"])),
@@ -2294,7 +2295,8 @@ def render_md(m: dict) -> str:
                      + ", ".join(f"{k} {v:.2f}" for k, v in c["by_control"].items()) + ".")
     L += ["", "## Who was asked (swarm runs, the dev split's too)", ""]
     L += [f"- {name}: {_who_was_asked(s)}" for name, s in m["segments"].items()]
-    L += ["", "Persona replies that could not be used (cut off, refused, empty or not JSON). A prediction fails when "
+    L += ["", "Persona replies that could not be used (cut off, refused, empty, not JSON or without an "
+          "answer to the purchase question). A prediction fails when "
           f"that is more than 1 in {UNUSABLE_ONE_IN}.", ""]
     L += [f"- {name}: {_unusable_replies(s)}" for name, s in m["persona_replies"].items()]
     lk = m["leakage"]

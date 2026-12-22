@@ -357,6 +357,7 @@ class Request:
     effort: str | None = None  # None: the backend's own default
     seed: int = 0  # the run's seed: runs with other seeds are other samples, even of a request that reads no seed
     draw: int = 0  # the k-th repeat of the same request within one run, which must be a new sample
+    needs: str | None = None  # the key of the JSON reply that must hold an answer (json_incident); not part of key()
 
     def key(self) -> str:
         """What a recorded reply is replayed for. max_tokens is a backstop and not part of it; effort changes the
@@ -444,15 +445,23 @@ def incident(reply: Reply) -> str | None:
     return None
 
 
-def json_incident(reply: Reply) -> str | None:
-    """incident, for a reply that was asked for as JSON (a persona's): "not_json" too, when no parser can read it. It
-    judges the shape alone, never what the reply says, and finds what a run counts (run.Context.ask)."""
+def no_answer(answers: dict, key: str) -> bool:
+    """Whether a JSON reply leaves this key out, null or blank."""
+    return answers.get(key) is None or not str(answers[key]).strip()
+
+
+def json_incident(reply: Reply, needs: str | None = None) -> str | None:
+    """incident, for a reply that was asked for as JSON (a persona's): "not_json" too, when no parser can read it, and
+    "no_answer", when the key it needs holds none. It judges the shape alone, never what the reply says, and finds
+    what a run counts (run.Context.ask)."""
     kind = incident(reply)
     if kind is None:
         try:
-            reply_json(reply.text)
+            answers = reply_json(reply.text)
         except ValueError:
-            kind = "not_json"
+            return "not_json"
+        if needs and no_answer(answers, needs):
+            kind = "no_answer"
     return kind
 
 
@@ -895,19 +904,20 @@ class Gateway:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
+             strict: bool = False, seed: int = 0, draw: int = 0, needs: str | None = None) -> ReplyText:
         """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart.
         max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
         prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
         strict: a reply that is cut off, refused or empty raises GatewayError naming why (after it is billed and
         logged), for a caller that cannot go on without it; otherwise it is only counted (incidents).
+        needs: the key of a JSON reply its caller cannot use it without. A recording may ask again when it is missing.
         A call that fails raises CallFailed, also after it is billed and logged, or RepeatedFailures when it is the
         one that stops the run."""
         model = self.model_for(role)
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
-                      seed=seed, draw=draw)
+                      seed=seed, draw=draw, needs=needs)
         reply, kind = self._send(self.backend, req, role, run_id)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
@@ -1387,7 +1397,7 @@ class RoutedGateway(Gateway):
         return [*super()._tallies(role, model), self._by_model.setdefault((role, model), _tally())]
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
+             strict: bool = False, seed: int = 0, draw: int = 0, needs: str | None = None) -> ReplyText:
         # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
@@ -1403,7 +1413,7 @@ class RoutedGateway(Gateway):
             withheld = a + b
         req = Request(role=role, model=model, prompt=prompt, system=system,
                       max_tokens=max_tokens or self.max_tokens_for(role), effort=self.effort_for(role, model),
-                      seed=seed, draw=draw)
+                      seed=seed, draw=draw, needs=needs)
         extra: dict = {"local": local}
         if local:
             extra["endpoint"] = backend.endpoint

@@ -293,8 +293,9 @@ Round two:
   Opening an attempt first deletes what an earlier one left there, so that a forced re-score that is stopped cannot
   clear an earlier attempt that left results.
 - **Unusable persona replies** (2026-12-22): a prediction with more than 1 in 10 (`UNUSABLE_ONE_IN`) of its persona
-  replies refused, cut off, empty or not JSON is a failed one, so the sealed test stays closed for it. Fixed before any
-  real backtest call; the real runs until then had about 1 in 5,000.
+  replies refused, cut off, empty, not JSON or without an answer to the purchase question is a failed one, so the
+  sealed test stays closed for it. Fixed before any real backtest call; the real runs until then had about 1 in 5,000
+  (of 11,072 purchase answers kept from them, 1 was blank).
 - **One paired test for validation and gate**, so the p in the report is the p the gate reads. The gate level
   differs: 0.06 against SPEC's 0.1 for validation.
 - **Budget**: one shared cap for one command, checked before every call; the next command starts again at $0. A command

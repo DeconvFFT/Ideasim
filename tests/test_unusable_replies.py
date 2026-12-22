@@ -19,6 +19,9 @@ UNUSABLE = {  # what comes back, and the kind the run's own report counts it as
     "empty": g.Reply(" \n", 100, 0, "end_turn"),
     "not JSON": g.Reply("I would buy it.", 100, 10, "end_turn"),
     "nested too deep": g.Reply('{"a": ' + "[" * 200 + "]" * 200 + "}", 100, 10, "end_turn"),
+    "no answer to the purchase question": g.Reply('{"q_objection": "The price."}', 100, 10, "end_turn"),
+    "a blank answer to it": g.Reply('{"q_intent": " ", "q_objection": "The price."}', 100, 10, "end_turn"),
+    "null for it": g.Reply('{"q_intent": null, "q_objection": "The price."}', 100, 10, "end_turn"),
 }
 PANEL = ("--per-segment", "16")  # these items reach one segment, so 16 personas each
 

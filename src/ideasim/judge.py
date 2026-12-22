@@ -58,6 +58,20 @@ def _nums(text: str) -> list[str]:
     return NUM.findall(text)
 
 
+_NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
+           r"(?:a\s+)?(?:dozen|hundred|thousand|million)|(?:thir|four|fif|six|seven|eigh|nine)teen|"
+           r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
+# "ten people in two cities", "five calls in two short weeks": places and times, not people
+_NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?|cities|towns|countries|places|"
+             r"markets|languages|segments|groups|pages|tests|surveys|rounds|steps|stages|ways)\b)")
+# What after an offer's name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million
+# people", "GlowKit 3 in five people". Never "in one": "Put GlowKit 3 in one test."
+_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|dozen|hundred|thousand|million|billion|"
+                   r"trillion)\b)|\s+(?:in|out\s+of)\s+(?:(?:every|each|any|the|about|around|roughly|nearly|almost|"
+                   r"just|only)\s+){0,2}(?!(?:one|1)\b(?!\s+(?:hundred|thousand|million)\b))"
+                   rf"{_NUMBER}\b{_NO_SHARE}")
+
+
 def _without_names(text: str, names: list[str]) -> str:
     """The text with "offer" for each of these offer names, whatever its case, hyphens or spaces, so that the 30 in
     "30-day trial" is not read as a figure. The same digits anywhere else stay."""
@@ -69,89 +83,35 @@ def _without_names(text: str, names: list[str]) -> str:
 
 
 # Absolute claims about real people or market size, with or without digits. SPEC 3: never "73% of people will buy".
-_NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-\w+)?|"
-           r"(?:a\s+)?(?:dozen|hundred|thousand|million)|(?:thir|four|fif|six|seven|eigh|nine)teen|"
-           r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
-# The second number of a share ("in five", "out of every ten"); never "one": "two offers in one test" is no share.
-_IN_N = (r"(?:in|out\s+of)\s+(?:(?:every|each|any|the|our|some|about|around|approximately|roughly|nearly|almost|"
-         r"just|only|perhaps|maybe|over|under|at\s+(?:least|most)|(?:more|less|fewer)\s+than)\s+){0,2}"
-         rf"(?!(?:one|1)\b(?!\s+(?:hundred|thousand|million)\b)){_NUMBER}")
-# "one in five", "3 out of 10", "a few in ten", "nine shop owners in ten"
-_RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER}\b)[\w'\u2019-]+){{0,4}}?"
-          rf"\s+{_IN_N}")
+# "How many people will buy" is on the list, though it states no number: a summary has no business answering it, and
+# every looser rule tried on 2026-12-22 let answers through (open-items C34). A summary may still say that it does not
+# show how many people will buy. A true sentence blocked here costs one more writer call.
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
-          rf"(?:one|two|three)[\s-](?:thirds?|quarters?)|every(?:one)?|all|many\s+thousands|thousands|"
-          rf"millions|{_RATIO}|\w+\s+(?:in|out\s+of)\s+\w+)")
-_WILL_BUY = (r"(?:\s+[\w-]+){0,3}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
-             r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|(?<!\bthe\s)order|try)\b")
-_X_IN_Y = re.compile(r"\w+\s+(?:in|out\s+of)\s", re.I)  # a share only with a number in it, not "a change in wording"
-_SHARE = re.compile(rf"\b{_QUANT}(?:\s+of)?{_WILL_BUY}", re.I)
+          r"(?:one|two|three)[\s-](?:thirds?|quarters?)|every(?:one)?|all|many\s+thousands|thousands|millions|"
+          r"\w+\s+(?:in|out\s+of)\s+\w+|how\s+many)")
+_SHARE = re.compile(
+    rf"\b{_QUANT}(?:\s+of)?(?:\s+[\w-]+){{0,3}}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
+    r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b", re.I)
 _MONEY = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|bn|b|thousand|million|billion|trillion)\b|"
                     r"\b(?:million|billion|trillion)-dollar\b", re.I)
 _MARKET = re.compile(r"\b(?:market|TAM|SAM|SOM|addressable|opportunity)\b[^.]{0,60}?(?:\$\s?\d|\d[\d,.]*\s?"
                      r"(?:k|m|bn|b|thousand|million|billion|trillion)\b)", re.I)
 _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s+not|neither|nor)\b|n't\b", re.I)
 
-# "ten people in two cities", "five calls in two short weeks": places and times, not people
-_NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?|cities|towns|countries|places|"
-             r"markets|languages|segments|groups|pages|tests|surveys|rounds|steps|stages|ways)\b)")
-# What after an offer's name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million
-# people", "GlowKit 3 in five people".
-_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|dozen|hundred|thousand|million|billion|"
-                   rf"trillion)\b)|\s+{_IN_N}\b{_NO_SHARE}")
-# "How many people will buy" states no number, yet a summary has no business answering it. So it counts as a claim
-# unless its sentence, or the one that answers it, denies it, calls it open or sends the reader to real buyers
-# (_NOT_SAID), and no percentage, size or ratio follows. A true sentence this misses costs one more writer call.
-_HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
-_FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
-                     rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b{_NO_SHARE}", re.I)
-_DO = (r"(?:ask|check|charge|collect|compare|count(?!\s+on\b)|find\s+out|interview|learn|look|measure|note|"
-       r"offer|put|record|run|see|sell|send|show|take|test|track|try|watch|write\s+down)")
-_NOT_SAID = re.compile(
-    r"\b(?:not|cannot|no|none|neither|nor|never|\w+n't)\b(?!\s+(?:a\s+)?(?:doubt|question|secret|mystery|surprise|just|"
-    r"only|merely|all|every\w*|less|fewer|more|under|below|few)\b)|"
-    r"\b(?:nothing|unknown|unclear|untested|open|rather\s+than|instead\s+of|without|until|separate|depends?|"
-    r"(?:a|any)\s+guess|(?:question|matter)s?(?=\s+(?:is|remains?|for|that|to|of)\b|\s*[:.,;]|$)|"
-    r"what\s+matters|a\s+ranking|"
-    r"real(?:-world)?\s+(?:\w+\s+)?(?:tests?|sales|orders?|money)|pre-?orders?|"
-    r"only\s+(?:real\s+)?(?:buyers|customers|sales))\b|"
-    rf"(?:^|[.,;:!?]\s*|\b(?:and|then|to|should|must|can|could|next|first|so)\s+){_DO}\b", re.I)
-
-
-def _denied(before: str) -> bool:
-    """Whether the clause that ends here holds a negation (a comma, a semicolon or "but" ends a clause)."""
-    return bool(_NEG.search(re.split(r",|;|\bbut\b", before, flags=re.I)[-1]))
-
-
-def _counts(text: str) -> list[str]:
-    """Spans that speak of how many people will buy as something the report knows."""
-    found = []
-    text = re.sub(r"\s*\[C\d+\]|[*_\"\u201c\u201d]+", "", _LIST_MARKER.sub("", text)).replace("\u2019", "'")
-    for said in re.split(r"(?<=[.!])\s+", text):  # a question stays with the sentence that answers it
-        figure = next((f for f in _FIGURE.finditer(said) if not _denied(said[:f.start()])), None)
-        for m in _HOW_MANY.finditer(said):
-            if re.search(r"persona|simulat", m[0], re.I):
-                continue
-            rest = said[:m.start()] + "\u2026" + said[m.end():]
-            if figure is None and _NOT_SAID.search(rest):
-                continue
-            ends = (m.start(), m.end(), *(figure.span() if figure else ()))
-            found.append(said[min(ends):max(ends)])
-    return found
-
 
 def absolute_claims(text: str) -> list[str]:
     """Spans that claim what share or number of real people will act, or a market size. A negation earlier in the
     same clause (a comma or "but" ends the clause) exempts a share claim; statements about the simulated personas
     are exempt too. Money amounts with a magnitude are never exempt."""
-    found = _counts(text)
+    found = []
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         for m in _SHARE.finditer(sentence):
             span = m.group(0)
-            if re.search(r"persona|simulat", span, re.I) or _denied(sentence[:m.start()]) or _NEG.search(span):
+            if re.search(r"persona|simulat", span, re.I):
                 continue
-            if _X_IN_Y.match(span) and not re.search(rf"\b{_NUMBER}\b", span, re.I):
+            clause = re.split(r",|;|\bbut\b", sentence[:m.start()], flags=re.I)[-1]
+            if _NEG.search(clause) or _NEG.search(span):
                 continue
             found.append(span)
         found += [m.group(0) for m in _MONEY.finditer(sentence)]

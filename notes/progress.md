@@ -309,3 +309,15 @@
   proposed, the owner's call). Real cost: about $0.15 an item without the self-checks, which give the same
   predictions, so about $21 for all 140 (crates-frame.md, section 12). Nothing was spent and the real set is not
   frozen. Gate: 1,695 passed, exit 0 (`notes/evidence/2026-12-21-backtest-rehearsal.txt`).
+- 2026-12-22, readiness round for the paid backtest. Outside reviews of the 2026-12-21 state found faults that would have
+  cost money or the one sealed test; all are fixed on this branch, each with a test that failed first. Spending needs
+  `--spend-ok`; a paid reply survives a full disk or a stop; the sealed test opens once; the panel is one table of
+  20,000 rows; a persona reply with no answer to the purchase question counts as unusable (64cd8a0; 1 of 11,072 real
+  answers so far). The writer now gets one rewrite when code blocks its summary. The looser market-claim wording that
+  came with it was taken back after three rounds (C34): the strict one stands. The two merges were each green on their
+  own branch and left three tests red together (a budget message one side had reworded), so the suite runs on the
+  merge, not on the branches. Rehearsed twice end to end (`notes/evidence/2026-12-22-real-run-dress-rehearsal.txt`).
+  Figures for the owner's choice: with 28/28/84 items a true AUROC of 0.84 passes both sealed comparisons about 7 to 9
+  times in 10, one of 0.77 about 1 in 3; dev and validation cost $6 to $16 without self-checks. The real set is not
+  frozen and no real backtest call was made. Gate and audit: `notes/evidence/2026-12-22-gate.txt`,
+  `notes/evidence/2026-12-22-north-star-audit.txt`.

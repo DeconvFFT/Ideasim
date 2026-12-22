@@ -13,3 +13,8 @@ Each one names the check that now stops it.
   five items" option, and it asks the leak probe again unless the recording starts from the probe's own. Rehearse the
   exact commands first, on a copy of the real set with a stand-in for the `claude` program
   (`notes/evidence/2026-12-22-real-run-dress-rehearsal.txt`).
+- **2026-12-22: three rounds of word rules made a check looser and longer, not better.** A reviewer showed the judge
+  blocking true sentences; each looser rule passed its own tests and a fresh reader then found false ones it let
+  through. The strict rule had blocked none of the real summaries. Before loosening a check, count what it costs on
+  real output, and make a wrong block cheap first (here: one rewrite). `tests/test_judge_true_summaries.py` now holds
+  every false sentence the looser rules let through.

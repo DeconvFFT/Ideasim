@@ -19,7 +19,7 @@ from . import idea as idea_mod
 from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
-from .gateway import Gateway, GatewayError, one_line, printable
+from .gateway import Gateway, GatewayError, no_answer, one_line, printable
 from . import ssr
 
 VERSION = "ideasim-0.1"
@@ -157,10 +157,12 @@ class Context:
 
         def one(job):
             p, k, sysmsg, prompt, draw = job
-            reply = self.gw.call("worker", prompt, system=sysmsg, run_id=self.run_id, seed=self.cfg.seed, draw=draw)
+            reply = self.gw.call("worker", prompt, system=sysmsg, run_id=self.run_id, seed=self.cfg.seed, draw=draw,
+                                 needs=self.intent_q)
             bad = reply.incident is not None
             try:
                 ans = plan_mod.extract_json(reply)
+                bad = bad or no_answer(ans, self.intent_q)  # what the score is made of
                 ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
             except plan_mod.PlanError:
                 bad = True
