@@ -79,8 +79,12 @@ _NUMBER = (r"(?:\d[\d,]*(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|ei
            r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)")
 _WHO = (r"(?:people|persons?|buyers?|customers?|clients?|consumers?|users?|shoppers?|visitors?|households?|adults?|"
         r"firms?|compan(?:y|ies)|business(?:es)?|them)")
-# "one in five", "3 out of 10", "a few in ten"
-_RATIO = rf"(?:{_NUMBER}|few|several)(?:\s+{_WHO})?\s+(?:in|out\s+of)\s+(?:every\s+)?{_NUMBER}"
+# The second number of a share ("in five", "out of every ten"); never "one": "two offers in one test" is no share.
+_IN_N = (r"(?:in|out\s+of)\s+(?:(?:every|each|any|the|about|around|roughly|nearly|almost|just|only)\s+){0,2}"
+         rf"(?!(?:one|1)\b(?!\s+(?:hundred|thousand|million)\b)){_NUMBER}")
+# "one in five", "3 out of 10", "a few in ten", "nine shop owners in ten"
+_RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER}\b)[\w'\u2019-]+){{0,4}}?"
+          rf"\s+{_IN_N}")
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
           rf"every(?:one)?|all|many\s+thousands|thousands|millions|{_RATIO})")
@@ -93,11 +97,14 @@ _MARKET = re.compile(r"\b(?:market|TAM|SAM|SOM|addressable|opportunity)\b[^.]{0,
                      r"(?:k|m|bn|b|thousand|million|billion|trillion)\b)", re.I)
 _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s+not|neither|nor)\b|n't\b", re.I)
 
+# "ten people in two cities", "five calls in two short weeks": places and times, not people
+_NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?|cities|towns|countries|places|"
+             r"markets|languages|segments|groups|pages|tests|surveys|rounds|steps|stages|ways)\b)")
 # "How many people will buy" states no number, so it is a claim only next to one: a percentage, a size or a ratio in
 # its sentence, or a plainer amount given as the answer ("... will buy: half of them", "4.71, which is how many ...").
 _HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
 _FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
-                     rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b", re.I)
+                     rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b{_NO_SHARE}", re.I)
 _OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real))*"
 _ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:[:,?(\u2014\u2013=-]|\b(?:is|are)\b)\s*"
                      r"(?:(?:and|or|so|it|that|this|is|are|about|around|roughly|nearly|almost|over|under|at\s+least|"

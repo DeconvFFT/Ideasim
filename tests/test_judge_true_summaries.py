@@ -126,3 +126,24 @@ def test_a_word_in_another_word_is_not_a_share(said):
 def test_a_number_in_another_number_is_still_a_share(share):
     (why,) = [w for w in _why(TWO, f"{share} customers would buy it.") if "absolute claim" in w]
     assert "customers would buy" in why
+
+
+@pytest.mark.parametrize("said", [
+    "Nine real people out of ten would sign up.", "Nine owners in ten would pay for self-serve.",
+    "Two small firms in five would pay for self-serve.", "Nine freelancers out of ten would sign up.",
+    "One in roughly four small firms would pay for self-serve.", "One in about five people will buy it.",
+    "Six people out of every ten would buy.", "Nine people like you in ten would sign up.",
+    "One in one hundred visitors would sign up.", "A handful in a hundred would pay.",
+    "Two personas said one owner in five would buy it.",
+])
+def test_a_share_with_other_words_between_its_numbers_is_still_a_share(said):
+    assert any("absolute claim" in why for why in _why(TWO, said))
+
+
+@pytest.mark.parametrize("said", [
+    "Run the two offers in one test to see how many people will buy.",
+    "Show both offers to ten people in two cities and count how many would pay.",
+    "Ask twenty people in two short surveys how many would pay.", "Two changes in one question would change the order.",
+])
+def test_a_number_of_things_in_a_number_of_places_is_not_a_share(said):
+    assert _why(TWO, said) == []
