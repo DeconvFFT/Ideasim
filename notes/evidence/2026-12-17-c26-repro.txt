@@ -1,0 +1,49 @@
+C26: judge.trace blocks a report whose finding has a negative interval bound (pre-existing; reproduced on 0752150)
+Made 2026-12-17 on the base commit 0752150, before the O23 line. Not fixed here: it gets its own change.
+
+What: claim C2 of a run whose gap is not clear reads "No clear difference between a and b (difference d, 95% CI -x to
+y)". judge._nums finds numbers without their sign ("0.02"), and judge._evidence_numbers gives a pairwise row's interval
+bounds only with their sign ("-0.02"); the difference alone also gets its absolute value. So "0.02" is "not in its
+evidence", judge.trace returns a reason, and the run is blocked. A mock run on the mid-scale idea at 15 personas
+(seed 3022, no bias) shows it end to end.
+
+How (from any folder; B is an empty scratch folder):
+  git -C <worktree> archive 0752150 src scripts fixtures tests/data | tar -x -C $B
+  cd $B && env OPENBLAS_NUM_THREADS=1 <worktree>/.venv/bin/python -I c26_repro.py $B
+The script asserts that ideasim is imported from $B/src.
+
+Output:
+code: $B/src/ideasim
+pairwise: [{'a': 'self-serve', 'b': 'done-for-you', 'diff': 0.3535, 'ci': [-0.0249, 0.732], 'p': 0.0385, 'clear': False}]
+claim C1: self-serve has the highest mean purchase intent of the offers tested (mean 3.21 on a 1-5 scale, 95% CI 2.97 to 3.44).
+claim C2: No clear difference between self-serve and done-for-you (difference 0.35, 95% CI -0.02 to 0.73).
+status: blocked
+judge: blocked ['claim C2 number 0.02 is not in its evidence']
+judge.trace(report): ['claim C2 number 0.02 is not in its evidence']
+
+---- c26_repro.py ----
+"""C26 repro: on the code under argv[1], one mock run whose gap is not clear (its 95% interval starts below 0),
+with the judge on. Prints the finding, the report's status and judge.trace's reasons."""
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "src"))
+import ideasim  # noqa: E402
+from ideasim import gateway as g, judge, run as run_mod, sim  # noqa: E402
+
+assert Path(ideasim.__file__).resolve().is_relative_to(root), ideasim.__file__
+print("code:", Path(ideasim.__file__).resolve().parent)
+with tempfile.TemporaryDirectory() as d:
+    cfg = run_mod.RunConfig(idea_path=root / "scripts/mock_ideas/mid-scale-bookkeeper.md", out_dir=Path(d),
+                            seed=3022, per_segment=5, controls=True, judge=True, max_workers=4,
+                            grounding_path=root / "fixtures/grounding/demo_population.csv",
+                            references_dir=root / "fixtures/reference")
+    rep = run_mod.run(cfg, g.Gateway(backend=sim.MockSim(sampling_noise=0.15), budget=g.Budget(usd=50.0))).report
+print("pairwise:", rep["pairwise"])
+for c in rep["claims"]:
+    print(f"claim {c['id']}: {c['text']}")
+print("status:", rep["status"])
+print("judge:", rep["judge"].get("status"), rep["judge"].get("reasons"))
+print("judge.trace(report):", judge.trace(rep))

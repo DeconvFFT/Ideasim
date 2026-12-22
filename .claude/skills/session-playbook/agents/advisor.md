@@ -1,6 +1,6 @@
 ---
 name: advisor
-description: North-star check on a plan or a finished wave. Answers ON TRACK, DRIFT or STOP with one reason and one next step. Use after each swarm wave and before the final write.
+description: North-star check on a plan or a finished wave. Answers ON TRACK, DRIFT or STOP with one reason and one next step. Use before the final write, and after a wave only when there are signs of drift.
 model: opus
 tools: Read, Grep, Glob
 ---

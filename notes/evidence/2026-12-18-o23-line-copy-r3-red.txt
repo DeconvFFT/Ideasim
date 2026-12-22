@@ -1,0 +1,291 @@
+O23 line, copy round 3: the red steps (2026-12-18; no model call, no spend).
+
+Each red step is the test commit's own tree (git archive of that commit into a scratch folder, so the code is the
+parent's: the test commits change tests only), run once with the worktree's .venv:
+  env OPENBLAS_NUM_THREADS=1 PYTHONPATH=<tree>/src:<tree>/scripts .venv/bin/python -m pytest -p no:cacheprovider \
+    --tb=line -rf tests/test_impact_copy.py tests/test_impact_moves.py tests/test_impact.py \
+    tests/test_report_impact.py tests/test_control_impact.py
+Every test file changed here is new on the O23 branch (none existed at 22ffaf6); tests/test_controls.py,
+tests/test_web.py and tests/test_web_nested_list.py are not touched by round 3.
+
+RED 1: e26e4b7's tests on 476bb43's code (round 2's code as committed): 229 failed, 102 passed, exit 1.
+By file (FAILED lines below): test_impact_moves 84, test_impact_copy 121, test_impact 11, test_report_impact 7,
+test_control_impact 6. What they ask for that round 2's code does not do:
+  - the answer opens with what the shift could change ("Could flip the ranking, end a clear lead and change a
+    verdict", "Too small to change a result"), never "Yes, ..." or "No, ..." after "FAIL.";
+  - the answer is a sub-item ("  - **<lead>.** Worst-case shift ...") under "- <control>: FAIL. <results>",
+    failed results first;
+  - the flag is the lead in a few words, no numbers, then "(control failed: X)"; failed controls' flags ranked by
+    what is at risk; the summary names each result once and points back ("that lead", "that verdict");
+  - each test names its nearest change, the ranking, and every result its worst case reaches; a later test of the
+    same control speaks only for at-risk results no earlier part names; a result another control already stated at
+    the same size and move is given by its margin only ("Against the sizes given for the framing shift: ...");
+  - a 0.00 clear limit says which way: "on the edge of clear: a shift of any size could tip it to clear|no clear
+    difference ...";
+  - control_impact.py real/diff read the new layout (sub-item, flag ranks, short forms).
+Round 2 tests whose claim changed were replaced in the same commit, whose message names each file and what
+changed; the added and replaced test names are listed in 2026-12-18-o23-line-copy-r3.txt.
+
+=========================== short test summary info ============================
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[above known-bad]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[alone]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[below known-bad]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[edge of clear]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[gap not clear]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[no]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[on the known-good median]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[one offer]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[probe]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[ranking at risk]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[seed 2, both]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_what_the_shift_could_change_then_the_worst_case[tied]
+FAILED tests/test_impact_copy.py::test_a_no_says_once_that_it_is_too_small_to_change_a_result
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[above known-bad]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[alone]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[below known-bad]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[gap not clear]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[no]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[one offer]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[probe]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[ranking at risk]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[seed 2, both]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[above known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[alone]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[below known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[edge of clear]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[gap not clear]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[no]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[on the known-good median]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[one offer]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[probe]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[ranking at risk]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[seed 2, both]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_a_flag_is_the_answer_in_a_few_words_with_no_number[tied]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[above known-bad]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[alone]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[below known-bad]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[edge of clear]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[gap not clear]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[no]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[on the known-good median]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[one offer]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[probe]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[ranking at risk]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[seed 2, both]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[tied]
+FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_the_gap_is_on_the_edge_of_clear_in_the_report_s_words[edge of clear-clause0-could make the difference between a and b clear (worst case 0.20 points)]
+FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_the_gap_is_on_the_edge_of_clear_in_the_report_s_words[edge of a clear lead-clause1-could end a's clear lead over b (worst case 0.20 points)]
+FAILED tests/test_impact_copy.py::test_a_tied_ranking_says_a_shift_of_any_size_could_swap_the_offers
+FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge: a shift of any size could turn it LEAN YES if its score rises-turn b's NO to LEAN YES]
+FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-bad median-b is on the edge of the known-bad median: a shift of any size could take it below if its score falls-put b below the known-bad median]
+FAILED tests/test_impact_copy.py::test_the_probe_is_named_as_a_reference_offer_whose_shift_is_assumed_to_apply_to_the_owner_s_offers
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[above known-bad]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[alone]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[below known-bad]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[edge of clear]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[gap not clear]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[no]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[on the known-good median]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[one offer]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[probe]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[ranking at risk]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[seed 2, both]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[tied]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[above known-bad]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[alone]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[below known-bad]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[edge of clear]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[gap not clear]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[no]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[on the known-good median]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[one offer]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[probe]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[ranking at risk]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[seed 2, both]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[tied]
+FAILED tests/test_impact_copy.py::test_a_ranking_that_could_flip_reads_first_with_the_swap_its_size_and_how_far_past_it
+FAILED tests/test_impact_copy.py::test_a_verdict_near_the_known_bad_median_says_so_in_the_report_s_words
+FAILED tests/test_impact_copy.py::test_two_controls_that_put_the_same_results_at_risk_state_them_once
+FAILED tests/test_impact_copy.py::test_a_result_another_answer_states_at_another_size_is_stated_again_with_its_own_move
+FAILED tests/test_impact_copy.py::test_the_summary_names_a_result_once_then_points_back_at_it
+FAILED tests/test_impact_copy.py::test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change
+FAILED tests/test_impact_copy.py::test_with_three_offers_a_second_test_speaks_only_for_results_at_risk_the_first_does_not_name
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[above known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[alone]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[below known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[edge of clear]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[gap not clear]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[no]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[on the known-good median]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[one offer]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[probe]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[ranking at risk]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[seed 2, both]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_answer_and_ends_with_the_control[tied]
+FAILED tests/test_impact_copy.py::test_a_flag_names_every_kind_of_result_its_answer_puts_at_risk
+FAILED tests/test_impact_copy.py::test_the_flags_and_summary_rank_failed_controls_by_what_is_at_risk
+FAILED tests/test_impact_copy.py::test_the_answer_sits_in_a_sub_item_under_its_control_s_row_whose_failed_results_come_first
+FAILED tests/test_impact_copy.py::test_no_closing_definition_follows_the_controls
+FAILED tests/test_impact_copy.py::test_a_failed_control_s_flag_carries_its_answer_in_report_md_only
+FAILED tests/test_impact_copy.py::test_the_summary_opens_with_every_failed_check_what_it_could_change_and_its_worst_case
+FAILED tests/test_impact_copy.py::test_the_summary_puts_a_check_that_could_change_a_result_before_one_that_cannot
+FAILED tests/test_impact_moves.py::test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153--1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.255--1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.255-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_probe_line_names_a_move_of_done_for_you_that_turns_its_verdict[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_probe_line_names_a_move_of_done_for_you_that_turns_its_verdict[1]
+FAILED tests/test_impact_moves.py::test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names[-1]
+FAILED tests/test_impact_moves.py::test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[0]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[2]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[3]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[4]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[5]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[6]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[7]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[8]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[9]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[10]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[11]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[12]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[13]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[14]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[15]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[16]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[17]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[18]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[19]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[20]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[21]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[22]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[23]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[24]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[25]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[26]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[27]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[28]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[29]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[30]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[31]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[32]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[33]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[34]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[35]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[36]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[37]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[38]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[39]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[40]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[41]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[42]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[43]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[44]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[45]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[46]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[47]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[48]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[49]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[50]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[51]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[52]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[53]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[54]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[55]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[56]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[57]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[58]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[59]
+FAILED tests/test_impact_moves.py::test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind0]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind1]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind2]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind3]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind4]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind5]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind0]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind1]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind2]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind3]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind4]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind5]
+FAILED tests/test_impact_moves.py::test_on_random_reports_of_three_offers_a_later_part_names_only_new_results_at_risk
+FAILED tests/test_impact.py::test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds
+FAILED tests/test_impact.py::test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes
+FAILED tests/test_impact.py::test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict
+FAILED tests/test_impact.py::test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_alone
+FAILED tests/test_impact.py::test_the_answer_follows_from_the_two_numbers_the_line_prints
+FAILED tests/test_impact.py::test_a_no_names_the_nearest_change_and_its_worst_case_and_says_the_test_failed
+FAILED tests/test_impact.py::test_a_yes_names_the_change_the_shift_reaches - ...
+FAILED tests/test_impact.py::test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold
+FAILED tests/test_impact.py::test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_and_the_lead_it_also_reaches
+FAILED tests/test_impact.py::test_a_gap_that_is_not_clear_is_named_as_such_in_the_line
+FAILED tests/test_impact.py::test_a_probe_s_line_names_whose_conclusion_is_nearest_and_the_probe_as_a_reference_offer
+FAILED tests/test_report_impact.py::test_each_failed_control_gets_its_answer_under_its_row_with_the_worst_case_and_its_numbers
+FAILED tests/test_report_impact.py::test_the_summary_opens_with_the_answer_and_its_worst_case
+FAILED tests/test_report_impact.py::test_no_closing_sentence_follows_the_controls
+FAILED tests/test_report_impact.py::test_a_no_sits_under_its_control_s_row_and_says_once_it_is_too_small
+FAILED tests/test_report_impact.py::test_the_answer_is_nested_in_its_control_s_list_item_on_the_local_page
+FAILED tests/test_report_impact.py::test_both_judges_read_the_answers_the_owner_reads
+FAILED tests/test_report_impact.py::test_a_report_saved_before_this_line_existed_renders_as_it_did
+FAILED tests/test_control_impact.py::test_the_observation_takes_out_exactly_the_lines_and_the_flags_answers
+FAILED tests/test_control_impact.py::test_an_answer_out_of_place_is_a_difference
+FAILED tests/test_control_impact.py::test_seed_2_s_lines_are_the_ones_these_checks_read
+FAILED tests/test_control_impact.py::test_a_result_named_against_another_answer_s_size_is_checked_against_the_move_that_answer_states
+FAILED tests/test_control_impact.py::test_failed_controls_flags_out_of_their_rank_are_a_difference
+FAILED tests/test_control_impact.py::test_without_its_answers_report_md_has_its_flags_back_in_finalise_s_order
+229 failed, 102 passed in 5.92s
+exit 1
+
+RED 2: 369da36's tests on cab20ee's code (round 3's first code commit): 3 failed, 331 passed, exit 1.
+The verifier's seed 2 finding had a sibling on seed 1: the order line restated done-for-you's LEAN YES in full
+although the framing line had stated it at the same size, because cab20ee keyed a verdict by who moves (other_way).
+The new tests: real seed 1's order line gives that verdict by its margin only (both signs of the move), and on
+random reports with two controls on different targets no sentence is stated twice (at least 10 shared results).
+fe24605 keys a verdict by its offer, label and size only. Full output:
+........................................................................ [ 21%]
+........................................................................ [ 43%]
+........................................................................ [ 64%]
+FFF..................................................................... [ 86%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+E   AssertionError: ('stated again', '**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.41 points (mea...of self-serve and done-for-you (exceeded by 0.08).', "done-for-you's LEAN YES turns NO if its score falls 0.24 points")
+    assert not True
+     +  where True = any(<generator object _check.<locals>.<genexpr> at 0x7ff30bd7da40>)
+tests/test_impact_moves.py:314: AssertionError: ('stated again', '**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.41 points (mea...of self-serve and done-for-you (exceeded by 0.08).', "done-for-you's LEAN YES turns NO if its score falls 0.24 points")
+E   AssertionError: ('stated again', '**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.41 points (mea...of self-serve and done-for-you (exceeded by 0.08).', "done-for-you's LEAN YES turns NO if its score falls 0.24 points")
+    assert not True
+     +  where True = any(<generator object _check.<locals>.<genexpr> at 0x7ff30bcc9140>)
+tests/test_impact_moves.py:314: AssertionError: ('stated again', '**Could flip the ranking, end a clear lead and change a verdict.** Worst-case shift 0.41 points (mea...of self-serve and done-for-you (exceeded by 0.08).', "done-for-you's LEAN YES turns NO if its score falls 0.24 points")
+E   AssertionError: ('stated again', "**Could flip the ranking, end 3 clear leads and change 2 verdicts.** Worst-case shift 0.27 points (a...d over b (exceeded by 0.20), c's LEAN YES (exceeded by 0.17).", "b's LEAN YES turns NO if its score falls 0.23 points")
+    assert not True
+     +  where True = any(<generator object _check.<locals>.<genexpr> at 0x7ff30bd7da40>)
+tests/test_impact_moves.py:314: AssertionError: ('stated again', "**Could flip the ranking, end 3 clear leads and change 2 verdicts.** Worst-case shift 0.27 points (a...d over b (exceeded by 0.20), c's LEAN YES (exceeded by 0.17).", "b's LEAN YES turns NO if its score falls 0.23 points")
+=========================== short test summary info ============================
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_order_line_gives_the_verdict_the_framing_line_states_only_by_its_margin[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_order_line_gives_the_verdict_the_framing_line_states_only_by_its_margin[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_with_two_controls_on_different_targets_no_sentence_is_stated_twice
+3 failed, 331 passed in 21.15s
+exit 1

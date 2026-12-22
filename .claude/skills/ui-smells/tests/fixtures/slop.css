@@ -1,0 +1,24 @@
+.brand { color: #6366f1; } /* expect: purple-hex */
+.hero { background: linear-gradient(135deg, #0ea5e9, #14b8a6); } /* expect: diagonal-gradient */
+.orb { filter: blur(120px); } /* expect: aurora-blob */
+.title { -webkit-background-clip: text; } /* expect: gradient-text */
+.glow { box-shadow: 0 0 40px rgba(14, 165, 233, 0.6); } /* expect: glow-shadow */
+.callout { border-left: 4px solid #0ea5e9; } /* expect: side-stripe */
+.dot { animation: pulse 2s infinite; } /* expect: pulse-dot */
+.page { background: #FBF9F5; } /* expect: cream-paper */
+h1 { font-family: "Fraunces", serif; } /* expect: editorial-font */
+.accent { color: #e07a5f; } /* expect: terracotta */
+.dot-red { background: #ff5f56; } /* expect: window-chrome */
+.panel { backdrop-filter: blur(12px); } /* expect: glass */
+.box { border-radius: 24px; } /* expect: big-radius */
+.lead { font-weight: 200; } /* expect: thin-font */
+.term { color: #39ff14; } /* expect: neon-green */
+.fade { transition: all 0.3s ease; } /* expect: unmotivated-motion */
+.eyebrow { /* expect: eyebrow-class */
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.stamp::after { content: "STATUS UPDATED · 2026-06-09 14:02Z"; } /* expect: css-content-text */
+:root { --accent: oklch(0.55 0.2 285); } /* expect: purple-hex */
+.sheet { background: #efe9da; } /* expect: cream-paper */

@@ -1,0 +1,45 @@
+Red: the new tests on the base commit 0752150, before the change (2026-12-17, test files at 5c2d71e)
+
+How: `git archive 0752150` unpacked into an empty folder, the three new test files copied into its tests/, then, from
+that folder:
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=<folder>/src:<folder>/scripts <worktree>/.venv/bin/python -m pytest \
+    tests/test_impact.py tests/test_report_impact.py tests/test_control_impact.py --continue-on-collection-errors \
+    -rA --tb=line
+Result: exit 1, 10 s. 9 failed, 1 passed, 2 errors in 8.71s
+
+- tests/test_impact.py and tests/test_control_impact.py test code that does not exist at 0752150
+  (src/ideasim/impact.py, scripts/control_impact.py), so they stop at the import.
+- tests/test_report_impact.py runs the mock end to end. 9 of its 10 tests fail: the report has no "control_impact",
+  report.md has no line and no closing sentence, and test_a_no_sits_under_its_control_and_says_the_control_still_fails
+  imports ideasim.impact.
+- The 1 test that passes holds something that must not change: what the writer is sent.
+
+Outcome of each test or file:
+PASSED tests/test_report_impact.py::test_the_writer_is_sent_what_it_was_sent_before
+ERROR tests/test_impact.py
+ERROR tests/test_control_impact.py
+FAILED tests/test_report_impact.py::test_each_failed_test_gets_one_line_under_its_control_with_the_answer_and_its_numbers
+FAILED tests/test_report_impact.py::test_one_closing_sentence_under_the_controls_says_what_a_conclusion_is_and_that_the_control_fails
+FAILED tests/test_report_impact.py::test_a_no_sits_under_its_control_and_says_the_control_still_fails
+FAILED tests/test_report_impact.py::test_the_line_is_a_list_item_on_the_local_page
+FAILED tests/test_report_impact.py::test_a_run_whose_tests_all_pass_has_no_such_line
+FAILED tests/test_report_impact.py::test_the_gate_does_not_read_the_answer - ...
+FAILED tests/test_report_impact.py::test_both_judges_read_the_lines_the_owner_reads
+FAILED tests/test_report_impact.py::test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_have_said_no
+FAILED tests/test_report_impact.py::test_a_report_saved_before_this_line_existed_renders_as_it_did
+
+The errors (count, message):
+     2 E   ImportError: cannot import name 'impact' from 'ideasim' (<folder>/src/ideasim/__init__.py)
+     1 E   ModuleNotFoundError: No module named 'control_impact'
+     5 E   KeyError: 'control_impact'
+     1 <folder>/tests/test_report_impact.py:60: KeyError: 'control_impact'
+     1 E   ValueError: max() iterable argument is empty
+     1 <folder>/tests/test_report_impact.py:81: ValueError: max() iterable argument is empty
+     1 <folder>/tests/test_report_impact.py:88: ImportError: cannot import name 'impact' from 'ideasim' (<folder>/src/ideasim/__init__.py)
+     2 E   AssertionError: assert 0 == 2
+     1 <folder>/tests/test_report_impact.py:106: AssertionError: assert 0 == 2
+     1 <folder>/tests/test_report_impact.py:115: KeyError: 'control_impact'
+     1 <folder>/tests/test_report_impact.py:122: KeyError: 'control_impact'
+     1 <folder>/tests/test_report_impact.py:144: AssertionError: assert 0 == 2
+     1 <folder>/tests/test_report_impact.py:159: KeyError: 'control_impact'
+     1 <folder>/tests/test_report_impact.py:169: KeyError: 'control_impact'
