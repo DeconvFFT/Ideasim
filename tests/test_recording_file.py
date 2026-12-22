@@ -2,6 +2,9 @@
 on the same file never cost it a reply it held.
 
 No model is called. A full disk is played by a limit on the size of a file (RLIMIT_FSIZE) in a child process."""
+import argparse
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
@@ -10,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from ideasim import gateway as g
+from ideasim import backtest as bt, cli, gateway as g
+from test_spend_lock import COMMANDS, SET, _argv, paid_calls, pp  # noqa: F401 (paid_calls is a fixture)
 
 WORKER = g.PINNED["worker"]
 
@@ -152,3 +156,157 @@ def test_blank_lines_and_rows_from_before_cache_classes_still_replay(tmp_path):
     path.write_text("\n" + json.dumps({"key": _ask(1).key(), "text": "old", "input_tokens": 5, "output_tokens": 1})
                     + "\n\n")
     assert g.RecordedBackend(path)(_ask(1)) == g.Reply("old", 5, 1, replayed=True)
+
+
+# --- one run at a time -----------------------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def _another_run(path: Path):
+    """Another process that has the recording, until the block ends."""
+    code = ("import fcntl, sys; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('has it', flush=True);"
+            " sys.stdin.read()")
+    with subprocess.Popen([sys.executable, "-c", code, str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as p:
+        assert p.stdout.readline() == "has it\n"
+        try:
+            yield
+        finally:
+            p.stdin.close()
+
+
+def _free(path: Path) -> bool:
+    """Whether another run could have the recording now. A second open of a file locks against the first one, in one
+    process too."""
+    if not path.exists():
+        return True
+    with path.open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
+def test_a_reply_is_not_asked_for_while_another_run_has_the_recording(tmp_path):
+    path, asked = tmp_path / "r.jsonl", []
+    rec = g.RecordedBackend(path, fallback=lambda req: asked.append(req) or _answer(req))
+    rec(_ask(1))
+    with _another_run(path):
+        with pytest.raises(g.RecordingError, match="another run is adding to the recording.*Nothing was asked"):
+            rec(_ask(2))
+        assert rec(_ask(1)).replayed and g.RecordedBackend(path)(_ask(1)).replayed  # a replay needs no lock
+    assert len(asked) == 1 and rec(_ask(2)).text and len(asked) == 2
+
+
+def test_what_the_other_run_paid_for_is_replayed_once_it_has_ended(tmp_path):
+    late = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: pytest.fail("paid for twice"))
+    _recording(tmp_path / "r.jsonl", 1)
+    assert late(_ask(1)).replayed
+
+
+def test_one_process_may_open_a_recording_twice(tmp_path):
+    path = tmp_path / "r.jsonl"
+    a, b = _recording(path), _recording(path)
+    with a.hold(), b.hold():
+        a(_ask(1)), b(_ask(2)), a(_ask(3))
+        assert b(_ask(1)).replayed and a(_ask(2)).replayed
+    assert _held(path, 1, 2, 3) == [True] * 3 and _free(path)
+
+
+def test_a_recording_that_is_moved_away_during_a_run_takes_no_more_replies(tmp_path):
+    path, asked = tmp_path / "r.jsonl", []
+    rec = g.RecordedBackend(path, fallback=lambda req: asked.append(req) or _answer(req))
+    with rec.hold():
+        rec(_ask(1))
+        path.rename(tmp_path / "moved.jsonl")
+        with pytest.raises(g.RecordingError, match="moved or replaced.*Nothing was asked"):
+            rec(_ask(2))
+    assert len(asked) == 1
+
+
+def _takes_a_backend() -> set[str]:
+    """The commands with a --backend, by their last word."""
+    found, todo = set(), [("", cli.build_parser())]
+    while todo:
+        name, parser = todo.pop()
+        for a in parser._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                todo += list(a.choices.items())
+            elif "--backend" in a.option_strings:
+                found.add(name)
+    return found
+
+
+def test_the_commands_below_are_all_that_take_a_recording():
+    assert _takes_a_backend() == set(COMMANDS)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_a_second_run_on_one_recording_is_refused_before_it_asks_anything(tmp_path, capsys, paid_calls, command):
+    """Two runs at once paid for 34 answers twice, and each went on without what the other had saved."""
+    argv = _argv(tmp_path, command, "--backend", "record:RECORDING", "--spend-ok")
+    (tmp_path / "mem").mkdir()
+    with _another_run(tmp_path / "rec.jsonl"):
+        assert cli.main(argv) == 5
+        out, err = capsys.readouterr()
+        assert "another run is adding to the recording" in err and "Nothing was asked" in err and "Traceback" not in err
+        assert paid_calls == [] and not (tmp_path / "out").exists() and out == ""
+    assert cli.main(argv) == 0, capsys.readouterr().err
+
+
+def test_the_planner_probe_is_refused_too(tmp_path, capsys, paid_calls):
+    out = tmp_path / "o20"
+    out.mkdir()
+    with _another_run(out / "planner.rec.jsonl"):
+        assert pp.main([str(out), "--seeds", "0", "--spend-ok"]) == 5
+    assert paid_calls == [] and "another run is adding to the recording" in capsys.readouterr().err
+    assert pp.main([str(out), "--seeds", "0", "--spend-ok"]) == 1 and paid_calls  # the mock planner names no blocker
+    assert _free(out / "planner.rec.jsonl")
+
+
+@pytest.mark.parametrize("ends", ["well", "refused", "stopped", "broken"])
+def test_the_recording_is_held_for_the_whole_command_and_let_go_however_it_ends(tmp_path, capsys, monkeypatch,
+                                                                                 paid_calls, ends):
+    path, during = tmp_path / "rec.jsonl", []
+
+    def evaluate(cfg, backend):
+        during.append(_free(path))
+        if ends == "well":
+            return real(cfg, backend)
+        raise {"refused": bt.BacktestError, "stopped": g.BudgetExceeded, "broken": ZeroDivisionError}[ends]("so")
+
+    real = bt.evaluate
+    monkeypatch.setattr(bt, "evaluate", evaluate)
+    rc = cli.main(_argv(tmp_path, "evaluate", "--backend", "record:RECORDING", "--spend-ok"))
+    assert rc == {"well": 0, "refused": 5, "stopped": 3, "broken": cli.EXIT_UNEXPECTED}[ends], capsys.readouterr().err
+    assert during == [False] and _free(path) and path.exists() == (ends == "well")
+
+
+def test_a_run_that_is_killed_lets_go_of_the_recording(tmp_path):
+    path = tmp_path / "r.jsonl"
+    code = ("import os, sys; from ideasim import gateway as g\nwith g.RecordedBackend(sys.argv[1]).hold(): "
+            "os.kill(os.getpid(), 9)")
+    assert _child(code, path).returncode == -9
+    _recording(path, 1)
+    assert _held(path, 1) == [True]
+
+
+def test_a_script_that_calls_evaluate_holds_the_recording_from_start_to_end(tmp_path):
+    """The command is not the only way in, and between two calls the file would be free."""
+    path, during = tmp_path / "r.jsonl", []
+    rec = g.RecordedBackend(path, fallback=g.ScriptedBackend(lambda req: g.Reply('{"probability": 0.5}', 1, 1)))
+    cfg = bt.BacktestConfig(set_dir=SET, out_dir=tmp_path / "o", split="dev", predictors=("base_rate",),
+                            selfcheck_worlds=0)
+    real = bt._probe
+
+    def probe(*a):
+        during.append(_free(path))
+        rows = real(*a)
+        during.append(_free(path))
+        return rows
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(bt, "_probe", probe)
+        bt.evaluate(cfg, rec)
+        bt.leakage_probe(bt.load_items(SET / bt.ITEMS_NAME)[:2], rec)
+    assert during == [False] * 4 and _free(path)

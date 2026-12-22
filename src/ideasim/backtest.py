@@ -591,6 +591,16 @@ class _Spend:
                               pins=pins, efforts=efforts, failures=self.failures)
 
 
+def _can_ask(backend) -> bool:
+    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
+    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
+
+
+def _held(backend):
+    """Keeps other runs off the recording this one adds to, from its first call to its last."""
+    return backend.hold() if _can_ask(backend) else contextlib.nullcontext()
+
+
 class _Reask:
     """A recording that asks again for a reply the run could not use. Such a reply is recorded like any other (a plan
     that does not hold together, a single call with no number), so a rerun would meet it again for ever.
@@ -722,7 +732,8 @@ def leakage_probe(items, backend, models=None, log_dir: Path | None = None, budg
     models = tuple(models or default_probe_models())
     log = Path(log_dir) / "leakage_probe.cost.jsonl" if log_dir else None
     gws = {m: _Spend(budget_usd).gateway(backend, math.inf, log, {PROBE_ROLE: m}) for m in models}
-    return _probe(items, gws)
+    with _held(backend):
+        return _probe(items, gws)
 
 
 def _probe_summary(rows: list[dict]) -> dict:
@@ -1768,11 +1779,6 @@ def _keep_panel(path: Path, out: Path, checked: dict) -> Path:
     return kept
 
 
-def _can_ask(backend) -> bool:
-    """Whether the backend is a recording that asks the model for what it does not hold (--backend record:<file>)."""
-    return isinstance(backend, gw_mod.RecordedBackend) and backend.fallback is not None
-
-
 def failed_predictions(rows: list[dict], backend) -> str | None:
     """Why the sealed test must not be opened on these predictions, and what to do; None when every prediction the gate
     compares came through. One failed prediction closes the gate, and the test is scored once, so scoring it then would
@@ -1851,6 +1857,11 @@ def evaluate(cfg: BacktestConfig, backend) -> dict:
     (failed_predictions). Then the ledger opens, predictions are compared with the labels, the outputs are written, and
     the ledger records the scoring. An error after the ledger opens but before any output is written is recorded as an
     abort and does not count as a scoring."""
+    with _held(backend):
+        return _evaluate(cfg, backend)
+
+
+def _evaluate(cfg: BacktestConfig, backend) -> dict:
     fs, ledger, panel = preflight(cfg, backend)
     ask = _Reask(backend) if cfg.reask_unusable else backend
     out = Path(cfg.out_dir)

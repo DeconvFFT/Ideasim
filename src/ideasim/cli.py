@@ -75,6 +75,19 @@ def make_backend(spec: str, spend_ok: bool = False):
     raise SystemExit(f"unknown backend {spec!r} (mock, recorded:<file>, record:<file>, claude-cli)")
 
 
+@contextlib.contextmanager
+def recording_held(spec: str, spend_ok: bool = False):
+    """Holds the file of --backend record:<file> for as long as a command or script runs, so that no second run adds to
+    it meanwhile. Taken before anything else, so a run that has to wait has made no folder and asked nothing. Any other
+    backend adds to no file."""
+    if spec.startswith("record:"):
+        check_spend(spec, spend_ok)
+        with g.RecordedBackend(Path(spec.split(":", 1)[1])).hold():
+            yield
+    else:
+        yield
+
+
 def backend_label(spec: str, local: bool) -> str:
     """The backend a report names. Recording (record:) and replaying (recorded:) name the same source, the Claude
     CLI through a recording: the judges read this label, so if it differed a replay would ask them something new.
@@ -541,10 +554,14 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     with egress.guard(allow_hosts=set(egress.DEFAULT_MODEL_HOSTS), allow_exec={"claude"}):
         try:
-            return args.fn(args)
+            with recording_held(getattr(args, "backend", ""), getattr(args, "spend_ok", False)):
+                return args.fn(args)
         except SpendRefused as e:
             print(f"refused: {e}", file=sys.stderr)
             return 2
+        except g.RecordingError as e:
+            print(f"stopped: {e}", file=sys.stderr)
+            return 5
         except Exception as e:  # refusals and stops are handled per command; anything else is unexpected
             traceback.print_exc()
             print(f"error: unexpected {type(e).__name__}; this is not a refusal or a closed gate (exit "

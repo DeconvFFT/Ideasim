@@ -46,11 +46,19 @@ def main(argv=None) -> int:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--budget-usd", type=float, default=1.0)
     a = ap.parse_args(argv)
+    spec = a.backend or f"record:{a.out / 'planner.rec.jsonl'}"
     try:
-        backend = cli.make_backend(a.backend or f"record:{a.out / 'planner.rec.jsonl'}", a.spend_ok)
+        with cli.recording_held(spec, a.spend_ok):
+            return measure(a, cli.make_backend(spec, a.spend_ok))
     except cli.SpendRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
+    except g.RecordingError as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        return 5
+
+
+def measure(a: argparse.Namespace, backend) -> int:
     a.out.mkdir(parents=True, exist_ok=True)
     gw = g.Gateway(backend=backend, budget=g.Budget(usd=a.budget_usd), log_path=a.out / "planner.cost.jsonl")
     jobs = [(t, s) for t in TASKS for s in a.seeds]
