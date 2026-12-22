@@ -87,7 +87,8 @@ _RATIO = (rf"(?:{_NUMBER}|few|several|couple|handful|none|zero)(?:\s+(?!{_NUMBER
           rf"\s+{_IN_N}")
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
-          rf"every(?:one)?|all|many\s+thousands|thousands|millions|{_RATIO})")
+          rf"(?:one|two|three)[\s-](?:thirds?|quarters?)|every(?:one)?|all|many\s+thousands|thousands|"
+          rf"millions|{_RATIO})")
 _WILL_BUY = (r"(?:\s+[\w-]+){0,3}?\s+(?:will|would|are\s+going\s+to|are\s+likely\s+to|plan\s+to)\s+"
              r"(?:\w+\s+){0,2}?(?:buy|pay|purchase|adopt|sign\s+up|switch|use|subscribe|order|try)\b")
 _SHARE = re.compile(rf"\b{_QUANT}(?:\s+of)?{_WILL_BUY}", re.I)
@@ -105,14 +106,41 @@ _NO_SHARE = (r"(?!\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|years?|hours?|minutes
 _HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
 _FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
                      rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b{_NO_SHARE}", re.I)
-_OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real))*"
-_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:[:,?(\u2014\u2013=-]|\b(?:is|are)\b)\s*"
-                     r"(?:(?:and|or|so|it|that|this|is|are|about|around|roughly|nearly|almost|over|under|at\s+least|"
-                     r"at\s+most|up\s+to|only|just|likely|probably)\s+)*"
-                     rf"(?:{_QUANT}|{_NUMBER}){_OF}(?:\s+{_WHO})?\s*(?:[.,;:!?)]|$)", re.I)
-_ANSWERED = re.compile(rf"(?:\b(?:{_QUANT}|{_NUMBER}){_OF}\s+{_WHO}|\d[^.,:;\u2014\u2013]{{0,40}})\s*"
-                       r"[,:;\u2014\u2013-]\s*(?:so\s+)?(?:that|this|which|it)"
-                       r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|['\u2019]s)\s+(?:\w+\s+)?$", re.I)
+# An amount given as the answer. A share is one after almost any words ("in this run, more than half") but not after
+# advice ("show each page to half of them") or a denial; "most", "all" and a plain number are one only after _LEAD's
+# words, since "price mattered most" is no answer.
+_PART = (rf"(?:(?:{_NUMBER}|an?)[\s-](?:(?:full|good)\s+)?(?:half|thirds?|quarters?|fifths?|tenths?)|half|"
+         r"(?:(?:a|the)\s+)?(?:[\w-]+\s+)?majority|(?:a|the)\s+(?:large|big|good|fair|small|lion's)\s+share|"
+         r"the\s+bulk|hundreds|dozens|tens\s+of\s+thousands)")
+_ALL = rf"(?:every(?:\s+(?:single\s+)?one|one\s+we\s+asked|body)|{_QUANT})"
+_COUNT = rf"{_NUMBER}(?:\s+(?:hundred|thousand|million|dozen)\b)?"
+_ANY_LEAD = (r"(?:(?!(?:show(?:ing)?|send(?:ing)?|giv(?:e|ing)|ask(?:ing)?|split|pick|try|invite|needs?|gets?|let|"
+        r"(?:test|run|put)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
+_LEAD = (r"(?!that\s+is\s+all\b)(?:(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
+         r"around|roughly|nearly|almost|virtually|practically|over|under|well|only|just|likely|probably|perhaps|maybe|"
+         r"expect|think|say|says|shows|suggests?|found|at\s+least|at\s+most|up\s+to|close\s+to|"
+         r"(?:more|less|fewer)\s+than|as\s+(?:many|few|much)\s+as|(?:in\s+)?(?:the|our|this)\s+(?:best\s+)?"
+         r"(?:answer|guess|estimate|scores?|numbers?|run|test)),?\s+)*")
+_OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real|small|new))*"
+# Whose share it is: "small firms", "of the market", "of freelancers", but not "of the question".
+_WHOSE = rf"(?:\s+of)?(?:\s+[\w'-]+){{0,2}}\s+(?:{_WHO}|owners?|market)"
+_OF_ANY = (r"\s+of(?!\s+(?:(?:the|our|your)\s+)?(?:that|this|it|them|all|what|question|answer|story|picture|puzzle|"
+           r"problem|point|work|job|risk|time)\b)(?:\s+[\w'-]+){1,3}?")
+_WILL = r"(?:\s+(?:will|would|do|say(?:ing)?\s+yes))?"
+_END = r"(?:(?<!half)\s+(?:a|per|each)\s+(?:day|week|month|year))?\s*(?:[.,;:!?)\u2014\u2013-]|$)"
+_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,?(\u2014\u2013=-]|[.!](?=\s)|\b(?:is|are)\b)\s*)+"
+                     rf"(?:(?:{_ANY_LEAD}{_PART}|{_LEAD}{_ALL})(?:(?:{_OF_ANY}|{_WILL}){_END}|"
+                     rf"{_WHOSE}(?:{_END}|\s+(?:with|in|like|who|that|we|to|will|would)\b))|"
+                     rf"{_LEAD}{_COUNT}{_OF}(?:\s+{_WHO})?{_END})", re.I)
+# The amount comes first: "Half of them: that is how many ...", "Two-thirds is how many ...".
+_THAT_IS = (r"\s*[,:;\u2014\u2013-]\s*(?:(?:so|and)\s+)?(?:that|this|which|it)"
+            r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|'s)")
+_ANSWERED = re.compile(rf"(?:(?:^|[.,:;!?(\u2014\u2013-]\s*){_LEAD}(?:(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})?|"
+                       rf"(?!one\b){_COUNT}(?:{_OF}\s+{_WHO})?)(?:\s+(?:is|are)|{_THAT_IS})|"
+                       rf"(?:\b(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})|\b{_COUNT}{_OF}\s+{_WHO}|"
+                       rf"\d[^.,:;\u2014\u2013]{{0,40}}){_THAT_IS})\s+(?:\w+\s+)?$", re.I)
+# A question is read with what follows it, and a sentence that is only an amount ("It is half.") with what came before.
+_SENTENCES = re.compile(rf"(?<=[.!])\s+(?!{_LEAD}(?:{_PART}|{_ALL}|{_COUNT}){_OF}(?:\s+{_WHO})?{_WILL}\s*[.!])", re.I)
 
 
 def _denied(before: str) -> bool:
@@ -123,8 +151,8 @@ def _denied(before: str) -> bool:
 def _counts(text: str) -> list[str]:
     """Spans that say how many people will buy and also state the number or the share."""
     found = []
-    text = re.sub(r"\s*\[C\d+\]|[*_]+", "", _LIST_MARKER.sub("", text))
-    for said in re.split(r"(?<=[.!])\s+", text):  # a question is read with what follows it, which may answer it
+    text = re.sub(r"\s*\[C\d+\]|[*_\"\u201c\u201d]+", "", _LIST_MARKER.sub("", text)).replace("\u2019", "'")
+    for said in _SENTENCES.split(text):
         figure = _FIGURE.search(said)
         for m in _HOW_MANY.finditer(said):
             before = max(0, m.start() - 100)  # room enough for an answer that comes first
