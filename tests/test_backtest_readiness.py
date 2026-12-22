@@ -357,7 +357,7 @@ def test_a_call_that_fails_again_is_all_a_rerun_asks_and_the_good_plan_before_it
 def test_a_persona_s_replayed_answer_is_never_the_one_to_ask_again(tmp_path):
     """Workers run at once, so one's answer can be replayed after another's call failed. It is not what failed the
     item."""
-    recording = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: g.Reply("as asked", 100, 10))
+    recording = g.RecordedBackend(tmp_path / "r.jsonl", fallback=lambda req: g.Reply('{"q": "as asked"}', 100, 10))
     ask = {role: g.Request(role, g.PINNED[role], f"a {role} is asked") for role in g.PINNED}
     for req in ask.values():
         recording(req)

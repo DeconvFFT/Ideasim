@@ -444,6 +444,29 @@ def incident(reply: Reply) -> str | None:
     return None
 
 
+def json_incident(reply: Reply) -> str | None:
+    """incident, for a reply that was asked for as JSON (a persona's): "not_json" too, when no parser can read it. It
+    judges the shape alone, never what the reply says, and finds what a run counts (run.Context.ask)."""
+    kind = incident(reply)
+    if kind is None:
+        try:
+            reply_json(reply.text)
+        except ValueError:
+            kind = "not_json"
+    return kind
+
+
+class ReplyText(str):
+    """The text of a reply as Gateway.call hands it over, with why it cannot be used as asked (incident), if so."""
+    incident: str | None = None
+
+
+def _handed_over(reply: Reply, kind: str | None) -> ReplyText:
+    text = ReplyText(no_lone_surrogates(reply.text))
+    text.incident = kind
+    return text
+
+
 def unusable(role: str, kind: str, max_tokens: int) -> GatewayError:
     """The error a strict call raises for a reply its caller cannot go on without (gateway.incident's kinds)."""
     what = {"cut_off": f"was cut off at its output cap ({max_tokens} tokens)", "refused": "was a refusal",
@@ -580,6 +603,10 @@ class RecordedBackend:
             with self.hold():
                 if not self.holds(req):  # a run that has ended since the file was read may have paid for it
                     return self.ask(req)
+        return self.replay(req)
+
+    def replay(self, req: Request) -> Reply:
+        """The reply held for a request that holds() says is held."""
         row = self._rows[req.key()]
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
@@ -851,7 +878,7 @@ class Gateway:
             raise BudgetExceeded(f"token budget {self.budget.tokens} would be exceeded (spent {self.spent_tokens})")
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
+             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
         """One model call. seed and draw say which sample this is (Request.key); a recording keeps samples apart.
         max_tokens defaults to the role's backstop (MAX_TOKENS); effort comes from effort_for. A lone surrogate in the
         prompt or the reply is shown as U+FFFD (no_lone_surrogates), so neither can stop the call.
@@ -867,7 +894,7 @@ class Gateway:
         reply, kind = self._send(self.backend, req, role, run_id)
         if strict and kind:
             raise unusable(role, kind, req.max_tokens)
-        return no_lone_surrogates(reply.text)
+        return _handed_over(reply, kind)
 
     def by_role(self) -> dict[str, dict]:
         """Per-role totals: calls, tokens by billing class (USAGE_FIELDS) and USD. USD is the exact sum of each call's
@@ -1343,7 +1370,7 @@ class RoutedGateway(Gateway):
         return [*super()._tallies(role, model), self._by_model.setdefault((role, model), _tally())]
 
     def call(self, role: str, prompt: str, system: str = "", max_tokens: int | None = None, run_id: str = "",
-             strict: bool = False, seed: int = 0, draw: int = 0) -> str:
+             strict: bool = False, seed: int = 0, draw: int = 0) -> ReplyText:
         # First: the route, the scrub (whose fingerprints hold no lone surrogate) and the key all read the text sent.
         prompt, system = no_lone_surrogates(prompt), no_lone_surrogates(system)
         route = self.route_for(role, system)
@@ -1366,7 +1393,7 @@ class RoutedGateway(Gateway):
         if withheld:
             extra["withheld"] = withheld
         reply, kind = self._send(backend, req, f"{role}@{model}", run_id, **extra)
-        text = no_lone_surrogates(reply.text)
+        text = _handed_over(reply, kind)
         if self._taint is not None and role in self.private_roles:
             self._taint.add_lines(system)
             self._taint.add_whole(prompt)

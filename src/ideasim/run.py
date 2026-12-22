@@ -60,6 +60,7 @@ class RunResult:
     out_dir: Path
     report: dict
     flags: list[str]
+    persona_replies: dict[str, tuple[int, int]]  # Context.persona_replies; the scores are made of "base"
 
 
 def _redact_names(text: str, names: list[str]) -> str:
@@ -103,6 +104,7 @@ class Context:
         self.plan: dict = {}
         self.personas: list[dict] = []
         self.reply_issues: dict[str, dict[str, int]] = {}  # role -> {"not_json": n}: replies the run could not parse
+        self.persona_replies: dict[str, tuple[int, int]] = {}  # variant -> replies, and how many could not be used
         self._draws: dict[tuple[str, str], int] = {}  # (system, prompt) -> how many times this run has sent it
         self._issues_lock = threading.Lock()
 
@@ -156,20 +158,24 @@ class Context:
         def one(job):
             p, k, sysmsg, prompt, draw = job
             reply = self.gw.call("worker", prompt, system=sysmsg, run_id=self.run_id, seed=self.cfg.seed, draw=draw)
+            bad = reply.incident is not None
             try:
                 ans = plan_mod.extract_json(reply)
                 ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
             except plan_mod.PlanError:
+                bad = True
                 if reply.strip():  # an empty reply is counted by the gateway
                     self.note_reply_issue("worker", "not_json")
                 ans = {q["id"]: (reply if q["kind"] == "intent" else "") for q in self.plan["questions"]}
-            return p, k, ans
+            return p, k, ans, bad
 
         with cf.ThreadPoolExecutor(self.cfg.max_workers) as ex:
             results = list(ex.map(one, jobs))
-        self.scorer.warm([ans[self.intent_q] for _, _, ans in results])
+        asked, unusable = self.persona_replies.get(variant, (0, 0))
+        self.persona_replies[variant] = asked + len(results), unusable + sum(bad for *_, bad in results)
+        self.scorer.warm([ans[self.intent_q] for _, _, ans, _ in results])
         out = {}
-        for p, k, ans in results:
+        for p, k, ans, _ in results:
             s = self.scorer.score(ans[self.intent_q])
             out[(p["id"], k)] = {**ans, "_score": s, "_dist": self.scorer.distribution(ans[self.intent_q])}
             for qid, text in sorted(ans.items()):
@@ -228,7 +234,7 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
             ctx.store.db.execute("INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?)",
                                  (ctx.run_id, ctx.idea.sha256, cfg.seed, rsha, gw.spent_usd, gw.spent_tokens,
                                   json.dumps(rep["flags"])))
-    return RunResult(ctx.run_id, ctx.out, rep, rep["flags"])
+    return RunResult(ctx.run_id, ctx.out, rep, rep["flags"], ctx.persona_replies)
 
 
 def _privacy_caveat(priv: dict, withheld: dict | None) -> str:

@@ -686,29 +686,39 @@ def _held(backend):
 
 class _Reask:
     """A recording that asks again for a reply the run could not use. Such a reply is recorded like any other (a plan
-    that does not hold together, a single call with no number), so a rerun would meet it again for ever.
+    that does not hold together, a single call with no number, a persona's refusal), so a rerun would meet it again for
+    ever.
 
-    A replayed reply that failed its item is asked for once more in a run, through the recording, so the new reply
-    takes its place in later replays and the old one stays in the file. A reply is judged unusable by its shape alone,
-    before any label is read, so asking again cannot favour an outcome."""
+    A replayed reply that failed its item, or a persona's that is unusable, is asked for once more in a run, through
+    the recording, so the new reply takes its place in later replays and the old one stays in the file. A reply is
+    judged unusable by its shape alone, before any label is read, so asking again cannot favour an outcome."""
 
-    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; a persona may answer anything
+    ROLES = ("planner", "baseline")  # the replies an item cannot go on without; one persona's cannot fail it
 
     def __init__(self, recording: gw_mod.RecordedBackend):
         self.recording = recording
         self._last: tuple[gw_mod.Request, gw_mod.Reply] | None = None  # None while a call is out, and after an error
         self._again: set[str] = set()
+        self._answered: set[str] = set()  # persona requests this run has had a reply to
+        self._choosing = threading.Lock()
+
+    def _due(self, req: gw_mod.Request) -> bool:
+        """Whether the next call for this request goes to the model although the recording holds a reply."""
+        key = req.key()
+        return key in self._again or (req.role == "worker" and key not in self._answered and self.recording.holds(req)
+                                      and gw_mod.json_incident(self.recording.replay(req)) is not None)
 
     def holds(self, req: gw_mod.Request) -> bool:
-        return req.key() not in self._again and self.recording.holds(req)
+        return self.recording.holds(req) and not self._due(req)
 
     def __call__(self, req: gw_mod.Request) -> gw_mod.Reply:
         self._last = None
-        if req.key() in self._again:
+        with self._choosing:
+            due = self._due(req)
             self._again.discard(req.key())
-            reply = self.recording.ask(req)
-        else:
-            reply = self.recording(req)
+            if req.role == "worker":
+                self._answered.add(req.key())
+        reply = self.recording.ask(req) if due else self.recording(req)
         self._last = req, reply
         return reply
 
@@ -1600,13 +1610,14 @@ class BacktestConfig:
     predictors: tuple[str, ...] = PREDICTORS
     scorer: str = "auto"  # passed to run.RunConfig: "auto" is the product scorer; "hashing" is fast for mocks
     efforts: dict[str, str] | None = None  # role -> effort level for every predictor's calls (gateway.Gateway.efforts)
-    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that failed its item (_Reask)
+    reask_unusable: bool = False  # ask again, once a run, for a recorded reply that could not be used (_Reask)
 
 
 def _row(name: str, split: str, it: Item) -> dict:
     return {"id": it.id, "split": split, "predictor": name, "outcome": it.outcome, "outcome_value": it.outcome_value,
             "score": None, "probability": None, "ok": True, "error": None, "run_id": None, "controls": None,
             "scorer": None, "segments_unasked": None, "segments_thin": None,
+            "persona_replies": None, "persona_replies_unusable": None,
             "usd": 0.0, "tokens": 0}
 
 
@@ -1628,6 +1639,25 @@ def _items_short(rows: list[dict]) -> dict:
     ran = [r for r in rows if r["ok"]]
     return {"runs": len(ran), "unasked": sorted(r["id"] for r in ran if r["segments_unasked"]),
             "thin": sorted(r["id"] for r in ran if r["segments_thin"])}
+
+
+# A prediction fails when more than 1 in this many of the persona replies its score is made of could not be used: cut
+# off, refused, empty or not JSON. Fixed on 2026-12-22, before any real backtest call was made, so it was not chosen by
+# looking at results. The real runs until then had about 1 such reply in 5,000.
+UNUSABLE_ONE_IN = 10
+
+
+def too_many_unusable(unusable: int, asked: int) -> bool:
+    return unusable * UNUSABLE_ONE_IN > asked
+
+
+def _replies_short(rows: list[dict]) -> dict:
+    """How many persona replies of a swarm's items could not be used, the dev split's too, and which items had one."""
+    ran = {r["id"]: (r["persona_replies_unusable"], r["persona_replies"]) for r in rows
+           if r["persona_replies"] is not None}
+    return {"asked": sum(asked for _, asked in ran.values()), "unusable": sum(bad for bad, _ in ran.values()),
+            "by_prediction": {i: {"unusable": bad, "asked": asked} for i, (bad, asked) in ran.items() if bad},
+            "failed": sorted(i for i, counts in ran.items() if too_many_unusable(*counts))}
 
 
 def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spend: _Spend, out: Path,
@@ -1654,8 +1684,14 @@ def _swarm_rows(name: str, items, split: str, cfg: BacktestConfig, backend, spen
                 raise
             row.update(ok=False, error=f"{type(e).__name__}: {gw_mod.redact(str(e))[:200]}")
         else:
+            asked, bad = res.persona_replies["base"]
+            row.update(run_id=res.run_id, persona_replies=asked, persona_replies_unusable=bad)
+            if too_many_unusable(bad, asked):
+                row.update(ok=False, error=f"{bad} of {asked} persona replies could not be used (cut off, refused, "
+                                           f"empty or not JSON), more than 1 in {UNUSABLE_ONE_IN}")
+                return row, gw
             c = res.report.get("controls", {})
-            row.update(score=r6(max(a["mean"] for a in res.report["arms"])), run_id=res.run_id,
+            row.update(score=r6(max(a["mean"] for a in res.report["arms"])),
                        scorer=res.report.get("embedder"), **_short_segments(res.report["segment_people"]),
                        controls=None if c.get("status") != "run" else
                        {"passed": bool(c.get("passed")),
@@ -2105,6 +2141,8 @@ def _evaluate(cfg: BacktestConfig, backend) -> dict:
             "predictors": sc["predictors"], "comparisons": sc["comparisons"],
             "acceptance": {k: {"accepted": c["beats"], "p": c["auroc"]["p"]} for k, c in sc["comparisons"].items()},
             "segments": {k: _items_short([r for r in rows if r["predictor"] == k]) for k in SWARMS if k in active},
+            "persona_replies": {k: _replies_short([r for r in rows if r["predictor"] == k]) for k in SWARMS
+                                if k in active},
             "control_pass_rate": control, "cost": costs, "cost_target": cost_target,
             "selfcheck": check, "sealed": sealed_info, "gate": gt, "m6_gate": gt["open"],
         }
@@ -2155,6 +2193,14 @@ def _who_was_asked(s: dict) -> str:
                     "for less in those scores (metrics.json lists them).")
     return " ".join([*said, "predictions.jsonl names the segments, and each run's report.md says what to do about "
                      "them."])
+
+
+def _unusable_replies(s: dict) -> str:
+    """One swarm's line of the summary, from _replies_short."""
+    said = [f"{i} ({n['unusable']} of {n['asked']}{', so it is a failed prediction' if i in s['failed'] else ''})"
+            for i, n in s["by_prediction"].items()]
+    return (f"{s['unusable'] or 'none'} of {s['asked']} persona replies could not be used"
+            + (f": {', '.join(said)}." if said else "."))
 
 
 def render_md(m: dict) -> str:
@@ -2237,6 +2283,9 @@ def render_md(m: dict) -> str:
                      + ", ".join(f"{k} {v:.2f}" for k, v in c["by_control"].items()) + ".")
     L += ["", "## Who was asked (swarm runs, the dev split's too)", ""]
     L += [f"- {name}: {_who_was_asked(s)}" for name, s in m["segments"].items()]
+    L += ["", "Persona replies that could not be used (cut off, refused, empty or not JSON). A prediction fails when "
+          f"that is more than 1 in {UNUSABLE_ONE_IN}.", ""]
+    L += [f"- {name}: {_unusable_replies(s)}" for name, s in m["persona_replies"].items()]
     lk = m["leakage"]
     L += ["", "## Leakage probe", "",
           f"Models probed: {', '.join(lk['models'])}. {lk['n_probed']} items probed, {lk['n_dropped']} dropped "
