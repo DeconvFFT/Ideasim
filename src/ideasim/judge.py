@@ -114,13 +114,13 @@ _PART = (rf"(?:(?:{_NUMBER}|an?)[\s-](?:(?:full|good)\s+)?(?:half|thirds?|quarte
 _ALL = rf"(?:every(?:\s+(?:single\s+)?one|one\s+we\s+asked|body)|{_QUANT})"
 _COUNT = rf"{_NUMBER}(?:\s+(?:hundred|thousand|million|dozen)\b)?"
 _ANY_LEAD = (r"(?:(?!(?:show(?:ing)?|send(?:ing)?|giv(?:e|ing)|ask(?:ing)?|split|pick|try|invite|needs?|gets?|let|"
-             r"(?:test|run|put)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
+             r"(?:test|run)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
 _LEAD = (r"(?!that\s+is\s+all\b)(?:(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
          r"around|roughly|nearly|almost|virtually|practically|over|under|well|only|just|likely|probably|perhaps|maybe|"
          r"expect|think|say|says|shows|suggests?|found|at\s+least|at\s+most|up\s+to|close\s+to|"
          r"(?:more|less|fewer)\s+than|as\s+(?:many|few|much)\s+as|(?:in\s+)?(?:the|our|this)\s+(?:best\s+)?"
          r"(?:answer|guess|estimate|scores?|numbers?|run|test)),?\s+)*")
-_OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real|small|new))*"
+_OF = r"(?:\s+of)?(?:\s+(?:all|the|these|those|your|our|real|small|new))*"
 # Whose share it is: "small firms", "of the market", "of freelancers", but not "of the question".
 _WHOSE = rf"(?:\s+of)?(?:\s+[\w'-]+){{0,2}}\s+(?:{_WHO}|owners?|market)"
 _OF_ANY = (r"\s+of(?!\s+(?:(?:the|our|your)\s+)?(?:that|this|it|them|all|what|question|answer|story|picture|puzzle|"
