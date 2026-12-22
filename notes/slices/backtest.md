@@ -284,11 +284,19 @@ Round two:
 - **A failed self-check on the sealed test refuses before the ledger opens**, rather than scoring with the gate
   closed. A harness that fails its own calibration should not spend the once-only test. Because the self-check reads
   no labels, re-running it with more worlds after a chance failure does not bias the sealed result.
-- **An unfinished attempt counts.** An attempt with `opened` and neither `scored` nor `aborted` (killed while
-  writing) is treated as a scoring, because its output may exist. The refusal says it never finished.
+- **An unfinished attempt counts, unless it is known that it wrote nothing** (2026-12-22). An attempt with `opened`
+  and neither `scored` nor `aborted` is treated as a scoring, because its output may exist. The refusal says it never
+  finished. The output files are written under other names, flushed and put in place together; if that fails they are
+  taken away and the attempt is `aborted`. For a run that is killed, a file next to the ledger (`.nothing-written`)
+  names the open attempt until its first output file is about to be made. While it is there the attempt reads as
+  aborted. Copying the ledger without that file errs on the safe side: the attempt counts.
+- **Unusable persona replies** (2026-12-22): a prediction with more than 1 in 10 (`UNUSABLE_ONE_IN`) of its persona
+  replies refused, cut off, empty or not JSON is a failed one, so the sealed test stays closed for it. Fixed before any
+  real backtest call; the real runs until then had about 1 in 5,000.
 - **One paired test for validation and gate**, so the p in the report is the p the gate reads. The gate level
   differs: 0.06 against SPEC's 0.1 for validation.
-- **Budget**: one shared cap, checked before every call. Overshoot is at most the calls already in flight: one when
+- **Budget**: one shared cap for one command, checked before every call; the next command starts again at $0. A command
+  that records says at its end what the recording's paid replies have cost in all. Overshoot is at most the calls already in flight: one when
   calls are sequential, up to `RunConfig.max_workers` during a swarm run, and the first call of a new role and model,
   which has no estimate yet.
 
