@@ -121,7 +121,7 @@ CLAUSES = [Clause(*c) for c in [
      "a false claim with no number, offer order or market share in it is left to the model judges"),
     ("M3", "the judge blocks a report with an unsupported claim", "a summary that turns the ranking round", "judge.py",
      "    return reasons + order_reasons(rep)", "    return reasons",
-     "test_judge_order.py::test_a_report_whose_summary_reverses_the_ranking_is_blocked", "'blocked'",
+     "test_judge_order.py::test_a_report_whose_summary_reverses_the_ranking_is_blocked", "assert 'ok' == 'pass'",
      "some ways to put the offers in the wrong order are not read, and are left to the model judges; "
      "tests/test_judge_order.py and test_judge_order_places.py list the known ones"),
     ("M3", "a judge disagreement blocks the report", "the two judges' answers are compared", "judge.py",

@@ -343,22 +343,50 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   about who is asked changed with it. The planner sees how many rows hold each value. And a segment that fewer people
   fit than planned asks each of them once, not the same person several times; each report names such a segment, and
   `metrics.md` counts the runs that had one.
-- **Split, proposed (2026-12-21, waiting for the owner; section 4 still says 0.4 / 0.3 / 0.3).** Freezing is one-way,
-  and the pre-declared split puts 21 and 21 items in the sealed test. 0.2 / 0.2 / 0.6 puts 42 and 42 there. Each gate
-  comparison then passes this often when the swarm is really better than a baseline of AUROC 0.69:
+- **Split, proposed (2026-12-21, figures corrected 2026-12-22; waiting for the owner, and section 4 still says
+  0.4 / 0.3 / 0.3).** Freezing is one-way, and the pre-declared split puts 21 and 21 items in the sealed test.
+  0.2 / 0.2 / 0.6 puts 42 and 42 there. No score has been read, so this can still be declared in advance. How often the
+  gate's comparison with the single call passes when the swarm is really better, if the single call's true AUROC is
+  0.69 and the two scores are correlated 0.5 (an assumption; nobody has measured it):
 
-  | True AUROC of the swarm | 21 and 21 (now) | 42 and 42 (proposed) |
-  |---|---|---|
-  | 0.77 | 27% | 44% |
-  | 0.81 | 45% | 71% |
-  | 0.84 | 62% | 88% |
-  | 0.87 | 77% | 97% |
+  | True AUROC of the swarm | 21 and 21 (now) | 42 and 42 (proposed) | 49 and 49 (0.2 / 0.1 / 0.7) |
+  |---|---|---|---|
+  | 0.77 | 27% | 44% | 49% |
+  | 0.81 | 45% | 71% | 76% |
+  | 0.84 | 62% | 88% | 93% |
+  | 0.87 | 77% | 97% | 99% |
 
-  The price is 28 development items instead of 56 for the calibration, which moves Brier but not AUROC, the primary
-  metric, and 28 validation items instead of 42. No score has been read, so this can still be declared in advance.
-- **Cost of the real run, estimated (2026-12-21).** The planner's real plans asked 72 to 88 people at 8 a segment
-  weight, so 36 to 44 at the backtest's 4. With the self-checks each person is asked about 23 times, about $1.0 an
-  item; without them once, about $0.15 an item, $21 for all 140. The first ask is the same either way: on the mock,
-  56 of 56 predictions agree to 0.0002 on the 1 to 5 scale and AUROC is identical. The leak answers already paid for
-  replay free from a copy of `probe-record.jsonl` (0 probe calls paid), and a recording pays for each item once across
-  the three splits.
+  The correlation matters as much as the size: at 42 and 42 and correlations 0, 0.25, 0.5 and 0.75, a true 0.77 passes
+  both comparisons 31, 35, 44 and 64% of the time, and a true 0.84 passes 69, 77, 89 and 99%.
+
+  The price is fewer items before the sealed test. 28 development items instead of 56 fit the calibration, which moves
+  Brier only: a swarm's AUROC and Spearman read its raw order (`backtest.swarm_order`). 28 validation items instead of
+  42 accept a real improvement less often: 29, 44, 58 and 72% against 37, 56, 74 and 86% at the four rows above. So
+  0.2 / 0.2 / 0.6 is right if the swarm will be tuned on validation, and 0.2 / 0.1 / 0.7 if it will not be.
+- **Cost of the real run, estimated (2026-12-21, corrected 2026-12-22).** Without the self-checks each person is asked
+  once: about $0.17 an item, between $0.11 and $0.29, because the planner decides how many people it asks. That is
+  about $9 ($6 to $16) for the 56 development and validation items and $23 ($16 to $40) for all 140. With the
+  self-checks it is $0.53 to $2.41 an item. The predictions are the same either way: on the mock, 56 of 56 agree to
+  0.0002 on the 1 to 5 scale. But `--no-controls` leaves out two things: the control pass rate, which SPEC 5.1 lists as
+  a metric, and the judge. The development split can be run again with them later, from the same recording, for about
+  $23. All-Opus, the plan's cost comparison, costs an estimated $0.9 to $1.7 an item: $25 to $48 on the development
+  split alone, $95 to $185 on development and the sealed test.
+- **Commands for the real run, rehearsed (2026-12-22).** On a scratch copy of the set, with a stand-in for the `claude`
+  program that replies in its format with the real runs' output token counts, so every step but the model ran
+  (`notes/evidence/2026-12-22-real-run-dress-rehearsal.txt`). Nothing here has been run on the real set.
+
+  ```
+  S=private/backtest/crates-2026-12
+  ideasim backtest freeze $S/set --seed 20261217 --fractions 0.2,0.2,0.6      # one-way; needs the owner's yes
+  cp $S/probe-record.jsonl $S/real.jsonl                                       # the leak probe's answers replay free
+  E="ideasim backtest evaluate $S/set --backend record:$S/real.jsonl --spend-ok
+     --grounding fixtures/grounding/rust_developer_population.csv --predictors hybrid,single_call,base_rate,random
+     --no-controls"
+  $E --split validation --budget-usd-total 1 --out runs/backtest-canary        # stops at the cap: 4 to 9 items
+  python scripts/backtest_people.py runs/backtest-canary/backtest/<evaluation> work_role
+  $E --split validation --budget-usd-total 16 --out runs/backtest-val          # goes on; the canary's replies are free
+  ```
+
+  `evaluate` has no option for the first few items, so the canary is a cap: the run stops there with exit 3, and the
+  recording holds every reply it paid for. Read its reports before the rest. The caps count new spend only, and each
+  command has its own. The sealed test (`--split test`) is a separate yes, later.

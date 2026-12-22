@@ -1,0 +1,36 @@
+Dress rehearsal of the real backtest run, 2026-12-22, on commit b6f37a2
+A scratch copy of the private 140-item set, and a stand-in for the `claude` program: it answers by script in the
+program's own JSON, counts input tokens as characters / 4 and reports the output tokens the real runs of 2026-12-16
+averaged (planner 3150, worker 1350, writer 430, single call 600 assumed). Its planner names four segments, 40 people
+an item. No model was called, so the scores mean nothing; the commands, the caps, the recording and the counts are
+what was tested. The paths under $S are the scratch copies.
+
+$ ideasim backtest freeze $S/set --seed 20261217 --fractions 0.2,0.2,0.6
+frozen set: 140 real items; dev 28 (14 + 14), validation 28 (14 + 14), test 84 (42 + 42)
+
+$ ideasim backtest evaluate $S/set --split validation ... --budget-usd-total 0.80      (from an empty recording)
+asks the leak probe first, so the recording has to start as a copy of probe-record.jsonl
+
+$ cp probe-record.jsonl real.jsonl; the same command again
+stopped: backtest budget $0.80 spent or would be exceeded (spent $0.7996)              exit 3
+calls: 7 planner, 275 worker, 6 writer, 0 leak probe (465 answers replayed)
+$ python scripts/backtest_people.py <evaluation> work_role
+so far: 7 items; managers asked in 7 of 7
+
+$ the same command with --budget-usd-total 16
+exit 0. calls: 28 baseline, 49 planner, 1965 worker, 49 writer
+canary + this = 56 planner and 2240 worker calls for 56 items of 40 people: each reply was paid for once
+(55 writer calls: two items had the same results on the mock, so their writer prompts are one request)
+results: $0.1157 an item for the swarm ($0.0733 planner, $0.0329 workers, $0.0095 writer), no failed prediction
+
+$ the same with --split test --budget-usd-total 30
+exit 0, one scoring in the ledger. calls: 84 baseline, 84 planner, 3360 worker, 76 writer; dev replayed free
+work_role: managers and developers asked in 84 of 84 test items and 28 of 28 dev items
+
+ledger of the scratch set:
+  genesis {}
+  opened {'attempt': 1}
+  scored {'attempt': 1}
+
+first line of its results:
+Sealed-test scoring: attempt 1, ledger head `6681073d235a3862` after it opened. Keep a copy of SEALED_LEDGER.jsonl with the set: cutting lines off its end is not detectable from the set alone, and this head hash is the record of what it held.
