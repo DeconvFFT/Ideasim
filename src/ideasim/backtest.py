@@ -2100,7 +2100,7 @@ def _evaluate(cfg: BacktestConfig, backend) -> dict:
         for folder in (out, ledger.path.parent):
             if not disk.has_room(folder):
                 raise BacktestError("the sealed test was not opened: the disk has no room for the results in "
-                                    f"{folder}. Make some, then run this again")
+                                    f"{folder} ({disk.NO_ROOM}). Make some, then run this again")
         sealed = ledger.open_sealed(fs.fingerprint, fs.split["test"], now=cfg.now or _utcnow(),
                                     force_reason=cfg.force_reason, slip=True)
     results = disk.Together(out)

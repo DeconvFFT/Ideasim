@@ -137,10 +137,20 @@ def test_a_disk_with_no_room_is_noticed_before_a_call_is_paid_for(tmp_path, monk
     room = {"free": 0}
     monkeypatch.setattr(g.os, "statvfs", lambda p: os.statvfs_result(
         [real.f_bsize, 4096, 10**9, room["free"], room["free"], *list(real)[5:]]))
-    with pytest.raises(g.RecordingError, match="no room.*Nothing was asked"):
+    with pytest.raises(g.RecordingError, match="no room.*less than 10 MB.*Nothing was asked"):
         rec(_ask(1))
     room["free"] = 10**8
     assert rec(_ask(1)).text and len(asked) == 1
+
+
+def test_room_is_looked_for_on_the_disk_that_holds_the_recording_and_not_the_link_to_it(tmp_path, monkeypatch):
+    """On a small disk behind a link 21 calls were paid for, and the last reply was lost."""
+    full = tmp_path.resolve() / "full"
+    full.mkdir()
+    (tmp_path / "r.jsonl").symlink_to(full / "r.jsonl")
+    monkeypatch.setattr(disk, "has_room", lambda folder: Path(folder) != full)
+    with pytest.raises(g.RecordingError, match="no room.*Nothing was asked"):
+        _recording(tmp_path / "r.jsonl", 1)
 
 
 def test_a_last_line_with_no_newline_is_dropped_and_cut_only_when_a_reply_is_added(tmp_path):

@@ -592,13 +592,13 @@ class RecordedBackend:
         """A new reply from the fallback, recorded. Whether it could be saved is checked first, as far as that can be
         known, so nothing is paid for a reply that would be lost; if it still cannot be saved when it is there, the
         call was paid for and is a CallFailed, and no other is made."""
-        with self.hold():
+        with self.hold() as held:
             if self._unsaved:
                 raise RecordingError(f"an earlier reply could not be saved in {self.path} ({self._unsaved}). Nothing "
                                      "was asked")
-            if not disk.has_room(self.path.parent):
-                raise RecordingError(f"the disk has no room for the recording {self.path}. Nothing was asked. Make "
-                                     "some, then run this again: it replays what was already paid for")
+            if not disk.has_room(Path(held.path).parent):  # the disk that holds the file, where self.path is a link
+                raise RecordingError(f"the disk has no room for the recording {self.path} ({disk.NO_ROOM}). Nothing "
+                                     "was asked. Make some, then run this again: it replays what was already paid for")
             reply = self.fallback(req)
             try:
                 self.record(req, reply)

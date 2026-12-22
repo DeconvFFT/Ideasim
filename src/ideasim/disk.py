@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 
 MIN_FREE = 10 * 2**20  # bytes: room for the longest replies of every call in flight, and for the results after them
+NO_ROOM = f"less than {MIN_FREE // 2**20} MB is free"
 
 
 class InUse(OSError):

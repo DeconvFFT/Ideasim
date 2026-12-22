@@ -297,7 +297,7 @@ def test_the_results_are_on_the_disk_before_the_ledger_says_scored(tmp_path, mon
 
 def test_no_room_for_the_results_is_noticed_before_the_sealed_test_opens(tmp_path, monkeypatch):
     monkeypatch.setattr(disk, "has_room", lambda folder: False)
-    with pytest.raises(bt.BacktestError, match="sealed test was not opened.*no room"):
+    with pytest.raises(bt.BacktestError, match="sealed test was not opened.*no room.*less than 10 MB"):
         bt.evaluate(_cfg(tmp_path), sim.MockSim())
     assert _lines(tmp_path) == ["genesis"]
 
