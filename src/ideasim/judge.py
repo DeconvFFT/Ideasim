@@ -10,7 +10,8 @@ finding it cites (a sentence can cite C1 and say something no number or offer na
 Blocks the report when tracing finds an unsupported number or claim or a summary sentence that orders the offers
 against the report's numbers (order_reasons), the ranking caveat is missing, a judge reply can't be parsed, the two
 judges disagree, or both find a check false. Failed controls leave the report flagged (the controls already flag
-it), not blocked: an honest "no" must survive.
+it), not blocked: an honest "no" must survive. A problem in the summary alone (summary_reasons) goes back to the
+writer once before the report is judged (run.run), so that a wrong block costs one call and not the whole run.
 
 Each lens's result in rep["judge"]["lenses"] holds its checks and its one-sentence "notes", so the owner can see why
 a lens said false (None when the lens gave no valid checklist).
@@ -469,7 +470,7 @@ def order_reasons(rep: dict) -> list[str]:
         why = next((w for c, field, earlier in _clauses(m, topic, n) for read in _orders(c, field, n)
                     if not limited(*read[:2], earlier, nearby) and (w := wrong(*read))), None)
         if why:
-            reasons.append(f"the summary {why}. Go by the ranked offers table, not by this sentence: "
+            reasons.append(f"the summary {why}. {report_mod.GO_BY_TABLE}: "
                            f"\"{gw_mod.one_line(sentence, NOTES_MAX)}\"")
         subject = re.match(r"(?:[^@,]* , )?(?:\w+ ){0,2}@(\d+) ", m)
         if subject and len(set(re.findall(r"@\d+", m))) == 1:
@@ -500,14 +501,18 @@ def _evidence_numbers(rep: dict, ref: str) -> set[str] | None:
     return None
 
 
-def trace(rep: dict) -> list[str]:
-    reasons = []
-    numbered = [a["arm"] for a in rep.get("arms", []) if re.search(r"\d", a["arm"])]
-    worded = [name for name in numbered if re.search(r"[^\W\d_]", name)]  # "30 people will buy": 30 is no name there
-    claim_nums: set[str] = set(CONSTANTS)
-    ids = set()
+def _numbered(rep: dict, worded: bool = False) -> list[str]:
+    """The offers' names that hold a digit; worded: only those with a letter too, since "30 people will buy" is a claim
+    even beside an offer called "30"."""
+    return [a["arm"] for a in rep.get("arms", [])
+            if re.search(r"\d", a["arm"]) and (not worded or re.search(r"[^\W\d_]", a["arm"]))]
+
+
+def claim_reasons(rep: dict) -> list[str]:
+    """What is wrong in the claims, which the code writes: evidence that is missing, a number it does not hold, or a
+    market claim."""
+    reasons, names = [], _numbered(rep)
     for c in rep.get("claims", []):
-        ids.add(c["id"])
         allowed = set(CONSTANTS)
         for ref in c.get("evidence", []):
             nums = _evidence_numbers(rep, ref)
@@ -517,25 +522,37 @@ def trace(rep: dict) -> list[str]:
                 allowed |= nums
         if not c.get("evidence"):
             reasons.append(f"claim {c['id']} has no evidence")
-        found = _nums(_without_names(c["text"], numbered))
-        for n in found:
+        for n in _nums(_without_names(c["text"], names)):
             if n not in allowed and n.lstrip("-") not in allowed:
                 reasons.append(f"claim {c['id']} number {n} is not in its evidence")
-        claim_nums |= set(found)
+        for span in absolute_claims(_without_names(c["text"], _numbered(rep, worded=True))):
+            reasons.append(f"claim {c['id']} makes an absolute claim: {span!r}")
+    return reasons
+
+
+def summary_reasons(rep: dict) -> list[str]:
+    """What is wrong in the writer's summary: a citation or number no claim supports, a market claim, or an order of
+    the offers the report's numbers contradict (order_reasons)."""
+    reasons, names, claims = [], _numbered(rep), rep.get("claims", [])
+    claim_nums = set(CONSTANTS).union(*(_nums(_without_names(c["text"], names)) for c in claims))
     s = rep.get("summary", "")
     cited = set(re.findall(r"\[(C\d+)\]", s))
     if not cited:
         reasons.append("summary cites no claim")
-    for c in sorted(cited - ids):
+    for c in sorted(cited - {c["id"] for c in claims}):
         reasons.append(f"summary cites unknown claim {c}")
     stripped = _LIST_MARKER.sub("", re.sub(r"\[C\d+\]", "", s))
-    for n in _nums(_without_names(stripped, numbered)):
+    for n in _nums(_without_names(stripped, names)):
         if n not in claim_nums:
             reasons.append(f"summary number {n} is not supported by any claim")
-    for where, text in [("summary", s)] + [(f"claim {c['id']}", c["text"]) for c in rep.get("claims", [])]:
-        for span in absolute_claims(_without_names(text, worded)):
-            reasons.append(f"{where} makes an absolute claim: {span!r}")
+    for span in absolute_claims(_without_names(s, _numbered(rep, worded=True))):
+        reasons.append(f"summary makes an absolute claim: {span!r}")
     return reasons + order_reasons(rep)
+
+
+def trace(rep: dict) -> list[str]:
+    """Every problem the code finds in the report's claims and its summary; one is enough to block it."""
+    return claim_reasons(rep) + summary_reasons(rep)
 
 
 def code_checks(rep: dict) -> dict:
@@ -602,6 +619,7 @@ def judge(ctx, rep: dict) -> dict:
         reasons.append("caveats_present is false: the caveats do not say that results are relative rankings from "
                        "simulated personas, not forecasts")
     draft = copy.deepcopy(rep)
+    draft.pop("summary_rewrite", None)  # the judges read the summary the report has, not the draft it replaced
     draft["judge"] = {"status": "pending"}
     sample = [a for a in ctx.answers if a["variant"] == "base"][:40]
     withheld = None
