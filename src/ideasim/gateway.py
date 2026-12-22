@@ -29,6 +29,7 @@ run can report them instead of scoring them quietly. See notes/audit/harness-aud
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -49,6 +50,8 @@ from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
+
+from . import disk
 
 # Role -> exact model id. Planner, judge and writer never answer as personas; workers never plan.
 PINNED: dict[str, str] = {
@@ -154,6 +157,15 @@ class CallFailed(GatewayError):
         super().__init__(message)
         self.kind = kind
         self.usage = usage
+
+
+class RecordingError(GatewayError):
+    """The recording cannot be read, or cannot take a reply. The run ends on it: the next call would be paid for and
+    its reply lost."""
+
+
+class UnsavedReply(CallFailed, RecordingError):
+    """A call that was paid for and whose reply could not be saved."""
 
 
 class RepeatedFailures(BudgetExceeded):
@@ -460,17 +472,65 @@ class ScriptedBackend:
 
 class RecordedBackend:
     """Replays recorded replies. `record` appends one; a miss raises MissingRecording, or asks `fallback` and records
-    its reply when there is one (ask)."""
+    its reply when there is one (ask).
+
+    A reply is one line of the file, and it counts as saved once the disk has the whole line (disk.append). Text after
+    the last newline is a reply that never got that far, from a run that was killed: it is left out when the file is
+    read, and cut off before the next reply is added. Any other line that is no reply is an error."""
+
+    _FIELDS = {"key": str, "text": str, "input_tokens": int, "output_tokens": int}  # what a replay cannot do without
 
     def __init__(self, path: Path, fallback: Backend | None = None):
         self.path = Path(path)
         self.fallback = fallback
-        self._rows: dict[str, dict] = {}
-        if self.path.exists():
-            for line in self.path.read_text().splitlines():
-                if line.strip():
-                    row = json.loads(line)
-                    self._rows[row["key"]] = row
+        self._unsaved = ""  # why a paid reply could not be saved
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = self.path.read_bytes() if self.path.exists() else b""
+        except OSError as e:
+            raise RecordingError(f"the recording {self.path} cannot be read ({e.strerror})") from e
+        whole = data.rfind(b"\n") + 1
+        rows = [self._row(line, n) for n, line in enumerate(data[:whole].split(b"\n"), 1) if line.strip()]
+        self._rows: dict[str, dict] = {row["key"]: row for row in rows}
+        self._size, self._whole = len(data), whole
+
+    def _row(self, line: bytes, n: int) -> dict:
+        try:
+            row = json.loads(line.decode())
+        except (ValueError, RecursionError):
+            row = None
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), t) for k, t in self._FIELDS.items()):
+            raise RecordingError(f"line {n} of the recording {self.path} is not a reply, so the file was damaged or "
+                                 "edited. Nothing was asked. The other lines may hold replies that were paid for: keep "
+                                 "a copy of the file, then take that line out")
+        return row
+
+    @contextlib.contextmanager
+    def hold(self):
+        """Keeps every other process from adding to the file until the block ends. Two runs that add to one recording
+        would each pay for what the other already asked."""
+        with contextlib.ExitStack() as stack:
+            try:
+                held = stack.enter_context(disk.hold(self.path))
+            except disk.InUse as e:
+                raise RecordingError(f"another run is adding to the recording {self.path}. Nothing was asked. Wait for "
+                                     "it to end, then run this again: it replays what that run paid for") from e
+            except OSError as e:
+                raise RecordingError(f"the recording {self.path} cannot be written ({e.strerror}). Nothing was "
+                                     "asked") from e
+            with held.lock:
+                self._catch_up(held)
+            yield held
+
+    def _catch_up(self, held: disk.Held) -> None:
+        """Reads the file again when something was added to it since: by a run that has ended, or by this process
+        through another RecordedBackend."""
+        if not held.in_place():
+            raise RecordingError(f"the recording {self.path} was moved or replaced during the run. Nothing was asked")
+        if os.fstat(held.fd).st_size != self._size:
+            self._load()
 
     def record(self, req: Request, reply: Reply) -> None:
         """Keeps the reply for req. Its text goes through redact(), as the cost log does (owner decision O19), so a
@@ -478,37 +538,48 @@ class RecordedBackend:
         row = {"key": req.key(), "role": req.role, "model": req.model, "effort": req.effort,
                **{k: v for k, v in asdict(reply).items() if k != "replayed"}}
         row["text"] = redact(row["text"])
-        self._rows[row["key"]] = row
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as f:
-            f.write(json.dumps(row, sort_keys=True) + "\n")
+        line = (json.dumps(row, sort_keys=True) + "\n").encode()
+        with self.hold() as held, held.lock:
+            self._catch_up(held)
+            if self._size > self._whole:
+                os.ftruncate(held.fd, self._whole)
+                self._size = self._whole
+            disk.append(held.fd, line)
+            self._rows[row["key"]] = row
+            self._size = self._whole = self._size + len(line)
 
     def holds(self, req: Request) -> bool:
         """Whether this request would be answered from the recording, which costs nothing."""
         return req.key() in self._rows
 
     def ask(self, req: Request) -> Reply:
-        """A new reply from the fallback, recorded. The file is tried first, so nothing is paid for a reply that could
-        not be saved; if it still cannot be when the reply is there, the call was paid for and is a CallFailed."""
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.open("a").close()
-        except OSError as e:
-            raise GatewayError(f"the recording {self.path} cannot be written ({e.strerror}). Nothing was asked") from e
-        reply = self.fallback(req)
-        try:
-            self.record(req, reply)
-        except OSError as e:
-            raise CallFailed(f"the reply could not be saved in {self.path} ({e.strerror})", "unsaved",
-                             billing_classes(reply)) from e
-        return reply
+        """A new reply from the fallback, recorded. Whether it could be saved is checked first, as far as that can be
+        known, so nothing is paid for a reply that would be lost; if it still cannot be saved when it is there, the
+        call was paid for and is a CallFailed, and no other is made."""
+        with self.hold():
+            if self._unsaved:
+                raise RecordingError(f"an earlier reply could not be saved in {self.path} ({self._unsaved}). Nothing "
+                                     "was asked")
+            if not disk.has_room(self.path.parent):
+                raise RecordingError(f"the disk has no room for the recording {self.path}. Nothing was asked. Make "
+                                     "some, then run this again: it replays what was already paid for")
+            reply = self.fallback(req)
+            try:
+                self.record(req, reply)
+            except (OSError, RecordingError) as e:
+                self._unsaved = getattr(e, "strerror", None) or str(e)
+                raise UnsavedReply(f"the reply could not be saved in {self.path} ({self._unsaved})", "unsaved",
+                                   billing_classes(reply)) from e
+            return reply
 
     def __call__(self, req: Request) -> Reply:
-        row = self._rows.get(req.key())
-        if row is None:
+        if not self.holds(req):
             if self.fallback is None:
                 raise MissingRecording(f"no recording for role={req.role} key={req.key()[:12]}")
-            return self.ask(req)
+            with self.hold():
+                if not self.holds(req):  # a run that has ended since the file was read may have paid for it
+                    return self.ask(req)
+        row = self._rows[req.key()]
         # A row recorded before cache classes were kept has none: every input token replays as uncached input.
         return Reply(row["text"], row["input_tokens"], row["output_tokens"], row.get("stop", ""),
                      row.get("cache_read_tokens", 0), row.get("cache_write_tokens", 0),
