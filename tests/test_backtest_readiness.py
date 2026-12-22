@@ -341,7 +341,8 @@ def test_only_an_unusable_reply_is_asked_again_once_a_run_and_replays_stay_the_s
     assert run(f"recorded:{rec}") == run(f"record:{rec}", "--reask-unusable") == (0, 0, results)
 
 
-def test_a_call_that_fails_again_is_all_a_rerun_asks_and_the_good_plan_before_it_is_kept(tmp_path, capsys, claude, real):
+def test_a_call_that_fails_again_is_all_a_rerun_asks_and_the_good_plan_before_it_is_kept(tmp_path, capsys, claude,
+                                                                                         real):
     """The planner's reply was replayed just before the worker call failed, and it was not the one to ask again."""
     rec, venture = tmp_path / "r.jsonl", bt.load_frozen(real).split["dev"][0]
     claude.bad = ("worker", venture, g.GatewayError("claude CLI error: overloaded"))

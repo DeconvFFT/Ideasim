@@ -83,7 +83,8 @@ def test_error_replies_are_logged_at_the_usage_they_report_and_stop_at_the_cap(t
     (HANGS, "timeout"), (GARBAGE, "unreadable"), ("exit 97", "unreadable"), ("echo '[1, 2]'", "unreadable"),
     ("printf '\\377\\376'", "unreadable"), (_says(usage=None), "unreadable"),
     (_says(usage={"input_tokens": "many"}), "unreadable"), (_says(-5), "unreadable"),
-    (_says(error=True, usage=None), "error"), (DEEP, "unreadable"), (_says(usage={"input_tokens": 1e999}), "unreadable"),
+    (_says(error=True, usage=None), "error"), (DEEP, "unreadable"),
+    (_says(usage={"input_tokens": 1e999}), "unreadable"),
     (_says(usage=None) + "; exit 3", "error"),
 ], ids=["hangs", "not-json", "dies", "not-an-object", "not-text", "no-usage", "bad-usage", "negative", "bare-error",
         "too-deep", "endless", "exit-code"])

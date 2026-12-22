@@ -15,7 +15,8 @@ RUST = ROOT / "fixtures" / "grounding" / "rust_developer_population.csv"
 
 def test_each_split_says_in_how_many_items_someone_of_each_kind_was_asked(tmp_path, capsys):
     argv = ["backtest", "evaluate", str(ROOT / "fixtures" / "backtest" / "synthetic-v1"), "--split", "validation",
-            "--backend", "mock", "--scorer", "hashing", "--no-controls", "--per-segment", "2", "--selfcheck-worlds", "0",
+            "--backend", "mock", "--scorer", "hashing", "--no-controls", "--per-segment", "2",
+            "--selfcheck-worlds", "0",
             "--predictors", "hybrid,base_rate", "--grounding", str(RUST), "--out", str(tmp_path / "out")]
     assert cli.main(argv) == 0
     out = next(p for p in (tmp_path / "out").rglob("predictions.jsonl")).parent
