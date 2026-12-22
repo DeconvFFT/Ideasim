@@ -115,7 +115,7 @@ _ALL = rf"(?:every(?:\s+(?:single\s+)?one|one\s+we\s+asked|body)|{_QUANT})"
 _COUNT = rf"{_NUMBER}(?:\s+(?:hundred|thousand|million|dozen)\b)?"
 _ANY_LEAD = (r"(?:(?!(?:show(?:ing)?|send(?:ing)?|giv(?:e|ing)|ask(?:ing)?|split|pick|try|invite|needs?|gets?|let|"
              r"(?:test|run)\s+(?:it|each|both|them)|not?|never|nobody|nothing|cannot|\w+n't)\b)[\w'-]+,?\s+){0,7}?")
-_LEAD = (r"(?!that\s+is\s+all\b)(?:(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
+_LEAD = (r"(?:(?!that\s+is\s+all\b)(?:and|or|so|it|that|this|which|is|are|it's|they're|be|would|we|i|with|about|"
          r"around|roughly|nearly|almost|virtually|practically|over|under|well|only|just|likely|probably|perhaps|maybe|"
          r"expect|think|say|says|shows|suggests?|found|at\s+least|at\s+most|up\s+to|close\s+to|"
          r"(?:more|less|fewer)\s+than|as\s+(?:many|few|much)\s+as|(?:in\s+)?(?:the|our|this)\s+(?:best\s+)?"
@@ -126,15 +126,15 @@ _WHOSE = rf"(?:\s+of)?(?:\s+[\w'-]+){{0,2}}\s+(?:{_WHO}|owners?|market)"
 _OF_ANY = (r"\s+of(?!\s+(?:(?:the|our|your)\s+)?(?:that|this|it|them|all|what|question|answer|story|picture|puzzle|"
            r"problem|point|work|job|risk|time)\b)(?:\s+[\w'-]+){1,3}?")
 _WILL = r"(?:\s+(?:will|would|do|sa(?:y|id|ying)\s+yes))?"
-_END = r"(?:(?<!half)\s+(?:a|per|each)\s+(?:day|week|month|year))?\s*(?:[.,;:!?)\u2014\u2013-]|$)"
-_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,?(\u2014\u2013=-]|[.!](?=\s)|\b(?:is|are)\b)\s*)+"
+_END = r"(?:(?<!half)\s+(?:a|per|each)\s+(?:day|week|month|year))?(?:\s*(?:[.,;:!?)\u2014\u2013]|$)|\s+-)"
+_ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:(?:[:;,.!?(\u2014\u2013=]|\s-+|\b(?:is|are)\b)\s*)+"
                      rf"(?:(?:{_ANY_LEAD}{_PART}|{_LEAD}{_ALL})(?:(?:{_OF_ANY}|{_WILL}){_END}|"
                      rf"{_WHOSE}(?:{_END}|\s+(?:with|in|like|who|that|we|to|will|would)\b))|"
                      rf"{_LEAD}{_COUNT}{_OF}(?:\s+{_WHO})?{_END})", re.I)
 # The amount comes first: "Half of them: that is how many ...", "Two-thirds is how many ...".
-_THAT_IS = (r"\s*[,:;\u2014\u2013-]\s*(?:(?:so|and)\s+)?(?:that|this|which|it)"
+_THAT_IS = (r"\s*(?:[,:;\u2014\u2013]|\s-+)\s*(?:(?:so|and)\s+)?(?:that|this|which|it)"
             r"(?:\s+(?:is|shows|means|tells\s+(?:us|you))|'s)")
-_ANSWERED = re.compile(rf"(?:(?:^|[.,:;!?(\u2014\u2013-]\s*){_LEAD}(?:(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})?|"
+_ANSWERED = re.compile(rf"(?:(?:^|[.,:;!?(\u2014\u2013]|\s-+)\s*{_LEAD}(?:(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})?|"
                        rf"(?!one\b){_COUNT}(?:{_OF}\s+{_WHO})?)(?:\s+(?:is|are)|{_WILL}{_THAT_IS})|"
                        rf"(?:\b(?:{_PART}|{_ALL})(?:{_WHOSE}|{_OF_ANY})|\b{_COUNT}{_OF}\s+{_WHO}|"
                        rf"\d[^.,:;\u2014\u2013]{{0,40}}){_WILL}{_THAT_IS})\s+(?:\w+\s+)?$", re.I)
