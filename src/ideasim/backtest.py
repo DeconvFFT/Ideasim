@@ -511,7 +511,7 @@ class Ledger:
             last = prior[-1]
             done = any(e["kind"] == "scored" and e["attempt"] == last["attempt"] for e in entries)
             how = "" if done else ("; it never finished, so the process was probably killed while scoring, and it "
-                                   "counts because its output may exist")
+                                   "counts because its output may exist, also as hidden files that end in .part")
             raise SealedTestUsed(f"sealed test split already scored (attempt {last['attempt']}, opened "
                                  f"{last['time']}{how}); re-scoring needs a written reason (force_reason)")
         if len(force_reason.strip()) < MIN_REASON:

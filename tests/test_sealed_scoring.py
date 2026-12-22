@@ -199,13 +199,22 @@ CRASH = """
 import os, sys
 from pathlib import Path
 from ideasim import backtest as bt, disk, sim
-from test_sealed_scoring import CRASHED, _cfg
+from test_sealed_scoring import CRASHED, RESULTS, _cfg
 
 where = {"scoring": (bt, "score_predictors"), "writing": (disk.Together, "write"), "placing": (disk.os, "replace"),
-         "closing": (bt.Ledger, "close_sealed")}[sys.argv[2]]
-was = getattr(*where)
+         "flushing": (disk.Together, "write"), "closing": (bt.Ledger, "close_sealed")}[sys.argv[2]]
+was, sync, flushed = getattr(*where), os.fsync, []
+def half(fd):
+    flushed.append(fd)
+    if len(flushed) < len(RESULTS):
+        return sync(fd)
+    os.ftruncate(fd, os.fstat(fd).st_size // 2)
+    os._exit(CRASHED)
 def crash(*a, **kw):
     if sys.argv[2] == "placing" and not str(a[1]).endswith("metrics.json"):
+        return was(*a)
+    if sys.argv[2] == "flushing":
+        disk.os.fsync = half
         return was(*a)
     os._exit(CRASHED)
 setattr(*where, crash)
@@ -225,6 +234,14 @@ def test_a_crash_once_a_result_may_have_been_written_counts(tmp_path, where, lef
     assert _child(CRASH, tmp_path, where).returncode == CRASHED
     assert _lines(tmp_path) == ["genesis", "opened"] and left in (None, _left(tmp_path))
     with pytest.raises(bt.SealedTestUsed, match="never finished"):
+        bt.evaluate(_cfg(tmp_path, 2), sim.MockSim())
+
+
+def test_no_result_has_its_name_while_one_is_only_half_on_the_disk(tmp_path):
+    """Half a metrics.json under its own name would be read as the result."""
+    assert _child(CRASH, tmp_path, "flushing").returncode == CRASHED
+    assert _left(tmp_path) and not _left(tmp_path) & RESULTS
+    with pytest.raises(bt.SealedTestUsed, match=r"never finished.*hidden files that end in \.part"):
         bt.evaluate(_cfg(tmp_path, 2), sim.MockSim())
 
 
@@ -272,7 +289,9 @@ def test_the_results_are_on_the_disk_before_the_ledger_says_scored(tmp_path, mon
     noted("replace", lambda src, dst: Path(dst).name)
     noted("sync_folder", lambda d: Path(d).name)
     bt.evaluate(_cfg(tmp_path), sim.MockSim())
-    after = steps[steps.index("opened"):]
+    opened = steps.index("opened")
+    after = steps[opened:]
+    assert steps[opened - 1] == "set" and after.index("set") < min(map(after.index, RESULTS))  # the slip's two steps
     assert RESULTS <= set(after[:after.index("try-1")]) and after.index("try-1") < after.index("scored")
 
 

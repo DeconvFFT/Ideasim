@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,27 @@ def test_a_reply_that_did_not_reach_the_disk_is_not_saved(tmp_path, monkeypatch,
         rec(_ask(2))
     monkeypatch.undo()
     assert e.value.kind == "unsaved" and path.read_bytes() == whole and not rec.holds(_ask(2))
+
+
+def test_a_write_that_fails_takes_no_reply_of_another_thread_with_it(tmp_path, monkeypatch):
+    """A failed write is cut off from where it began. What another thread had saved after it would go too."""
+    path = tmp_path / "r.jsonl"
+    rec, write = _recording(path, 1), os.write
+    other = threading.Thread(target=rec.record, args=(_ask(3), _answer(_ask(3))))
+
+    def half(fd, data):
+        if b"question 2" not in data:
+            return write(fd, data)
+        write(fd, data[:40])
+        other.start()
+        other.join(0.5)  # it has to wait for this write to end, so it is still there after the half second
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(disk.os, "write", half)
+    with pytest.raises(OSError, match="No space left on device"):
+        rec.record(_ask(2), _answer(_ask(2)))
+    other.join()
+    assert _held(path, 1, 2, 3) == [True, False, True]
 
 
 def test_after_a_reply_that_could_not_be_saved_nothing_more_is_asked(tmp_path, monkeypatch):

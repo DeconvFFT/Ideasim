@@ -127,6 +127,21 @@ def test_a_failed_prediction_is_scored_as_one_and_its_counts_are_kept(capsys, mo
     assert f"{venture} (9 of 16, so it is a failed prediction)" in page
 
 
+def test_the_good_replies_to_the_controls_do_not_save_a_prediction(tmp_path, model, real):
+    """The controls are on by default and ask far more than the score does: 2 bad replies of 10 are 2 of about 235 when
+    theirs are counted in."""
+    venture = bt.load_frozen(real).split["dev"][0]
+    model.spoilt = {venture: (2, UNUSABLE["refused"])}
+    cfg = bt.BacktestConfig(set_dir=real, out_dir=tmp_path / "o", split="dev", predictors=("hybrid", "base_rate"),
+                            grounding_path=RUST, per_segment=10, scorer="hashing", selfcheck_worlds=0)
+    m = bt.evaluate(cfg, g.ClaudeCLIBackend())
+    rows = [json.loads(x) for x in (cfg.out_dir / "predictions.jsonl").read_text().splitlines()]
+    row = next(r for r in rows if (r["predictor"], r["id"]) == ("hybrid", venture))
+    assert _counts(row) == (2, 10, False) and row["score"] is None
+    assert m["persona_replies"]["hybrid"]["failed"] == [venture]
+    assert sum(q.role == "worker" and _room(venture) in q.prompt for q in model.asked) > 20
+
+
 def test_only_the_replies_the_score_is_made_of_are_counted(tmp_path, model):
     """With the controls on a run asks its personas several times over. Good replies to those do not make up for bad
     ones in the score, nor the other way round."""
