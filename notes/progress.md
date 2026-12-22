@@ -309,8 +309,8 @@
   proposed, the owner's call). Real cost: about $0.15 an item without the self-checks, which give the same
   predictions, so about $21 for all 140 (crates-frame.md, section 12). Nothing was spent and the real set is not
   frozen. Gate: 1,695 passed, exit 0 (`notes/evidence/2026-12-21-backtest-rehearsal.txt`).
-- 2026-12-22, readiness round for the paid backtest. Outside reviews of the 2026-12-21 state found faults that would have
-  cost money or the one sealed test; all are fixed on this branch, each with a test that failed first. Spending needs
+- 2026-12-22, readiness round for the paid backtest. Outside reviews of the 2026-12-21 state found faults that would
+  have cost money or the one sealed test; all are fixed on this branch, each with a test that failed first. Spending needs
   `--spend-ok`; a paid reply survives a full disk or a stop; the sealed test opens once; the panel is one table of
   20,000 rows; a persona reply with no answer to the purchase question counts as unusable (64cd8a0; 1 of 11,072 real
   answers so far). The writer now gets one rewrite when code blocks its summary. The looser market-claim wording that

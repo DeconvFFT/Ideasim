@@ -1,0 +1,100 @@
+commit 124b0c8, 2026-12-22T04:50:53Z
+PROVEN      M0  egress test proves the only non-loopback destination reachable from a run is the pinned model endpoint: any other host is refused
+            real source: exit 0; broken egress.py: exit 1, +  where True = host_ok('huggingface.co')
+            limit: the guard covers this program, not the `claude` program it starts: only an OS firewall or the environment's network allowlist limits that one
+PROVEN      M0  egress test proves the only non-loopback destination reachable from a run is the pinned model endpoint: a datagram is a way out too
+            real source: exit 0; broken egress.py: exit 1, Failed: DID NOT RAISE EgressBlocked
+PROVEN      M0  egress test proves the only non-loopback destination reachable from a run is the pinned model endpoint: every command runs inside the guard
+            real source: exit 0; broken cli.py: exit 1, assert ([False, False] == [True, True]
+PROVEN      M0  licence scan reports no AGPL/GPL dependency: GPL and AGPL are forbidden
+            real source: exit 0; broken licences.py: exit 1, +  where False = forbidden('GNU Affero General Public License v3')
+            limit: a package that declares no licence passes the scan
+PROVEN      M0  gateway pins model ids per role: a role gets its own model, not another pinned one
+            real source: exit 0; broken gateway.py: exit 1, AssertionError: assert ['claude-opus-5-5'] == ['claude-haiku-5-5']
+PROVEN      M0  logs tokens and cost per call: the cost
+            real source: exit 0; broken gateway.py: exit 1, assert 0.0 == 0.00015000000...0001 ± 1.5e-10
+PROVEN      M0  logs tokens and cost per call: the tokens
+            real source: exit 0; broken gateway.py: exit 1, At index 0 diff: ('planner', 'r1', 'error', 0, 0.4) != ('planner', 'r1', 'error', 100000, 0.4 ± 4.0e-07)
+PROVEN      M0  logs tokens and cost per call: a call that fails is a call
+            real source: exit 0; broken gateway.py: exit 1, Actual message: '3 planner calls in a row failed, so no more calls are made. The last error: claude CLI error:
+PROVEN      M0  stops at budget: the call that would cross the cap is refused
+            real source: exit 0; broken gateway.py: exit 1, Failed: DID NOT RAISE BudgetExceeded
+PROVEN      M1  memory store property tests pass (no note without evidence: a note needs evidence that checks
+            real source: exit 0; broken memory.py: exit 1, assert True == False
+PROVEN      M1  MEMORY.md <= 200 lines and 25 KB: the line cap
+            real source: exit 0; broken memory.py: exit 1, AssertionError: assert (402 <= 200)
+PROVEN      M1  MEMORY.md <= 200 lines and 25 KB: the size cap
+            real source: exit 0; broken memory.py: exit 1, AssertionError: assert (152 <= 200 and 48202 <= (25 * 1024))
+PROVEN      M1  injected seed text never reaches MEMORY.md: a note whose evidence is a seed document is refused
+            real source: exit 0; broken memory.py: exit 1, Failed: DID NOT RAISE NotPromotable
+            limit: seed text that a persona repeats in under 40 characters is not caught by the copy check; the owner still approves every promotion
+PROVEN      M2  `ideasim run fixtures/ideas/<idea>.md --backend mock` writes report.md + report.json end to end: report.md is written
+            real source: exit 0; broken run.py: exit 1, FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-root/pytest-5564/test_end_to_end_run_w
+PROVEN      M2  two runs with the same seed and recorded replies are byte-identical: nothing in the report reads a clock
+            real source: exit 0; broken run.py: exit 1, At index 3819 diff: b'4' != b'5'
+PROVEN      M3  a known-bad fixture idea is caught by the controls: references that do not separate good from bad fail the run
+            real source: exit 0; broken controls.py: exit 1, assert True is False
+PROVEN      M3  a known-bad fixture idea is caught by the controls: the bad idea is told NO
+            real source: exit 0; broken controls.py: exit 1, AssertionError: assert 'above known-good median' == 'below known-good median'
+            limit: the mock scores an offer by its wording, and this idea is written in words it marks down; no real model has been asked about it
+PROVEN      M3  a known-bad fixture idea is caught by the controls: a NO means something, since a good idea is told YES
+            real source: exit 0; broken controls.py: exit 1, AssertionError: assert ('below known-good median' == 'above known-good median'
+PROVEN      M3  the judge blocks a report with an unsupported claim: a number no claim holds
+            real source: exit 0; broken judge.py: exit 1, AssertionError: lie passed the trace: 'self-serve has the highest mean purchase intent of the offers tested (m
+            limit: a false claim with no number, offer order or market share in it is left to the model judges
+PROVEN      M3  the judge blocks a report with an unsupported claim: a summary that turns the ranking round
+            real source: exit 0; broken judge.py: exit 1, AssertionError: assert 'ok' == 'pass'
+            limit: some ways to put the offers in the wrong order are not read, and are left to the model judges; tests/test_judge_order.py and test_judge_order_places.py list the known ones
+PROVEN      M3  a judge disagreement blocks the report: the two judges' answers are compared
+            real source: exit 0; broken judge.py: exit 1, AssertionError: assert 'pass' == 'blocked'
+PROVEN      M4  frozen set file with sources and hash: a changed set refuses to run
+            real source: exit 0; broken backtest.py: exit 1, Failed: DID NOT RAISE FrozenSetError
+PROVEN      M4  frozen set file with sources and hash: an item with no source is refused
+            real source: exit 0; broken backtest.py: exit 1, Failed: DID NOT RAISE SchemaError
+PROVEN      M4  three-way split: each item is in one split
+            real source: exit 0; broken backtest.py: exit 1, AssertionError: assert ['s-002', 's-...004', 's-004'] == ['s-000', 's-...004', 's-005']
+PROVEN      M4  leakage probe: an item a model already knows is dropped
+            real source: exit 0; broken backtest.py: exit 1, assert (False)
+            limit: the real models knew none of the real set's outcomes, so the probe has never caught anything on a real model
+PROVEN      M4  baselines (single call, base rate, random, all-Opus, hybrid): the base rate learns from dev only
+            real source: exit 0; broken backtest.py: exit 1, assert 0.675287 == 0.611111111111111 ± 1.0e-06
+PROVEN      M4  baselines (single call, base rate, random, all-Opus, hybrid): random is drawn per item
+            real source: exit 0; broken backtest.py: exit 1, AssertionError: assert (True and 1 == 50)
+PROVEN      M4  baselines (single call, base rate, random, all-Opus, hybrid): all-Opus uses the planner's model everywhere
+            real source: exit 0; broken backtest.py: exit 1, 'claude-haiku-5-5'
+PROVEN      M4  baselines (single call, base rate, random, all-Opus, hybrid): the single call runs
+            real source: exit 0; broken backtest.py: exit 1, AssertionError: refused: unknown or empty predictors: ['single_call']
+PROVEN      M4  baselines (single call, base rate, random, all-Opus, hybrid): the hybrid runs
+            real source: exit 0; broken backtest.py: exit 1, AssertionError: assert set() == {'all_opus', ...'single_call'}
+PROVEN      M4  metrics table with 95% CIs: the intervals cover the truth 95% of the time
+            real source: exit 0; broken backtest.py: exit 1, assert 0.915 <= 0.545
+PROVEN      M4  metrics table with 95% CIs: the table shows them
+            real source: exit 0; broken backtest.py: exit 1, assert '0.63' == '0.63 (0.24 to 0.91)'
+PROVEN      M4  Real runs need the owner's go (they use the owner's Claude subscription): a paid run is refused without it
+            real source: exit 0; broken cli.py: exit 1, assert ([Request(role...intent'), ...] == []
+            limit: the program cannot tell who typed --spend-ok
+PROVEN      M4  on mocks the harness is proven end to end: metrics.md is written
+            real source: exit 0; broken backtest.py: exit 1, FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-root/pytest-5594/test_the_table_shows_
+PROVEN      M5  dream pass on a seeded store fixes a wrong note: an approved fix is applied
+            real source: exit 0; broken dream.py: exit 1, AssertionError: assert ('wrong', 'En...ce too high.') == ('active', 'C...ce too high.')
+PROVEN      M5  merges duplicates: two notes that say the same become one
+            real source: exit 0; broken dream.py: exit 1, AssertionError: assert ('active', None) == ('merged', 1)
+PROVEN      M5  deletes, edits and promotions wait for review: a delete waits
+            real source: exit 0; broken dream.py: exit 1, AssertionError: ({'kind': 'delete'}, [('edit', 'waiting'), ('pattern', 'waiting')])
+PROVEN      M5  deletes, edits and promotions wait for review: an edit waits
+            real source: exit 0; broken dream.py: exit 1, AssertionError: assert ('active' == 'wrong'
+PROVEN      M5  deletes, edits and promotions wait for review: a promotion waits
+            real source: exit 0; broken dream.py: exit 1, At index 1 diff: 1 != 0
+PROVEN      M5  run twice = run once (property test): a second pass with nothing new does not run
+            real source: exit 0; broken dream.py: exit 1, AssertionError: the second pass changed the store
+PROVEN      M5  review-gate model checked
+            test_dream_gate_model.py: exit 0 (it holds in every state, and each broken gate is caught)
+NOT A LINE  `.venv/bin/pytest -q` passes with every test below present
+            the gate, scripts/check.sh, runs the whole suite
+NOT A LINE  having been seen red first
+            every test above is seen red here, against a broken copy; the notes record a red run for later work, and no record was checked for each of the first tests
+NOT A LINE  review-gate model checked
+            tests/test_dream_gate_model.py checks the model in every state and catches each broken gate; this script runs it with M5
+
+41 proven, 0 not proven
+exit 0, 413 s
