@@ -60,6 +60,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 
+from . import disk
 from . import gateway as gw_mod
 from . import idea as idea_mod
 from . import plan as plan_mod
@@ -380,10 +381,21 @@ class Ledger:
         return _sha(json.dumps(entry, sort_keys=True).encode())
 
     @staticmethod
-    def _parse(text: str) -> tuple[dict | None, list[dict], str]:
+    def _written(text: str) -> str:
+        """The ledger without a last line that a crash cut short. No step goes on before the disk has its line, so what
+        that line was to record never happened. One that only lacks its newline is a line."""
+        head, newline, last = text.rpartition("\n")
+        try:
+            json.loads(last or "0")
+        except json.JSONDecodeError:
+            return head + newline
+        return text
+
+    @classmethod
+    def _parse(cls, text: str) -> tuple[dict | None, list[dict], str]:
         """(genesis or None, scoring entries, head hash) after checking the whole chain."""
         prev, gen, out = "", None, []
-        for k, line in enumerate(text.splitlines(), 1):
+        for k, line in enumerate(cls._written(text).splitlines(), 1):
             if not line.strip():
                 continue
             try:
@@ -422,7 +434,13 @@ class Ledger:
             fcntl.flock(f, fcntl.LOCK_EX)
             try:
                 f.seek(0)
-                _gen, entries, head = self._parse(f.read())
+                text = f.read()
+                _gen, entries, head = self._parse(text)
+                whole = self._written(text)
+                if whole != text:
+                    f.truncate(len(whole.encode()))
+                elif whole and not whole.endswith("\n"):
+                    disk.append(f.fileno(), b"\n")
                 yield f, entries, head
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
@@ -490,9 +508,7 @@ class Ledger:
 
     def _append(self, f, prev: str, entry: dict) -> dict:
         entry = {**entry, "prev": prev}
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
+        disk.append(f.fileno(), (json.dumps(entry, sort_keys=True) + "\n").encode())
         return entry
 
     def start(self, fingerprint: str, split_seed: int, test_ids) -> dict:
