@@ -53,6 +53,21 @@ def _nums(text: str) -> list[str]:
     return NUM.findall(text)
 
 
+# What after a name says that its last number is a figure all the same: "GlowKit 3.5", "GlowKit 3 million people".
+_FIGURE_GOES_ON = (r"[.,-]\d|\s*(?:%|(?:percent|per\s+cent|k|m|bn|b|thousand|million|billion|trillion)\b)|"
+                   r"\s+(?:in|out\s+of)\s+\d")
+
+
+def _without_names(text: str, names: list[str]) -> str:
+    """The text with "offer" for each of these offer names, whatever its case, hyphens or spaces, so that the 30 in
+    "30-day trial" is not read as a figure. The same digits anywhere else stay."""
+    for name in sorted(names, key=len, reverse=True):  # "Pro 3 Plus" before "Pro 3"
+        spelled = r"[\s_\u2010\u2011\u2013-]+".join(re.escape(part) for part in re.split(r"[\s_-]+", name) if part)
+        text = re.sub(rf"(?<![^\W_])(?<![$-])(?<!\d[.,]){spelled}(?:['\u2019]?s)?(?![^\W_]|{_FIGURE_GOES_ON})",
+                      "offer", text, flags=re.I)
+    return text
+
+
 # Absolute claims about real people or market size, with or without digits. SPEC 3: never "73% of people will buy".
 _QUANT = (r"(?:\d+(?:\.\d+)?\s?%|\d[\d,]*(?:\.\d+)?|[\w-]+\s+(?:percent|per\s+cent)|percent|most|the\s+majority|majority|"
           r"half|a\s+third|a\s+quarter|two\s+thirds|three\s+quarters|nearly\s+all|almost\s+all|almost\s+every(?:\s+one)?|"
@@ -445,6 +460,8 @@ def _evidence_numbers(rep: dict, ref: str) -> set[str] | None:
 
 def trace(rep: dict) -> list[str]:
     reasons = []
+    numbered = [a["arm"] for a in rep.get("arms", []) if re.search(r"\d", a["arm"])]
+    worded = [name for name in numbered if re.search(r"[^\W\d_]", name)]  # "30 people will buy": 30 is no name there
     claim_nums: set[str] = set(CONSTANTS)
     ids = set()
     for c in rep.get("claims", []):
@@ -458,10 +475,11 @@ def trace(rep: dict) -> list[str]:
                 allowed |= nums
         if not c.get("evidence"):
             reasons.append(f"claim {c['id']} has no evidence")
-        for n in _nums(c["text"]):
+        found = _nums(_without_names(c["text"], numbered))
+        for n in found:
             if n not in allowed and n.lstrip("-") not in allowed:
                 reasons.append(f"claim {c['id']} number {n} is not in its evidence")
-        claim_nums |= set(_nums(c["text"]))
+        claim_nums |= set(found)
     s = rep.get("summary", "")
     cited = set(re.findall(r"\[(C\d+)\]", s))
     if not cited:
@@ -469,11 +487,11 @@ def trace(rep: dict) -> list[str]:
     for c in sorted(cited - ids):
         reasons.append(f"summary cites unknown claim {c}")
     stripped = re.sub(r"\[C\d+\]", "", s)
-    for n in _nums(stripped):
+    for n in _nums(_without_names(stripped, numbered)):
         if n not in claim_nums:
             reasons.append(f"summary number {n} is not supported by any claim")
     for where, text in [("summary", s)] + [(f"claim {c['id']}", c["text"]) for c in rep.get("claims", [])]:
-        for span in absolute_claims(text):
+        for span in absolute_claims(_without_names(text, worded)):
             reasons.append(f"{where} makes an absolute claim: {span!r}")
     return reasons + order_reasons(rep)
 
