@@ -97,7 +97,7 @@ _NEG = re.compile(r"\b(?:not|no|never|cannot|can't|don't|doesn't|do\s+not|does\s
 # its sentence, or a plainer amount given as the answer ("... will buy: half of them", "4.71, which is how many ...").
 _HOW_MANY = re.compile(rf"\bhow\s+many(?:\s+of)?{_WILL_BUY}", re.I)
 _FIGURE = re.compile(rf"\b{_NUMBER}(?:\s?(?:%|(?:k|m|bn|b)\b)|\s+(?:percent|per\s+cent|thousand|million|billion)\b)"
-                     rf"(?!\s*(?:CI|confidence|credible|interval|range)\b)|\b{_RATIO}\b", re.I)
+                     rf"(?!\s*(?:CIs?|confidence|credible|intervals?|ranges?)\b)|\b{_RATIO}\b", re.I)
 _OF = r"(?:\s+of)?(?:\s+(?:the|these|those|your|our|real))*"
 _ANSWER = re.compile(r"[^.,:;!?()\u2014\u2013=]{0,60}?\s*(?:[:,?(\u2014\u2013=-]|\b(?:is|are)\b)\s*"
                      r"(?:(?:and|or|so|it|that|this|is|are|about|around|roughly|nearly|almost|over|under|at\s+least|"

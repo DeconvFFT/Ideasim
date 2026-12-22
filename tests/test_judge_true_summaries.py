@@ -87,6 +87,7 @@ def test_a_figure_that_only_looks_like_a_list_marker_still_needs_support(said):
     "Your real test should measure how many visitors will sign up for each offer.",
     "Show each offer to half of your visitors and count how many people will buy.",
     "Self-serve scored 3.49 higher (95% CI 3.10 to 3.80) [C2]; only a real test can show how many people will buy.",
+    "The 95% CIs do not overlap [C2], and a real test can show how many people will buy.",
     "Most of the objections were about price, so ask real buyers and see how many will pay.",
     "It scored 4.71 on a 1-5 scale [C1], which is not how many people will buy.",
     "What matters most is how many people will buy, and one test of the two offers can show it.",
