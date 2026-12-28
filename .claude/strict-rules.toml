@@ -196,6 +196,25 @@ lets = [
 ]
 
 [[rule]]
+id = "the-work-is-not-handed-to-the-owner"
+answer = "no"
+says = "Never hand the work to the owner: no asking them to upload, find, record or supply anything. Find it, or say what was tried and try another way."
+owner = "No I'll not upload any videos. You cannot offload your work to me"
+tools = "AskUserQuestion|Reply"
+text = '(?i)\b(can|could|would|will) you (please |also |just )?(upload|find|send|give|provide|supply|record|share|attach|film|paste|collect|gather|get|make|write)\b|\bplease (upload|find|send|provide|supply|record|share|attach|film|paste|collect|gather)\b|\bupload (a|an|the|one|two|three|some|any|your|it|them)\b'
+stops = [
+  { tool = "Reply", text = "Can you upload two or three short videos where you like how the people talk?" },
+  { tool = "Reply", text = "Two or three short videos would do. Please upload the files." },
+  { tool = "Reply", text = "Could you please send me an advert you like?" },
+  { tool = "AskUserQuestion", questions = [{ question = "How do we go on?", options = [{ label = "Upload a video" }] }] },
+]
+lets = [
+  { tool = "Reply", text = "I watched twelve conversations. Can I send you the script to read?" },
+  { tool = "Reply", text = "You'll get one card. Do you want the longer version?" },
+  { tool = "AskUserQuestion", questions = [{ question = "Allow this site so I can watch the films?" }] },
+]
+
+[[rule]]
 id = "spending-needs-a-yes"
 answer = "ask"
 says = "Spending on the owner's subscription needs their yes on a card, every time."

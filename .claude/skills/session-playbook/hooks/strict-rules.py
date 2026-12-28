@@ -780,11 +780,18 @@ def rule_owed(raw: dict, since: str) -> str:
 def end(raw: dict) -> int:
     memory = Path(tempfile.gettempdir()) / f"strict-rules-{raw.get('session_id', 'x')}.json"
     state = json.loads(memory.read_text()) if memory.exists() else {}
-    why = rule_owed(raw, state.get("since", ""))
+    said, rule_id = Call({"tool_name": "Reply", "tool_input": {"text": raw.get("last_assistant_message") or ""}}), ""
+    allow, rules = load()
+    if why := rule_owed(raw, state.get("since", "")):
+        rule_id = "a-rule-asked-for-is-added-and-shown"
+    for rule in rules if not why else []:
+        if "tools" in rule and (hit := matches(said, rule)):
+            why, rule_id = f"{rule['says']} {hit}", rule["id"]
+            break
     tries = state.get("tries", 0) + 1 if raw.get("stop_hook_active") else 1
     if why and tries <= 3:  # a reply that cannot meet the rule must not hold the session for ever
         memory.write_text(json.dumps(state | {"tries": tries}))
-        print(f"NO: {why}\nRule a-rule-asked-for-is-added-and-shown in {LIST}.", file=sys.stderr)
+        print(f"NO: {why}\nRule {rule_id} in {LIST}.", file=sys.stderr)
         return 2
     now = datetime.now(UTC)
     memory.write_text(json.dumps({"since": now.strftime("%Y-%m-%dT%H:%M:%S.%fZ")}))

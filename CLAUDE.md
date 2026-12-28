@@ -11,6 +11,7 @@ The owner's hard rules. `.claude/strict-rules.toml` holds them and a hook checks
 - Never fetch from Hacker News, Kickstarter, Kicktraq, Indiegogo, Gamefound, X or Instagram.
 - Never read research/readers/mirofish-oasis.md. MiroFish is AGPL and this is a clean-room build.
 - Never push to a branch that is not on the allow list.
+- Never hand the work to the owner: no asking them to upload, find, record or supply anything. Find it, or say what was tried and try another way.
 - Never end a turn in which the owner asked for a rule until it is written in the rules and its exact line is in the reply.
 
 **Ask the owner first, on a card:**
