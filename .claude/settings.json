@@ -23,6 +23,16 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/skills/session-playbook/hooks/guard-bash.py"
           }
         ]
+      },
+      {
+        "matcher": "SendUserFile|mcp__claude-artifacts__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/skills/blind-work/check.py --hook",
+            "timeout": 60
+          }
+        ]
       }
     ],
     "PostToolUse": [
