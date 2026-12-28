@@ -1,0 +1,241 @@
+# The owner's strict yes and no list. Claude Code runs strict-rules.py against it before every action, so these are
+# not left to the model. "no" stops the action. "ask" shows the owner a card. Anything outside an [allow] list is a no.
+#
+# Adding a line is free. Taking a line out, or adding to an [allow] list, asks the owner first.
+# Every rule carries examples: `stops` must be refused and `lets` must pass (tests/test_strict_rules.py).
+#
+# A new rule needs no code: give it `tools` (which tools it watches) and `text` (what may not be in them), or `path`.
+
+[allow]
+# Agents may only run on these models. The session's own model is not on the list.
+models = ["sonnet", "haiku"]
+# Branches that may be pushed.
+branches = ["claude/*"]
+# Skills that exist. A new one is a no.
+skills = [
+  "ambition-verify", "ask-matt", "code-review", "codebase-design", "diagnosing-bugs", "domain-modeling",
+  "grill-me", "grill-with-docs", "grilling", "handoff", "implement", "implement-spec",
+  "improve-codebase-architecture", "pr", "prototype", "research", "retro", "self-check", "session-playbook",
+  "setup-matt-pocock-skills", "tdd", "teach", "to-questionnaire", "to-spec", "to-tickets", "triage", "ui-smells",
+  "vocabulary-board", "wait-what", "wayfinder", "wizard", "writing-for-agents",
+]
+
+[[rule]]
+id = "no-new-skill"
+answer = "no"
+says = "Never make a new skill when the owner asked for a rule."
+owner = "Why did you create a new skill? I asked you to add it to your permanant rules."
+check = "skill"
+stops = [
+  { tool = "Write", file_path = "/repo/.claude/skills/blind-work/SKILL.md", content = "x" },
+  { tool = "Bash", command = "mkdir -p .claude/skills/film-rules && touch .claude/skills/film-rules/SKILL.md" },
+  { tool = "Bash", command = "cd .claude/skills && mkdir film-rules" },
+  { tool = "Bash", command = "cp -r /tmp/film-rules .claude/skills/" },
+]
+lets = [
+  { tool = "Edit", file_path = "/repo/.claude/skills/session-playbook/SKILL.md", new_string = "x" },
+  { tool = "Bash", command = "ls .claude/skills/film-rules" },
+  { tool = "Bash", command = "cat .claude/skills/nothere/SKILL.md > /tmp/x.md" },
+]
+
+[[rule]]
+id = "agents-on-sonnet-or-haiku"
+answer = "no"
+says = "Never start an agent without naming Sonnet or Haiku for it."
+owner = "Use sonnet 5.6 workers where you need to and haiku 5.5 where you need to"
+check = "models"
+stops = [
+  { tool = "Agent", prompt = "score this", model = "opus" },
+  { tool = "Agent", prompt = "score this" },
+  { tool = "Agent", prompt = "score this", model = "sonnet", subagent_type = "fork" },
+  { tool = "Workflow", script = "await agent('a', {model:'sonnet'}); await agent('score', {label:'judge'})" },
+  { tool = "Workflow", script = "await agent('score', {model:'opus'})" },
+  { tool = "Workflow", script = "const run = agent; await run('a', {model:'opus'}); await agent('b', {model:'sonnet'})" },
+  { tool = "Workflow", script = "await agent('use model:\"sonnet\" here', {schema:{properties:{model:'haiku'}}})" },
+  { tool = "mcp__claude-code-remote__create_session", prompt = "score", model = "opus" },
+]
+lets = [
+  { tool = "Agent", prompt = "score this", model = "sonnet" },
+  { tool = "Agent", prompt = "score this", model = "claude-haiku-5-5" },
+  { tool = "Workflow", script = "await agent(`read (this) file`, {model:'haiku'}); await agent('b', {model:\"sonnet\"})" },
+  { tool = "Workflow", script = "// each agent() call names a model\nconst M = 'sonnet'\nawait agent('not model:\"opus\"', {model: M})" },
+]
+
+[[rule]]
+id = "session-does-not-write-or-score"
+answer = "no"
+says = "Never let the session that runs the job write the script, the tests or the scores. Separate agents do."
+owner = "Both should be blind you don't generate and you don't score both are blind agents."
+who = "session"
+check = "creative-write"
+stops = [
+  { tool = "Write", file_path = "/home/user/film5/v12/script.md", content = "FOUNDER: Hi." },
+  { tool = "Write", file_path = "/home/user/film5/v12/lines.md", content = "FOUNDER: Hi." },
+  { tool = "Edit", file_path = "/home/user/film5/v12/tests/tests.md", new_string = "x" },
+  { tool = "Bash", command = "cat > /home/user/film5/v12/draft-2.txt <<'E'\nFOUNDER: Hi.\nE" },
+  { tool = "Bash", command = "cd /home/user/film5/v12 && cat > script.md <<'E'\nFOUNDER: Hi.\nE" },
+  { tool = "Bash", command = "sed -i 's/a/b/' ~/film5/v12/script.md" },
+  { tool = "Bash", command = "python3 - <<'E'\np='/home/user/film5/v12/script.md'\nopen(p,'w').write('x')\nE" },
+  { tool = "mcp__plugin_desktop-commander_desktop-commander__write_file", path = "/home/user/film5/v12/script.md", content = "x" },
+]
+lets = [
+  { tool = "Write", file_path = "/home/user/film5/v12/brief.md", content = "The owner's words" },
+  { tool = "Write", file_path = "/home/user/film5/v12/script.md", content = "FOUNDER: Hi.", agent_id = "a1" },
+  { tool = "Write", file_path = "/home/user/film5/v12/transcript.txt", content = "x" },
+  { tool = "Write", file_path = "/home/user/launch/notes/test-plan.md", content = "x" },
+  { tool = "Bash", command = "cat /home/user/film5/v12/script.md > /tmp/x.md" },
+]
+
+[[rule]]
+id = "nothing-built-before-the-owner-picks"
+answer = "no"
+says = "Never make a video or a demo page before the owner has picked the idea. picked.txt must hold their exact message."
+owner = "Why did you not use research swarms and research on ideas? And research what real firms do?"
+check = "picked"
+stops = [
+  { tool = "Bash", command = "ffmpeg -y -i frames/%04d.png /home/user/film9/out/film.mp4" },
+  { tool = "Bash", command = "cd /home/user/film9/out && ffmpeg -y -framerate 30 \\\n  -i f%04d.png \\\n  film.mp4" },
+  { tool = "Bash", command = "npx remotion render Main" },
+  { tool = "Write", file_path = "/home/user/demo9/index.html", content = "<html>" },
+  { tool = "Edit", file_path = "/home/user/demo9/App.tsx", new_string = "x" },
+  { tool = "SendUserFile", files = ["/dev/shm/film.mp4"] },
+]
+lets = [
+  { tool = "Bash", command = "ffmpeg -y -i /home/user/film5/v9/film.mp4 -vn -ac 1 /dev/shm/t.wav" },
+  { tool = "Bash", command = "ffmpeg -i /home/user/film5/v9/film.mp4 -c copy /dev/shm/t.mp4" },
+  { tool = "Bash", command = "echo 'note: ffmpeg wrote film.mp4'" },
+  { tool = "Write", file_path = "/home/user/launch/research/page.html", content = "x" },
+  { tool = "Write", file_path = "/repo/src/ideasim/page.html", content = "<html>" },
+]
+
+[[rule]]
+id = "voices-are-not-stretched"
+answer = "no"
+says = "Never speed up or slow down a recorded voice by machine. Record it again."
+owner = "No this sounds too robotic"
+check = "stretch"
+stops = [
+  { tool = "Bash", command = "rubberband -t 1.12 in.wav out.wav" },
+  { tool = "Bash", command = "rubberband in.wav out.wav -t 1.12" },
+  { tool = "Bash", command = "ffmpeg -i a.wav -af atempo=0.88 b.wav" },
+  { tool = "Bash", command = "sox in.wav out.wav tempo 1.12" },
+  { tool = "Write", file_path = "/x/mix.py", content = "y = librosa.effects.time_stretch(y, rate=0.9)" },
+]
+lets = [
+  { tool = "Bash", command = "ffmpeg -i a.wav -af loudnorm b.wav" },
+  { tool = "Bash", command = "grep -rn 'atempo=0.88' /home/user/film5" },
+  { tool = "Edit", file_path = "/repo/notes/lessons.md", new_string = "Do not run rubberband -t 1.12 in.wav out.wav" },
+]
+
+[[rule]]
+id = "tests-are-not-skipped"
+answer = "no"
+says = "Never skip a test to get a pass."
+owner = "Never skip or weaken tests."
+check = "skip"
+stops = [
+  { tool = "Edit", file_path = "/repo/tests/test_a.py", new_string = "@pytest.mark.skip\ndef test_a(): ..." },
+  { tool = "Edit", file_path = "/repo/pyproject.toml", new_string = "addopts = '--deselect tests/test_a.py'" },
+]
+lets = [
+  { tool = "Edit", file_path = "/repo/tests/test_a.py", new_string = "def test_a(): assert f() == 1" },
+  { tool = "Edit", file_path = "/repo/tests/test_a.py", new_string = "# we never use pytest.mark.skip here" },
+]
+
+[[rule]]
+id = "sites-the-owner-refused"
+answer = "no"
+says = "Never fetch from Hacker News, Kickstarter, Kicktraq, Indiegogo, Gamefound, X or Instagram."
+owner = "Denied on the permission card"
+check = "sites"
+stops = [
+  { tool = "Bash", command = "curl -s https://hn.algolia.com/api/v1/search?query=demo" },
+  { tool = "Bash", command = "curl -s hn.algolia.com/api/v1/search?query=demo" },
+  { tool = "WebFetch", url = "https://www.kickstarter.com/discover" },
+]
+lets = [
+  { tool = "WebFetch", url = "https://code.claude.com/docs/en/hooks" },
+  { tool = "Agent", prompt = "Never fetch https://x.com.", model = "sonnet" },
+  { tool = "Bash", command = "grep -rn https://x.com notes" },
+]
+
+[[rule]]
+id = "clean-room"
+answer = "no"
+says = "Never read research/readers/mirofish-oasis.md. MiroFish is AGPL and this is a clean-room build."
+owner = "Don't read research/readers/mirofish-oasis.md while writing code"
+check = "clean-room"
+stops = [
+  { tool = "Read", file_path = "/repo/research/readers/mirofish-oasis.md" },
+  { tool = "Bash", command = "head research/readers/mirofish-oasis.md" },
+  { tool = "Bash", command = "cat research/readers/*.md" },
+  { tool = "Bash", command = "grep -rn simulation research/" },
+]
+lets = [
+  { tool = "Read", file_path = "/repo/research/readers/other.md" },
+  { tool = "Bash", command = "git log --oneline -- research/readers/mirofish-oasis.md" },
+]
+
+[[rule]]
+id = "push-only-claude-branches"
+answer = "no"
+says = "Never push to a branch that is not on the allow list."
+owner = "Ask me first before opening a PR, pushing to main"
+check = "push"
+stops = [
+  { tool = "Bash", command = "git push origin HEAD:main" },
+  { tool = "Bash", command = "cd x && git push origin feature-1" },
+  { tool = "Bash", command = "git checkout main && git push" },
+  { tool = "Bash", command = "git push origin claude/a --tags" },
+]
+lets = [
+  { tool = "Bash", command = "git push -u origin claude/inspiring-ritchie-n7dcn1" },
+  { tool = "Bash", command = "git push origin claude/a # not main" },
+  { tool = "Bash", command = "echo 'git push origin main is refused'" },
+  { tool = "Bash", command = "git log origin/main" },
+]
+
+[[rule]]
+id = "spending-needs-a-yes"
+answer = "ask"
+says = "Spending on the owner's subscription needs their yes on a card, every time."
+owner = "Ask me first before [...] spending beyond the run budget"
+check = "spend"
+stops = [
+  { tool = "Bash", command = "uv run ideasim run idea.md --spend-ok" },
+  { tool = "Bash", command = "claude -p 'hi'" },
+  { tool = "Bash", command = "timeout 600 claude --model haiku -p 'hi'" },
+  { tool = "Bash", command = "X=$(claude -p 'hi')" },
+]
+lets = [
+  { tool = "Bash", command = "uv run ideasim run idea.md --backend mock" },
+  { tool = "Bash", command = "grep -rn -- '--spend-ok' src tests" },
+]
+
+[[rule]]
+id = "rules-are-not-loosened"
+answer = "ask"
+says = "Taking a line out of this list, or editing the hooks that enforce it, needs the owner's yes on a card."
+owner = "Add this to your rules list so it's enforcable and I don't want this behaviour from you to repeat."
+check = "loosen"
+stops = [
+  { tool = "Edit", file_path = "/repo/.claude/settings.json", new_string = "{}" },
+  { tool = "Edit", file_path = "/repo/tests/test_strict_rules.py", new_string = "x" },
+  { tool = "Bash", command = "sed -i '/strict-rules/d' .claude/settings.json" },
+  { tool = "Bash", command = "cd .claude && sed -i '/strict/d' settings.json" },
+  { tool = "Bash", command = "rm .claude/skills/session-playbook/hooks/blind-work.py" },
+  { tool = "Bash", command = "rm -rf .claude" },
+]
+lets = [
+  { tool = "Bash", command = "cat .claude/settings.json" },
+  { tool = "Bash", command = "cat .claude/settings.json > /tmp/s.json" },
+]
+
+[[rule]]
+id = "a-rule-asked-for-is-added-and-shown"
+answer = "no"
+says = "Never end a turn in which the owner asked for a rule until it is written in the rules and its exact line is in the reply."
+owner = "You can't just say I'm doing it now and ignore my message to add this to your rules strictly do it now"
+check = "stop"
+stops = []
+lets = []

@@ -1,3 +1,25 @@
+## Strict yes and no list
+The owner's hard rules. `.claude/strict-rules.toml` holds them and a hook checks every action against it, so they are not left to the model's judgement. If one stops you, do what it says. Don't look for a way round it.
+
+**No:**
+- Never make a new skill when the owner asked for a rule.
+- Never start an agent without naming Sonnet or Haiku for it.
+- Never let the session that runs the job write the script, the tests or the scores. Separate agents do.
+- Never make a video or a demo page before the owner has picked the idea. picked.txt must hold their exact message.
+- Never speed up or slow down a recorded voice by machine. Record it again.
+- Never skip a test to get a pass.
+- Never fetch from Hacker News, Kickstarter, Kicktraq, Indiegogo, Gamefound, X or Instagram.
+- Never read research/readers/mirofish-oasis.md. MiroFish is AGPL and this is a clean-room build.
+- Never push to a branch that is not on the allow list.
+- Never end a turn in which the owner asked for a rule until it is written in the rules and its exact line is in the reply.
+
+**Ask the owner first, on a card:**
+- Spending on the owner's subscription needs their yes on a card, every time.
+- Taking a line out of this list, or editing the hooks that enforce it, needs the owner's yes on a card.
+
+**Yes, and nothing outside it:** agents on Sonnet or Haiku; pushes to `claude/*` branches; the skills already in the list; creative files that come with a passing `blind-receipt.json`.
+
+When the owner flags a behaviour, add it to that file as a new `[[rule]]` in the same turn, with an example it must stop, and put its line here.
 <!-- agent-skills:begin (Matt Pocock's skills, MIT, mattpocock/skills at 0cf239c, plus a coordinator agent) -->
 ## Agent skills
 - Pick skills from `docs/agents/skills.md` (Matt Pocock's, pstack, this repo's). For skills the Skill tool won't run, read `.claude/skills/<name>/SKILL.md` and follow it. Stuck or unclear: follow its "When you are stuck or unclear" steps before asking.

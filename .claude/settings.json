@@ -1,4 +1,21 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(/research/readers/mirofish-oasis.md)",
+      "Agent(model:opus)",
+      "Agent(model:fable)",
+      "Agent(fork)",
+      "WebFetch(domain:news.ycombinator.com)",
+      "WebFetch(domain:hn.algolia.com)",
+      "WebFetch(domain:www.kickstarter.com)",
+      "WebFetch(domain:www.kicktraq.com)",
+      "WebFetch(domain:www.indiegogo.com)",
+      "WebFetch(domain:gamefound.com)",
+      "WebFetch(domain:x.com)",
+      "WebFetch(domain:twitter.com)",
+      "WebFetch(domain:www.instagram.com)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -16,11 +33,26 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/skills/session-playbook/hooks/strict-rules.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/skills/session-playbook/hooks/guard-bash.py"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/skills/session-playbook/hooks/guard-bash.py",
+            "onFailure": "block"
           }
         ]
       },
@@ -30,7 +62,8 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/skills/session-playbook/hooks/blind-work.py --hook",
-            "timeout": 60
+            "timeout": 60,
+            "onFailure": "block"
           }
         ]
       }
@@ -43,6 +76,22 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/skills/ui-smells/scripts/scan.py\" --hook",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/skills/session-playbook/hooks/strict-rules.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
