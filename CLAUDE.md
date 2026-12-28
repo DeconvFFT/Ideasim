@@ -16,6 +16,14 @@ On December 22, 2026 the owner rejected three demos in a row: a new film, a 3D t
 2. **Bring 2 or 3 ideas before building.** Say each in a line or two, name the real example it comes from, and recommend one. Build nothing until the owner picks. This beats "prototype instead of asking" and "never block on the owner".
 3. **Build only what was picked.** Don't change the kind of thing (video, page, game) without asking.
 4. **One "this isn't it" means stop.** Write back what the owner wanted next to what you built, then go back to step 1. Never answer a rejection with another new concept.
+## Never again: marking my own work
+On December 28, 2026 the owner rejected a film script: "too robotic with no coherence at all". The same session had written the script, written the tests, written the judges' instructions, changed a line after seeing the scores, and then reported the scores as proof. No formal check was used. The owner marked this as behaviour that must not repeat. For any script, film, page, demo, copy or eval, in this order:
+1. **Shift left with a formal check.** Before anyone writes it, model it with pstack's `statechart` skill (`.claude/pstack/skills/statechart/SKILL.md`): what the viewer knows at each step, and the rules that must hold. Show each rule failing on a broken copy, then passing.
+2. **Four separate blind agents.** One writes the tests and never sees the work. One writes the work and never sees the tests or the scores. Others score it, and are never told who made it, which version it is or what result is hoped for. The orchestrating session writes none of the three. It passes files along.
+3. **Models.** Use Sonnet workers for writing and judging, Haiku workers for simple viewer and checking jobs. Name the model on every agent.
+4. **Tests are frozen before the first draft is scored.** A writer hears only "not good enough" and a plain reason from a separate editor agent, never a test or a score. Final scores come from tests and scorers not used before.
+5. **Scores are not proof that it sounds human.** Check the tests against the owner's past verdicts first. If they would have passed work the owner rejected, the tests are wrong: fix those first, and say so.
+6. **Say who made what.** Every hand-over names who wrote it, who wrote the tests, who scored it, and what was not checked.
 ## How to work here
 - Owner: Saumya. A SessionStart hook injects the `session-playbook` core. Load the full skill before planning any build, research, hill climb, eval or formal work.
 - Owner is sole author. Ask first (one batched question): PR, push or merge to main, installs, settings or CI, deletes, spend, anything public. The Bash guard enforces the parts a check can decide.
