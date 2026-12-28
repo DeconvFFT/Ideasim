@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/skills/blind-work/check.py --hook",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/skills/session-playbook/hooks/blind-work.py --hook",
             "timeout": 60
           }
         ]

@@ -9,7 +9,7 @@ cap() { head -c "$1"; }
 {
 echo "## Session playbook (always on). Full skill: $SKILL_DIR/SKILL.md"
 # Core = sections 0-3 of SKILL.md (owner rules, intent, inverse pyramid, verification).
-awk '/^## 0\./{p=1} /^## 4\./{p=0} p' "$SKILL_DIR/SKILL.md" | cap 5200
+awk '/^## 0\./{p=1} /^## 4\./{p=0} p' "$SKILL_DIR/SKILL.md" | cap 6400
 echo
 echo "Methods on demand (read when the task needs one): verification, correct, prose-audit, determinism-ladder, formal-verification, research, hill-climb, swarm, icm, routines, context-and-tokens -> $SKILL_DIR/reference/<name>.md"
 

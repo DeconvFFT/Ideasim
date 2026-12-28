@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Stop this session from marking its own work.
 
-check.py RECEIPT.json   check one piece of work and print PASS or FAIL per rule (exit 0 or 1)
-check.py --hook         PreToolUse hook: refuse to send or publish creative work with no passing receipt (exit 2)
+blind-work.py RECEIPT.json   check one piece of work and print PASS or FAIL per rule (exit 0 or 1)
+blind-work.py --hook         PreToolUse hook: refuse to send or publish creative work with no passing receipt (exit 2)
 
 It reads the agents' own transcripts, which the orchestrating session does not write, instead of trusting the receipt.
-The receipt sits next to the work as blind-receipt.json. Its fields are described in SKILL.md.
+The receipt sits next to the work as blind-receipt.json. Agent ids are the names of the transcript files. Its fields:
+  work, tests, brief   file names; everyone may read the brief
+  formal, rules        folder with clean/tlc.out and broken-<rule>/ copies, and the names of the rules checked
+  roles                agent ids for formal, tests, writer, scorers and editor
+  owner_verdicts       list of name, owner ("liked" or "rejected"), score, scorer
+  votes                scorer id to "pass" or "fail"
+  ships                file name to sha256 of each file that will be sent
+
+It cannot hear, cannot tell whether a line is good, and does not see text typed straight into a chat reply.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -53,7 +62,11 @@ class Agent:
     """What one agent was told, what it produced, on which model and when, from its transcript."""
 
     def __init__(self, agent_id: str) -> None:
-        found = sorted(PROJECTS.glob(f"*/*/subagents/**/agent-{agent_id}.jsonl")) if re.fullmatch(r"\w+", agent_id) else []
+        found = (
+            sorted(PROJECTS.glob(f"*/*/subagents/**/agent-{agent_id}.jsonl"))
+            if re.fullmatch(r"\w+", agent_id)
+            else []
+        )
         if not found:
             raise LookupError(agent_id)
         self.prompt, seen, made, self.models, times = "", [], [], set(), []
@@ -65,7 +78,12 @@ class Agent:
             content = message.get("content")
             if row.get("type") == "assistant":
                 self.models.add(message.get("model", ""))
-                made += [s for b in content or [] if b.get("type") in {"text", "tool_use"} for s in strings(b.get("text") or b.get("input"))]
+                made += [
+                    s
+                    for b in content or []
+                    if b.get("type") in {"text", "tool_use"}
+                    for s in strings(b.get("text") or b.get("input"))
+                ]
             elif row.get("type") == "user":
                 self.prompt = self.prompt or " ".join(strings(content))
                 seen += strings(content)
@@ -75,7 +93,9 @@ class Agent:
 
 def tlc_outputs(folder: Path) -> tuple[str, list[str]]:
     clean = folder / "clean" / "tlc.out"
-    return clean.read_text() if clean.exists() else "", [p.read_text() for p in sorted(folder.glob("broken*/tlc.out"))]
+    return clean.read_text() if clean.exists() else "", [
+        p.read_text() for p in sorted(folder.glob("broken*/**/tlc.out"))
+    ]
 
 
 def check(receipt: Path) -> list[tuple[str, str]]:
@@ -103,11 +123,23 @@ def check(receipt: Path) -> list[tuple[str, str]]:
         return p.read_text() if r.get(key) and p.exists() else ""
 
     work, tests, brief = read("work"), read("tests"), read("brief")
-    for role, label, text in (("writer", "work written by the writer agent", work), ("tests", "tests written by the test agent", tests)):
+    for role, label, text in (
+        ("writer", "work written by the writer agent", work),
+        ("tests", "tests written by the test agent", tests),
+    ):
         lines = [ln for ln in text.splitlines() if len(words(ln)) >= 4]
         made = " ".join(w for a in agents[role] for w in words(a.made.replace("\\n", " ")))
         lost = [ln for ln in lines if " ".join(words(ln)) not in made]
-        out.append((label, "no text to check" if not lines else f"{len(lost)} of {len(lines)} lines did not come from that agent, such as: {lost[0][:80]}" if lost else ""))
+        out.append(
+            (
+                label,
+                "no text to check"
+                if not lines
+                else f"{len(lost)} of {len(lines)} lines did not come from that agent, such as: {lost[0][:80]}"
+                if lost
+                else "",
+            )
+        )
 
     shared = runs(brief)
     leaks = []
@@ -127,7 +159,15 @@ def check(receipt: Path) -> list[tuple[str, str]]:
         leaks.append("cannot tell: a role is missing")
     out.append(("blind", "; ".join(leaks[:4])))
 
-    wrong = sorted({f"{role} ran on {m}" for role, v in agents.items() for a in v for m in a.models if m and "sonnet" not in m and m != "<synthetic>"})
+    wrong = sorted(
+        {
+            f"{role} ran on {m}"
+            for role, v in agents.items()
+            for a in v
+            for m in a.models
+            if m and "sonnet" not in m and m != "<synthetic>"
+        }
+    )
     out.append(("models", "; ".join(wrong) if any(agents.values()) else "no agent to check"))
 
     late = ""
@@ -172,13 +212,24 @@ def check(receipt: Path) -> list[tuple[str, str]]:
     votes = r.get("votes", {})
     false = [i for i, v in votes.items() if not re.search(rf"\b{re.escape(v)}\b", said.get(i, ""), re.I)]
     passed = sum(v.lower() == "pass" for v in votes.values())
-    out.append(("scorers passed it", f"votes not found in the scorers' answers: {false}" if false or not votes or set(votes) != set(said) else "" if passed * 2 > len(votes) else f"only {passed} of {len(votes)} passed it"))
+    out.append(
+        (
+            "scorers passed it",
+            f"votes not found in the scorers' answers: {false}"
+            if false or not votes or set(votes) != set(said)
+            else ""
+            if passed * 2 > len(votes)
+            else f"only {passed} of {len(votes)} passed it",
+        )
+    )
     return out
 
 
 def gate(path: Path) -> str:
     """Why this file may not be sent, or an empty string."""
-    if path.suffix.lower() not in CREATIVE and not (path.suffix.lower() in TEXT | {".png", ".jpg"} and CREATIVE_NAME.search(path.name)):
+    if path.suffix.lower() not in CREATIVE and not (
+        path.suffix.lower() in TEXT | {".png", ".jpg"} and CREATIVE_NAME.search(path.name)
+    ):
         return ""
     receipt = next((d / RECEIPT for d in list(path.resolve().parents)[:4] if (d / RECEIPT).exists()), None)
     if receipt is None:
@@ -201,7 +252,12 @@ def hook() -> int:
         files = [f.get("path", "") if isinstance(f, dict) else f for f in data.get("files", [])]
         why = [w for f in files if f and (w := gate(Path(call.get("cwd", ".")) / f))]
     if why:
-        print("Blocked by the blind-work rule in CLAUDE.md. " + "\n".join(why) + "\nFollow .claude/skills/blind-work/SKILL.md.", file=sys.stderr)
+        print(
+            "Blocked by the blind-work rule in CLAUDE.md. "
+            + "\n".join(why)
+            + "\nThe rule: CLAUDE.md, \"marking my own work\".",
+            file=sys.stderr,
+        )
         return 2
     return 0
 

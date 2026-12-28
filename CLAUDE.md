@@ -24,7 +24,7 @@ On December 28, 2026 the owner rejected a film script: "too robotic with no cohe
 4. **Tests are frozen before the first draft is scored.** A writer hears only "not good enough" and a plain reason from a separate editor agent, never a test or a score. Final scores come from tests and scorers not used before.
 5. **Scores are not proof that it sounds human.** Check the tests against the owner's past verdicts first. If they would have passed work the owner rejected, the tests are wrong: fix those first, and say so.
 6. **Say who made what.** Every hand-over names who wrote it, who wrote the tests, who scored it, and what was not checked.
-Load the `blind-work` skill (`.claude/skills/blind-work/SKILL.md`) for how. A hook runs its `check.py` and refuses to send creative files that break this rule.
+A hook (`.claude/skills/session-playbook/hooks/blind-work.py`) reads the agents' transcripts and refuses to send creative files that break this rule. It is also owner rule 8 in the session playbook, which loads at every session start.
 ## How to work here
 - Owner: Saumya. A SessionStart hook injects the `session-playbook` core. Load the full skill before planning any build, research, hill climb, eval or formal work.
 - Owner is sole author. Ask first (one batched question): PR, push or merge to main, installs, settings or CI, deletes, spend, anything public. The Bash guard enforces the parts a check can decide.
