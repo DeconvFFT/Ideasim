@@ -45,6 +45,7 @@ On December 28, 2026 the owner rejected a film script: "too robotic with no cohe
 3. **Models.** Use Sonnet workers for writing and judging, Haiku workers for simple viewer and checking jobs. Name the model on every agent.
 4. **Tests are frozen before the first draft is scored.** A writer hears only "not good enough" and a plain reason from a separate editor agent, never a test or a score. Final scores come from tests and scorers not used before.
 5. **Scores are not proof that it sounds human.** Check the tests against the owner's past verdicts first. If they would have passed work the owner rejected, the tests are wrong: fix those first, and say so.
+   Give every blind writer and judge the owner's taste first: the pieces they approved and rejected, with their own words about each, and research on what really looks and sounds good. A judge counts only after it calls held-out past verdicts the way the owner did.
 6. **Say who made what.** Every hand-over names who wrote it, who wrote the tests, who scored it, and what was not checked.
 A hook (`.claude/skills/session-playbook/hooks/blind-work.py`) reads the agents' transcripts and refuses to send creative files that break this rule. It is also owner rule 8 in the session playbook, which loads at every session start.
 ## How to work here
