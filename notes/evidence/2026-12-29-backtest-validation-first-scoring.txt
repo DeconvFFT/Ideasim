@@ -1,0 +1,104 @@
+First scoring of the validation split, 2026-12-29, code at d92e045. Saved before any corrected number existed.
+Command: ideasim backtest evaluate <set> --backend record:<real.jsonl> --spend-ok --grounding fixtures/grounding/rust_developer_population.csv --predictors hybrid,single_call,base_rate,random --no-controls --split validation --budget-usd-total 15 --out runs/backtest-val
+Exit 0. New spend at list prices: {'runs/backtest-canary': 0.9185, 'runs/backtest-val': 7.9237} total 8.8422
+Recording afterwards: sha256 104dd0626918665c58ab8a7bdba9eea429a117501c7d45b9505752881d4815bd
+Known fault found afterwards, from the replies' shape: 80 of the 84 unusable persona replies hold full answers
+keyed by question number (1..n or q1..qn) and were dropped whole. 4 of the 28 scored items fell to the base rate for it or in part for it.
+
+# Backtest: set (validation split)
+
+M6 gate: CLOSED. M6 does not start. This scored the validation split, not the sealed test; only the sealed test can open M6. The hybrid did not beat the single call: AUROC difference -0.026 (95% CI -0.332 to +0.281), paired DeLong t test p = 0.570 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The hybrid did not beat the base rate: AUROC difference +0.107 (95% CI -0.209 to +0.423), paired DeLong t test p = 0.238 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). Some predictions failed and were imputed with the dev base rate (hybrid 4).
+
+Set fingerprint `00565798ba86d390`, 28 items scored (14 reached the outcome, 14 did not), 28 dev items for calibration, 0 dropped by the leakage probe. Seed 0, 2000 bootstrap resamples.
+
+Panel: 2025 State of Rust survey, rust-lang/surveys at e8a4cb1, via scripts/make_rust_developer_population.py. 20000 rows, rows drawn from published survey shares, not real people; how the answers go together is assumed; a row shows one of its organisation's Rust domains, where people named 3.8 on average; the shares for work, country and years of programming also count the 8.3% of respondents who do not use Rust, so the table may show a little too little Rust at work.
+
+Backend: claude-cli+recording.
+
+## Metrics (95% CIs)
+
+AUROC: stratified BCa bootstrap. Brier: studentized bootstrap. Spearman against outcome_value: BCa bootstrap. * marks an interval at the metric's limit (unreliable at this size).
+
+| Predictor | AUROC | Brier | Spearman | Failures | $/run | Tokens/run |
+|---|---|---|---|---|---|---|
+| hybrid | 0.64 (0.39 to 0.83) | 0.234 (0.178 to 0.291) | 0.07 (-0.30 to 0.40) | 4 | 0.1499 | 188076 |
+| single_call | 0.67 (0.44 to 0.85) | 0.267 (0.194 to 0.348) | 0.32 (-0.07 to 0.61) | 0 | 0.0159 | 3051 |
+| base_rate | 0.54 (0.36 to 0.68) | 0.248 (0.234 to 0.265) | 0.08 (-0.35 to 0.46) | 0 | 0.0000 | 0 |
+| random | 0.53 (0.31 to 0.74) | 0.333 (0.210 to 0.491) | -0.03 (-0.46 to 0.35) | 0 | 0.0000 | 0 |
+
+## Hybrid versus each baseline (positive favours the hybrid)
+
+AUROC is the pre-registered primary metric, compared with the paired DeLong test with a t reference on min(positives, negatives) - 1 degrees of freedom (95% t interval). 'Beats' is the validation rule (p < 0.1); the M6 gate needs p < 0.06 against the single call and the base rate. Brier and Spearman are secondary, by paired bootstrap, and their p-values run above nominal below about 20 items.
+
+| Baseline | AUROC diff (95% CI), p | Brier gain (95% CI), p | Spearman diff (95% CI), p | Beats (p < 0.1) |
+|---|---|---|---|---|
+| base_rate | +0.107 (-0.209 to +0.423), p 0.238 | +0.014 (-0.046 to +0.068), p 0.314 | -0.016 (-0.518 to +0.564), p 0.516 | no |
+| random | +0.117 (-0.263 to +0.497), p 0.258 | +0.099 (-0.047 to +0.243), p 0.110 | +0.097 (-0.403 to +0.588), p 0.361 | no |
+| single_call | -0.026 (-0.332 to +0.281), p 0.570 | +0.033 (-0.048 to +0.118), p 0.231 | -0.254 (-0.718 to +0.305), p 0.841 | no |
+
+## Gate
+
+- FAIL: this scored the validation split, not the sealed test; only the sealed test can open M6
+- pass: not a sealed-test scoring
+- pass: a real backtest set
+- FAIL: the hybrid did not beat the single call: AUROC difference -0.026 (95% CI -0.332 to +0.281), paired DeLong t test p = 0.570 (the gate needs p < 0.06, which keeps its false-open rate under 0.1)
+- FAIL: the hybrid did not beat the base rate: AUROC difference +0.107 (95% CI -0.209 to +0.423), paired DeLong t test p = 0.238 (the gate needs p < 0.06, which keeps its false-open rate under 0.1)
+- FAIL: some predictions failed and were imputed with the dev base rate (hybrid 4)
+- pass: the self-check passed at 14/14 items, with the gate's false-open rate under 0.1 in every tie world
+
+Validation acceptance (SPEC 5.3, paired p < 0.1 on AUROC, DeLong t test): base_rate not accepted (p 0.238); random not accepted (p 0.258); single_call not accepted (p 0.570).
+
+## Cost per run by role (notional, at API list prices)
+
+| Predictor | Role | Model | Calls/run | Tokens/run | of which cache read | of which cache write | $/run |
+|---|---|---|---|---|---|---|---|
+| hybrid | planner | claude-opus-5-5 | 1.0 | 8505 | 0 | 0 | 0.0965 |
+| hybrid | worker | claude-haiku-5-5 | 38.4 | 178115 | 0 | 0 | 0.0395 |
+| hybrid | writer | claude-opus-5-5 | 1.0 | 1456 | 0 | 0 | 0.0139 |
+| single_call | baseline | claude-opus-5-5 | 1.0 | 3051 | 0 | 0 | 0.0159 |
+
+## Controls (swarm runs on the scored split)
+
+- hybrid: controls not run.
+
+## Who was asked (swarm runs, the dev split's too)
+
+- hybrid: the panel filled every planned segment in all 48 runs.
+
+Persona replies that could not be used (cut off, refused, empty, not JSON or without an answer to the purchase question). A prediction fails when that is more than 1 in 10.
+
+- hybrid: 84 of 2152 persona replies could not be used: crates-fridica-agent (2 of 32), crates-jpegli-rust (5 of 36, so it is a failed prediction), crates-mango-external-agents (3 of 40), crates-merkle-champ (8 of 36, so it is a failed prediction), crates-plutosdr-rs (6 of 40, so it is a failed prediction), crates-sha1dc (11 of 36, so it is a failed prediction), crates-sylheti_phonetics (1 of 44), crates-textloom (3 of 40), crates-argenv (1 of 36), crates-charis-ui (3 of 48), crates-code-transpiler (2 of 40), crates-colorvideovdp (14 of 40, so it is a failed prediction), crates-emjson (3 of 36), crates-laser_tele (9 of 44, so it is a failed prediction), crates-laya (3 of 40), crates-mkext2 (5 of 36, so it is a failed prediction), crates-riptags (1 of 36), crates-stoolap-jemalloc (4 of 36, so it is a failed prediction).
+
+## Leakage probe
+
+Models probed: claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5. 56 items probed, 0 dropped (outcome 1: 0, outcome 0: 0). Claims of knowledge: 0, correct 0 (95% CI of accuracy 0.00 to 1.00); unparseable replies: 0. If claimed knowledge is right at near-chance rates the model is guessing, and dropping its lucky guesses removes items in an outcome-dependent way; check dropped_by_outcome.
+
+A probe model reported a problem with crates-arsort, crates-clap-couture, crates-colorvideovdp, crates-edgextract, crates-fast-talker, crates-jpegli-rust, crates-mzstd, crates-plutosdr-rs, crates-sylheti_phonetics, crates-txoscope, crates-uncad-model (each problem is in leakage.jsonl, under that model's answer).
+
+## Calibration (fitted on dev only)
+
+- hybrid: Platt p = sigmoid(1.653 * score -4.819) on 24 dev runs.
+- base rate: dev rate 0.500; by category Developer library (Rust) 0.520, Developer tool (Rust CLI/app) 0.429.
+
+## Harness self-check at this size
+
+Simulated at 14 positives and 14 negatives (seed 0). AUROC 95% CI coverage over 200 worlds: 0.960 at true AUROC 0.50, 0.975 at true AUROC 0.76 (band 0.901 to 0.999). Over 2000 worlds each: the paired test's false-positive rate at p < 0.1 with continuous scores is 0.083; power at p < 0.06 to detect AUROC 0.69 -> 0.77 is 0.20.
+
+Gate false-open rate at p < 0.06 when a baseline is exactly as good as the hybrid (bound 0.1; flagged only when credibly above it):
+
+| Null world | Baseline levels | Hybrid levels | Rate (95% CI) | Above bound |
+|---|---|---|---|---|
+| continuous | continuous | continuous | 0.048 (0.039 to 0.058) | no |
+| two_levels | 2 | continuous | 0.059 (0.050 to 0.071) | no |
+| three_levels | 3 | continuous | 0.066 (0.056 to 0.078) | no |
+| observed_single_call | 11 | 25 | 0.048 (0.039 to 0.058) | no |
+| observed_base_rate | 2 | 25 | 0.062 (0.053 to 0.074) | no |
+
+Within bounds.
+
+## Caveats
+
+- Small sets give wide intervals and low power; a closed gate can mean 'not enough items' as well as 'not better'. The self-check above gives the power at this size.
+- Bootstrap intervals for AUROC near 0 or 1 with few items are unreliable (marked *).
+- Dollar figures are notional, at API list prices; runs on a Claude subscription are billed by plan.
+- The leakage probe only removes outcomes a model admits to knowing; silent memorisation is not ruled out.
