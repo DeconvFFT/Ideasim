@@ -321,3 +321,9 @@
   times in 10, one of 0.77 about 1 in 3; dev and validation cost $6 to $16 without self-checks. The real set is not
   frozen and no real backtest call was made. Gate and audit: `notes/evidence/2026-12-22-gate.txt`,
   `notes/evidence/2026-12-22-north-star-audit.txt`.
+- 2026-12-29, first real backtest scores and a flaw in the terrible-idea check. The set is frozen at 28/28/84; the
+  development and validation items cost $9.07 at list prices, trial included. A fault dropped 73 full answers; with it
+  fixed Idea Sim scores 0.68 AUROC on 28 validation items, one plain call 0.67, the base rate 0.54, so nothing is
+  accepted (crates-frame.md, section 12, and both evidence files). The sealed test is not scored. Separately, the film's
+  fact check found that the intent question names offers the person is not shown (O24); the owner approved a fix and one
+  new real run capped at $3.

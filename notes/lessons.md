@@ -24,3 +24,7 @@ Each one names the check that now stops it.
   don't know why you keep making random things" and "Why did you not use research swarms". The rule is now in `CLAUDE.md`
   ("Never again: building before researching") and in the coordinator agent. No automatic check stops this yet; a hook
   would, and that needs the owner's yes.
+- **2026-12-29: 73 full answers were thrown away as "unusable".** The prompt numbers the questions and asks for their
+  ids; some replies used the numbers. The report counted them but nobody looked at one until a paid run failed 8 of 56
+  items. Now read by shape (`gateway.persona_answers`, `tests/test_numbered_replies.py`). When a run reports unusable
+  replies, read some before reading the scores.

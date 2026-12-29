@@ -395,3 +395,10 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   approved a $1 trial, then the development and validation items under a $16 cap. The sealed test needs its own yes.
   Before freezing: `set/items.jsonl` still has sha256 `2ba21019…afb5267c` and matches the private backup, and the
   commands ran again on a scratch copy with the mock at 550461e.
+- **Development and validation, scored (2026-12-29).** The $1 trial and the run cost $9.07 at list prices. First
+  scoring: Idea Sim 0.64 AUROC, one plain call 0.67, base rate 0.54. It dropped 73 whole replies that numbered their
+  answers instead of naming the questions, so 4 of 28 items fell back to the base rate. With those read: Idea Sim 0.68,
+  one plain call 0.67, base rate 0.54; difference to the plain call +0.010 (95% CI -0.281 to +0.301), to the base rate
+  +0.143 (-0.177 to +0.463). Validation does not accept Idea Sim over either. 28 items cannot settle it either way.
+  Evidence: `notes/evidence/2026-12-29-backtest-validation-first-scoring.txt` and `-corrected-scoring.txt`. The sealed
+  test has not been scored and needs its own yes.
