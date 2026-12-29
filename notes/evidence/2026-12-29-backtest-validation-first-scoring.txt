@@ -2,8 +2,11 @@ First scoring of the validation split, 2026-12-29, code at d92e045. Saved before
 Command: ideasim backtest evaluate <set> --backend record:<real.jsonl> --spend-ok --grounding fixtures/grounding/rust_developer_population.csv --predictors hybrid,single_call,base_rate,random --no-controls --split validation --budget-usd-total 15 --out runs/backtest-val
 Exit 0. New spend at list prices: {'runs/backtest-canary': 0.9185, 'runs/backtest-val': 7.9237} total 8.8422
 Recording afterwards: sha256 104dd0626918665c58ab8a7bdba9eea429a117501c7d45b9505752881d4815bd
-Known fault found afterwards, from the replies' shape: 80 of the 84 unusable persona replies hold full answers
-keyed by question number (1..n or q1..qn) and were dropped whole. 4 of the 28 scored items fell to the base rate for it or in part for it.
+Known fault found afterwards, from the replies' shape: of the 84 unusable persona replies, 73 hold one answer per
+question keyed by question number (60 as 1..n, 13 as q1..qn), 8 join the number to the question id (q1_intent), 2 are
+not JSON and 1 wraps its answers in another object. All 84 were dropped whole. 4 of the 28 scored items passed the
+1 in 10 limit and were given the development base rate. (An earlier version of this note said 80 of 84; that was
+written before the count and was wrong.)
 
 # Backtest: set (validation split)
 
