@@ -331,3 +331,7 @@
   (`plan.FIXED_QUESTIONS`). The paid backtest's 56 items replay byte for byte on the changed code (the reviewer's
   replay). Separate agents wrote the tests, the fix and the review. Pass marks for the one paid run (seed 0, $3 cap) are
   in `notes/o24-reference-check.md`, committed before it. Suite: exit 0.
+- 2026-12-29, O24's one paid run: $0.77 of $3. The question is repaired (2.4% of bad-offer answers mention bookkeeping, was
+  79%; none names another offer, was 25%) and known_bad_reference passes (bad means 1.29 to 1.62, good median 2.32).
+  The report is flagged: `order_wording` failed on the probe offer. Recounted by a separate agent; four blind readers
+  read the 320 objections. Four faults in the report's text are logged as O25.

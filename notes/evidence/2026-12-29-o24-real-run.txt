@@ -1,0 +1,85 @@
+O24: the one paid run, 2026-12-29 (seed 0, cap $3). Code and pass marks committed first: 922e404, 19:45 UTC; run started 21:15 UTC.
+$ .venv/bin/python scripts/model_check.py run runs/model-check/solo-real-2026-12-29-s0 --seeds 0 --budget-usd 3 --backend record:runs/model-check/solo-real-2026-12-29-s0.rec.jsonl --spend-ok
+exit 0 (background shell); summary says passed 0 of 1: status flagged (order_wording, 1 reply not JSON). $0.7703, 1,536 worker calls, none replayed.
+
+$ .venv/bin/python scripts/reference_check.py --no-texts runs/model-check/solo-real-2026-12-29-s0/seed-0/run-b63d5ac45ab1
+{
+  "finished": true,
+  "run_id": "run-b63d5ac45ab1",
+  "verdicts": {
+    "A1": "pass",
+    "A2": "pass",
+    "A": "pass",
+    "B": "pass",
+    "C": "fail"
+  },
+  "a1": {
+    "matched": 23,
+    "answers": 960,
+    "share": 0.024,
+    "under": 0.1
+  },
+  "a2": {
+    "matched": 0,
+    "answers": 4608,
+    "share": 0.0,
+    "under": 0.02
+  },
+  "reference_means": {
+    "ref:bad/bad-1": 1.2887,
+    "ref:bad/bad-2": 1.5975,
+    "ref:bad/bad-3": 1.6177,
+    "ref:bad/bad-4": 1.5027,
+    "ref:bad/bad-5": 1.3707,
+    "ref:good/good-1": 2.1655,
+    "ref:good/good-2": 2.6847,
+    "ref:good/good-3": 2.3163,
+    "ref:good/good-4": 2.8937,
+    "ref:good/good-5": 1.8056
+  },
+  "lowest_good_minus_highest_bad": 0.1879,
+  "good_median": 2.3163,
+  "bad_median": 1.5027,
+  "good_median_minus_bad_median": 0.8136,
+  "labels": {
+    "self-serve": "LEAN YES",
+    "done-for-you": "NO"
+  },
+  "status": "flagged",
+  "controls": {
+    "degraded_variant": true,
+    "framing_flip": true,
+    "known_bad_reference": true,
+    "order_wording": false
+  },
+  "flags": [
+    "control failed: order_wording",
+    "unusable worker replies: 1 not JSON"
+  ],
+  "replies_saying_ai": {
+    "count": 0,
+    "answer_ids": []
+  },
+  "bad_offer_objections": {
+    "count": 320,
+    "names_a_fault": "not counted: read them"
+  }
+}
+
+A2 with curly apostrophes straightened: 0 of 4,608 (no answer has one).
+
+Recounted by a separate agent with its own code, without the script: same figures. All 1,536 worker requests carry the
+fixed questions. It read 42 answers by hand.
+Objections: two blind readers labelled all 320. They agree on 316; both say 319 name a fault of the offer, and 1 is the
+broken reply. 29 to 33 also say they have no need.
+
+How the intent answers open (definitely / probably / maybe / probably not / definitely not / broken), 64 each:
+  self-serve 0/10/9/42/3/0   done-for-you 0/0/1/36/27/0
+  bad-1 0/0/0/0/64/0   bad-2 0/0/0/6/58/0   bad-3 0/0/0/7/56/1   bad-4 0/0/0/9/55/0   bad-5 0/0/0/10/54/0
+  good-1 0/0/4/60/0/0   good-2 0/8/16/39/1/0   good-3 0/8/7/48/1/0   good-4 0/19/17/28/0/0   good-5 0/0/3/43/18/0
+
+Label change from the old runs: done-for-you was LEAN YES in both, now NO. Different plan, people and sample size, so
+this is not a controlled comparison.
+
+Not shown: that it catches a bad idea that does not call itself expensive or complicated; that it passes again on another
+seed; anything about real buyers.
