@@ -75,6 +75,13 @@ REFUSED_SITE = re.compile(
 )
 VIDEO = (".mp4", ".mov", ".webm", ".mkv", ".gif")
 PAGE = (".html", ".tsx", ".jsx")
+WRITES_SCRIPT = re.compile(
+    r"\b(?:re)?(?:writ|draft|cut|compos)\w*\b[^.\n]{0,120}\b(?:film|video|demo|advert|trailer)\w*[^.\n]{0,30}\bscript\b"
+    r"|\b(?:re)?(?:writ|draft|cut|compos)\w*\b[^.\n]{0,120}\bscript\b[^.\n]{0,60}\b(?:film|video|demo|advert|trailer)\b"
+    r"|\binto (?:a|the) (?:\w+ )?script (?:of|for)\b[^.\n]{0,40}\b(?:film|video|demo|advert|trailer)\b"
+    r"|\b(?:re)?writ\w*\b[^.\n]{0,60}\bscreenplay\b",
+    re.I,
+)
 ASKS_FOR_RULE = re.compile(
     r"\b(?:add|put|mark|enforce|apply|include)\w*\b[^.?!\n]{0,90}"
     r"\b(?:rules?|deny ?list|allow ?list|claude\.md|agents? file)\b"
@@ -622,6 +629,28 @@ def loosens(call: Call, allow: dict) -> str:
     return ""
 
 
+def unproved(call: Call, allow: dict) -> str:
+    """An agent told to write a film script must be pointed at a plan that the formal checker has already passed."""
+    if call.tool not in ("Agent", "Task", "Workflow", "SendMessage") and not call.tool.endswith("__create_session"):
+        return ""
+    text = "\n".join(str(v) for k, v in call.data.items() if k in ("prompt", "script", "message"))
+    if call.data.get("scriptPath"):
+        text += "\n" + Path(call.data["scriptPath"]).read_text(encoding="utf-8")
+    if not WRITES_SCRIPT.search(text):
+        return ""
+    for name, value in re.findall(r"\b(\w+)\s*=\s*['\"`](/[^'\"`\n]+)['\"`]", text):
+        text = text.replace("${" + name + "}", value)
+    for path in {p.rstrip("./") for p in re.findall(r"/[\w./-]+", text)}:
+        folder = Path(path) if not path.endswith(".tla") else Path(path).parent
+        plan, runs = folder / "Script.tla", list(folder.glob("out*/tlc.out")) if folder.name == "plan" else []
+        if not runs or not plan.exists():
+            continue
+        last = max(runs, key=lambda r: r.stat().st_mtime)
+        if last.stat().st_mtime >= plan.stat().st_mtime and "No error has been found" in last.read_text("utf-8"):
+            return ""
+    return "it names no plan/ folder whose Script.tla has passed the formal check since it was last changed."
+
+
 # --- the list ----------------------------------------------------------------------------------------------------
 
 
@@ -672,6 +701,7 @@ CHECKS = {
     "push": bad_push,
     "spend": spends,
     "loosen": loosens,
+    "proved": unproved,
 }
 
 

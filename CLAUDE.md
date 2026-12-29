@@ -12,6 +12,8 @@ The owner's hard rules. `.claude/strict-rules.toml` holds them and a hook checks
 - Never read research/readers/mirofish-oasis.md. MiroFish is AGPL and this is a clean-room build.
 - Never push to a branch that is not on the allow list.
 - Never hand the work to the owner: no asking them to upload, find, record or supply anything. Find it, or say what was tried and try another way.
+- Never write a word of a film script before its plan has passed the formal check. The plan is proved first, then the words.
+- Never report a result on a script, film or demo without the evidence in the same reply: the formal check, the evals with their results, and what breaks without each part.
 - Never end a turn in which the owner asked for a rule until it is written in the rules and its exact line is in the reply.
 
 **Ask the owner first, on a card:**

@@ -215,6 +215,39 @@ lets = [
 ]
 
 [[rule]]
+id = "the-plan-is-proved-before-the-words"
+answer = "no"
+says = "Never write a word of a film script before its plan has passed the formal check. The plan is proved first, then the words."
+owner = "Where is formal verification I asked you to do and build for this and then shift left? [...] This is a bad behaviour and it has happened again"
+check = "proved"
+stops = [
+  { tool = "Agent", prompt = "Write the script of a short film about a bakery.", model = "sonnet" },
+  { tool = "Workflow", script = "const D='/nowhere/v1'\nawait agent(`Turn this talk into the script of a short film. The plan is ${D}/plan.`, {model:'sonnet'})" },
+  { tool = "Agent", prompt = "Rewrite the film script. The producer says it drags.", model = "sonnet" },
+]
+lets = [
+  { tool = "Agent", prompt = "Design the shape of a film as a plan and prove it with the formal checker.", model = "sonnet" },
+  { tool = "Agent", prompt = "Write a script that counts the lines in a file.", model = "sonnet" },
+  { tool = "Agent", prompt = "Read the film script and say what happened.", model = "haiku" },
+]
+
+[[rule]]
+id = "results-come-with-their-evidence"
+answer = "no"
+says = "Never report a result on a script, film or demo without the evidence in the same reply: the formal check, the evals with their results, and what breaks without each part."
+owner = "Where is the evidence? Where are the evals? Where is the result from them? [...] You also did not share why your work is essential and without it script breaks."
+tools = "Reply"
+text = '(?is)\A(?!(?=.*\bformal(?:ly)? (?:check|proof|prove|verif))(?=.*\bevals?\b)(?=.*\bwithout (?:it|this|them|each|that)\b)).*?\b(?:scripts?|films?|demos?)\b[^.\n]{0,80}\b(?:scor|pass|fail|better|stronger|good enough|finished|is ready|are ready)\w*'
+stops = [
+  { tool = "Reply", text = "The bakery script scored about 10 and is the stronger one. Do you want to read it?" },
+  { tool = "Reply", text = "Neither new script is good enough to pass your rules." },
+]
+lets = [
+  { tool = "Reply", text = "The script passed. Formal check: 7 of 7 rules hold. Evals: 14 of 16 questions right. The toaster test: without it, viewers think the crowd says yes to anything." },
+  { tool = "Reply", text = "The agents are still working on the plan. I'll show you the output when it's in." },
+]
+
+[[rule]]
 id = "spending-needs-a-yes"
 answer = "ask"
 says = "Spending on the owner's subscription needs their yes on a card, every time."
