@@ -390,3 +390,8 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
   `evaluate` has no option for the first few items, so the canary is a cap: the run stops there with exit 3, and the
   recording holds every reply it paid for. Read its reports before the rest. The caps count new spend only, and each
   command has its own. The sealed test (`--split test`) is a separate yes, later.
+- **Split, decided (owner, 2026-12-29, before any item was scored).** 0.2 / 0.2 / 0.6 replaces section 4's
+  0.4 / 0.3 / 0.3: 28 development, 28 validation and 84 sealed test items, half with the outcome in each. The owner also
+  approved a $1 trial, then the development and validation items under a $16 cap. The sealed test needs its own yes.
+  Before freezing: `set/items.jsonl` still has sha256 `2ba21019…afb5267c` and matches the private backup, and the
+  commands ran again on a scratch copy with the mock at 550461e.
