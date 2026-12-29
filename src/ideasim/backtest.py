@@ -711,8 +711,9 @@ class _Reask:
     def _due(self, req: gw_mod.Request) -> bool:
         """Whether the next call for this request goes to the model although the recording holds a reply."""
         key = req.key()
-        return key in self._again or (req.role == "worker" and key not in self._answered and self.recording.holds(req)
-                                      and gw_mod.json_incident(self.recording.replay(req), req.needs) is not None)
+        return key in self._again or (
+            req.role == "worker" and key not in self._answered and self.recording.holds(req)
+            and gw_mod.json_incident(self.recording.replay(req), req.needs, req.asked) is not None)
 
     def holds(self, req: gw_mod.Request) -> bool:
         return self.recording.holds(req) and not self._due(req)

@@ -19,7 +19,7 @@ from . import idea as idea_mod
 from . import plan as plan_mod
 from . import report as report_mod
 from . import stats
-from .gateway import Gateway, GatewayError, no_answer, one_line, printable
+from .gateway import Gateway, GatewayError, no_answer, one_line, persona_answers, printable
 from . import ssr
 
 VERSION = "ideasim-0.1"
@@ -70,9 +70,14 @@ def _redact_names(text: str, names: list[str]) -> str:
     return text
 
 
+def printed_order(questions: list[dict], order: str = "fwd") -> list[dict]:
+    """The questions as worker_prompt numbers them, from 1."""
+    return questions if order == "fwd" else list(reversed(questions))
+
+
 def worker_prompt(offer: str, questions: list[dict], framing: str = "neutral", order: str = "fwd",
                   wording: str = "text") -> str:
-    qs = questions if order == "fwd" else list(reversed(questions))
+    qs = printed_order(questions, order)
     key = "alt_text" if wording == "alt" else "text"
     lines = [f"{i + 1}. [{q['id']}] {q[key]}" for i, q in enumerate(qs)]
     ctx = FRAMINGS[framing]
@@ -144,6 +149,7 @@ class Context:
         """Ask each persona about each offer. Returns {(persona_id, offer_key): {qid: text, '_score': float}}."""
         personas = personas if personas is not None else self.personas
         jobs = []
+        asked_ids = tuple(q["id"] for q in printed_order(self.plan["questions"], order))
         for k, t in offers.items():
             text = _redact_names(t, self.cfg.founder_names)
             prompt = worker_prompt(text, self.plan["questions"], framing, order, wording)
@@ -158,13 +164,13 @@ class Context:
         def one(job):
             p, k, sysmsg, prompt, draw = job
             reply = self.gw.call("worker", prompt, system=sysmsg, run_id=self.run_id, seed=self.cfg.seed, draw=draw,
-                                 needs=self.intent_q)
+                                 needs=self.intent_q, asked=asked_ids)
             bad = reply.incident is not None
             try:
-                ans = plan_mod.extract_json(reply)
+                ans = persona_answers(reply, asked_ids)
                 bad = bad or no_answer(ans, self.intent_q)  # what the score is made of
                 ans = {q["id"]: str(ans.get(q["id"], "")) for q in self.plan["questions"]}
-            except plan_mod.PlanError:
+            except ValueError:
                 bad = True
                 if reply.strip():  # an empty reply is counted by the gateway
                     self.note_reply_issue("worker", "not_json")
