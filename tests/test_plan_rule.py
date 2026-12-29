@@ -13,7 +13,8 @@ HOOK = ROOT / ".claude/skills/session-playbook/hooks/strict-rules.py"
 
 
 def ask_for_script(folder: Path) -> subprocess.CompletedProcess:
-    script = f"const D='{folder}'\nawait agent(`Write the script of a short film from ${{D}}/plan.`, {{model:'sonnet'}})"
+    ask = "Write the script of a short film from ${D}/plan."
+    script = f"const D='{folder}'\nawait agent(`{ask}`, {{model:'sonnet'}})"
     raw = {"tool_name": "Workflow", "cwd": str(ROOT), "tool_input": {"script": script}}
     return subprocess.run(
         [sys.executable, str(HOOK)],
