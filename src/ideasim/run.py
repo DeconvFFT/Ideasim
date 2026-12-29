@@ -95,8 +95,13 @@ class Context:
         self.idea = idea_mod.load(cfg.idea_path)
         self.grounding = plan_mod.Grounding.load(cfg.grounding_path)
         gsha = hashlib.sha256(Path(cfg.grounding_path).read_bytes()).hexdigest()
-        key = json.dumps([VERSION, self.idea.sha256, gsha, cfg.seed, cfg.per_segment, cfg.controls,
-                          cfg.framing_seeds, sorted(cfg.founder_names)])
+        # The controls score the reference offers against the idea's, so those runs need words that fit any offer.
+        self.fixed_questions = cfg.controls or len(self.idea.arms) > 1
+        parts = [VERSION, self.idea.sha256, gsha, cfg.seed, cfg.per_segment, cfg.controls, cfg.framing_seeds,
+                 sorted(cfg.founder_names)]
+        if self.fixed_questions:
+            parts.append(plan_mod.FIXED_QUESTIONS)
+        key = json.dumps(parts)
         self.run_id = "run-" + hashlib.sha256(key.encode()).hexdigest()[:12]
         self.out = Path(cfg.out_dir) / self.run_id
         self.out.mkdir(parents=True, exist_ok=True)
@@ -206,6 +211,8 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
     raw = gw.call("planner", plan_mod.planner_prompt(ctx.idea, ctx.grounding, ctx.memory_text(), cfg.per_segment),
                   system=plan_mod.PLANNER_SYSTEM, run_id=ctx.run_id, strict=True, seed=cfg.seed)
     ctx.plan = plan_mod.validate(plan_mod.extract_json(raw), ctx.idea, ctx.grounding)
+    if ctx.fixed_questions:
+        ctx.plan["questions"] = [dict(q) for q in plan_mod.FIXED_QUESTIONS]
     _write(ctx.out / "plan.json", json.dumps(ctx.plan, indent=2, sort_keys=True) + "\n")
     ctx.personas = plan_mod.sample_personas(ctx.plan, ctx.grounding, cfg.per_segment, cfg.seed)
     _write(ctx.out / "personas.jsonl", "".join(json.dumps(p, sort_keys=True) + "\n" for p in ctx.personas))
@@ -219,6 +226,8 @@ def run(cfg: RunConfig, gw: Gateway) -> RunResult:
         controls = controls_mod.run_all(ctx, base, scores)
 
     rep = report_mod.build(ctx, base, scores, controls)
+    if ctx.fixed_questions:
+        rep["caveats"].append("Each person saw one offer at a time, and nobody chose between offers.")
     rep["segment_people"] = plan_mod.segment_people(ctx.plan, ctx.grounding, cfg.per_segment, ctx.personas)
     rep["caveats"] += report_mod.thin_segments(rep["segment_people"])
 

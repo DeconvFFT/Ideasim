@@ -18,6 +18,24 @@ from .idea import Idea
 
 REQUIRED_KINDS = {"intent", "objection"}
 
+# Asked in place of the planner's questions when offers are set side by side (run.Context.fixed_questions). A person is
+# shown one offer at a time, so none may name another offer or a product category.
+FIXED_QUESTIONS = (
+    {"id": "q_intent", "kind": "intent",
+     "text": "If you came across this offer today, would you sign up for it or buy it? Say definitely, probably, "
+             "maybe, probably not or definitely not, then give your main reason in your own words.",
+     "alt_text": "Is this offer something you would actually get or pay for? Answer definitely, probably, maybe, "
+                 "probably not or definitely not, and say in your own words what decides it for you."},
+    {"id": "q_objection", "kind": "objection",
+     "text": "What, if anything, about this offer would stop you from taking it up? Answer in one or two sentences.",
+     "alt_text": "If anything here puts you off, what is the main thing? Reply in a sentence or two."},
+    {"id": "q_current", "kind": "current",
+     "text": "What do you do or use today for whatever this offer is meant to help with? If you have no need for that, "
+             "say so. One or two sentences.",
+     "alt_text": "How do you handle the thing this offer is for at the moment, if you need it at all? Reply in a "
+                 "sentence or two."},
+)
+
 PLANNER_SYSTEM = (
     "You are the planner of a market-research simulation. You design the study; you never answer as a customer. "
     "Be neutral about the idea: the study must be able to return a clear no. Output JSON only."

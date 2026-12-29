@@ -49,9 +49,9 @@ def _inside(prompt: str, tag: str) -> str:
     return prompt.split(f"<{tag}", 1)[1].split(">", 1)[1].split(f"</{tag}>", 1)[0]
 
 
-def _full_run(tmp_path, backend, seed=5, per_segment=2, controls=True, gw_cls=g.Gateway, **gw_kw):
+def _full_run(tmp_path, backend, seed=5, per_segment=2, controls=True, gw_cls=g.Gateway, idea=IDEA, **gw_kw):
     gw = gw_cls(backend=backend, budget=g.Budget(usd=50), **gw_kw)
-    res = run_mod.run(run_mod.RunConfig(idea_path=IDEA, grounding_path=POP, out_dir=tmp_path / "out", seed=seed,
+    res = run_mod.run(run_mod.RunConfig(idea_path=idea, grounding_path=POP, out_dir=tmp_path / "out", seed=seed,
                                         per_segment=per_segment, controls=controls, judge=controls), gw)
     return res, gw
 
@@ -1041,8 +1041,10 @@ def test_the_report_s_cost_table_shows_the_cache_classes(tmp_path):
 
 @pytest.mark.parametrize("where", ["planner_question", "writer_text", "deep_worker_json"])
 def test_model_text_that_once_stopped_a_default_run_does_not(tmp_path, where):
-    # A planner question or a writer reply with a lone surrogate; a worker reply nested 1,500 deep (past
-    # MAX_JSON_DEPTH, so not JSON: the run keeps it whole).
+    # A planner question and degraded offers, or a writer reply, with a lone surrogate; a worker reply nested 1,500 deep
+    # (past MAX_JSON_DEPTH, so not JSON: the run keeps it whole). The code replaces the planner's
+    # questions on this path, so its degraded offers are what reaches the workers: the brief's own, which would win over
+    # them, is left out.
     spy = Spy()
 
     def backend(req):
@@ -1050,6 +1052,7 @@ def test_model_text_that_once_stopped_a_default_run_does_not(tmp_path, where):
         if where == "planner_question" and req.role == "planner":
             d = json.loads(r.text[r.text.find("{"): r.text.rfind("}") + 1])
             d["questions"][0]["text"] += " " + chr(0xD83D)
+            d["degraded"] = {name: text + " " + chr(0xD83D) for name, text in d["degraded"].items()}
             return g.Reply(json.dumps(d), r.input_tokens, r.output_tokens, r.stop)
         if where == "writer_text" and req.role == "writer":
             return g.Reply(r.text + " " + chr(0xD83D), r.input_tokens, r.output_tokens, r.stop)
@@ -1059,7 +1062,12 @@ def test_model_text_that_once_stopped_a_default_run_does_not(tmp_path, where):
             return g.Reply(json.dumps(d), r.input_tokens, r.output_tokens, r.stop)
         return r
 
-    res, _ = _full_run(tmp_path, backend, controls=True, log_path=tmp_path / "cost.jsonl")
+    idea = tmp_path / "idea.md"
+    idea.write_text(IDEA.read_text().split("## Degraded:")[0])
+    res, _ = _full_run(tmp_path, backend, controls=True, log_path=tmp_path / "cost.jsonl",
+                       idea=idea if where == "planner_question" else IDEA)
     assert (res.out_dir / "report.md").exists()
     roles = {json.loads(line)["role"] for line in (tmp_path / "cost.jsonl").read_text().splitlines()}
     assert {"judge", "judge_b", "writer"} <= roles
+    if where == "planner_question":
+        assert any(r.role == "worker" and "\ufffd" in r.prompt for r in spy.requests)

@@ -178,7 +178,7 @@ def test_a_budget_with_no_room_for_a_second_writer_call_does_not_cost_the_owner_
     backend = Costly(LIE, TRUE, tokens={"writer": 20_000})
     rep, md = _run(tmp_path, backend, usd=0.9)
     assert len(backend.sent["writer"]) == 1
-    _assert_blocked_on_the_first_draft(rep, md, "budget $0.90 would be exceeded (spent $0.5051; the cap is "
+    _assert_blocked_on_the_first_draft(rep, md, "budget $0.90 would be exceeded (spent $0.5073; the cap is "
                                               "--budget-usd)")
 
 

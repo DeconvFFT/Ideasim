@@ -104,7 +104,7 @@ def test_an_answer_out_of_place_is_a_difference(new):
                 in ci.compare(base, _seen(new, wrong))[0])
     bare = md.replace(f"- {a['flag']}\n", "- control failed: order_wording\n")
     assert "a failed control's flag does not carry its answer" in ci.compare(base, _seen(new, bare))[0]
-    other = md.replace("(worst case 0.55 points)", "(worst case 0.56 points)")
+    other = md.replace("(worst case 0.46 points)", "(worst case 0.47 points)")
     assert other != md
     assert ("the summary does not open with each failed control's answer and its worst case"
             in ci.compare(base, _seen(new, other))[0])

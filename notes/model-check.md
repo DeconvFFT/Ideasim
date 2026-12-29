@@ -221,7 +221,8 @@ Bold is a failure. What this says:
 - One effect repeats: told that a friend is building it, personas rate self-serve lower in all three seeds (-0.08,
   -0.11, -0.16, mean -0.12), clearing re-run noise in two.
 - The order and wording effects do not repeat in sign or target. The planner writes each seed's questions, so each
-  seed reorders and rewords a different question set.
+  seed reorders and rewords a different question set. (These seeds predate O24, 2026-12-29: a run with controls now
+  asks the code's fixed set, so its seeds share their questions.)
 - At 72 to 80 personas the mock puts an honest seed's false alarms near 2% a control (O22), so two failing seeds of
   three are not chance. The controls are finding real sensitivity in the workers, which is their job.
 - None of it moves the answer: in each seed the self-serve lead (+0.59, +0.66, +0.69) is 2.3 to 4.5 times the

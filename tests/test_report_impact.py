@@ -16,17 +16,17 @@ import control_rules_experiment as exp  # noqa: E402
 
 QUESTION = "Worst-case shift"  # every answer says it
 OLD_NOTE = "A conclusion, for the lines above, is the ranking of the offers"
-DETAIL = ("ref:probe/probe-1, reversed order and reworded questions: +0.18 against an identical re-run (97.5% CI +0.05 "
-          "to +0.31), FAIL (order/wording effect); self-serve, reversed order and reworded questions: +0.37 against an "
-          "identical re-run (97.5% CI +0.20 to +0.55), FAIL (order/wording effect)")
+DETAIL = ("ref:probe/probe-1, reversed order and reworded questions: +0.23 against an identical re-run (97.5% CI +0.06 "
+          "to +0.40), FAIL (order/wording effect); self-serve, reversed order and reworded questions: +0.30 against an "
+          "identical re-run (97.5% CI +0.13 to +0.46), FAIL (order/wording effect)")
 ROW = f"- order_wording: FAIL. Failed: {DETAIL}."
-SUB = ("  - **Could flip the ranking and end a clear lead.** Worst-case shift 0.55 points (self-serve). The ranking "
-       "could flip: self-serve and done-for-you swap if they move 0.41 points in opposite directions (exceeded by "
-       "0.14). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in "
-       "opposite directions (exceeded by 0.25).")
+SUB = ("  - **Could flip the ranking and end a clear lead.** Worst-case shift 0.46 points (self-serve). The ranking "
+       "could flip: self-serve and done-for-you swap if they move 0.40 points in opposite directions (exceeded by "
+       "0.06). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.29 points in "
+       "opposite directions (exceeded by 0.17).")
 FLAG = "- Could flip the ranking and end a clear lead (control failed: order_wording)"
 OPENING = ("**Failed checks:** The order and wording shift could swap self-serve and done-for-you and end "
-           "self-serve's clear lead over done-for-you (worst case 0.55 points).")
+           "self-serve's clear lead over done-for-you (worst case 0.46 points).")
 
 
 class Prompts(sim.MockSim):
@@ -54,8 +54,8 @@ def _run(tmp_path, per_segment=15, seed=3001, **bias):
 @pytest.fixture(scope="module")
 def biased(tmp_path_factory):
     """45 personas, a 0.1 order bias: both order tests fail. The lead of self-serve is clear, its interval starts at
-    0.60 and the gap is 0.81: both far bounds reach 0.30, where the lead stops being clear, and the probe's (0.31)
-    falls short of 0.41, where the ranks swap."""
+    0.59 and the gap is 0.80: both far bounds reach 0.29, where the lead stops being clear, and the probe's (0.397)
+    falls just short of 0.401, where the ranks swap."""
     return _run(tmp_path_factory.mktemp("biased"), order_sensitive=0.1)
 
 
@@ -97,7 +97,7 @@ def test_no_closing_sentence_follows_the_controls(biased):
 
 
 def test_a_no_sits_under_its_control_s_row_and_says_once_it_is_too_small(biased):
-    """Both intervals narrowed, the probe's to 0.10 to 0.20 and self-serve's to 0.10 to 0.15: short of 0.30, where the
+    """Both intervals narrowed, the probe's to 0.10 to 0.20 and self-serve's to 0.10 to 0.15: short of 0.29, where the
     lead stops being clear. The answer speaks for the probe's, the larger."""
     from ideasim import impact
     rep = copy.deepcopy(biased[0])
@@ -108,8 +108,8 @@ def test_a_no_sits_under_its_control_s_row_and_says_once_it_is_too_small(biased)
     lines = report.render_md(rep).splitlines()
     no = ("  - **Too small to change a result.** Worst-case shift 0.20 points (measured on reference offer probe-1, "
           "and assumed to apply to your offers). The ranking holds: self-serve and done-for-you swap only if they move "
-          "0.41 points in opposite directions (0.21 to spare). self-serve's clear lead over done-for-you becomes no "
-          "clear difference only if they move 0.30 points in opposite directions (0.10 to spare).")
+          "0.40 points in opposite directions (0.20 to spare). self-serve's clear lead over done-for-you becomes no "
+          "clear difference only if they move 0.29 points in opposite directions (0.09 to spare).")
     assert _lines("\n".join(lines)) == [no] and lines[lines.index(ROW) + 1] == no
     assert "- Too small to change a result (control failed: order_wording)" in lines
 
@@ -162,10 +162,10 @@ def test_both_judges_read_the_answers_the_owner_reads(biased):
 
 
 def test_a_gap_that_is_not_clear_gives_a_yes_where_the_measured_margin_would_have_said_no(tmp_path):
-    """Seed 3022 at 15 personas: the report finds no clear difference between the two offers. The margin O23
+    """Seed 3040 at 15 personas: the report finds no clear difference between the two offers. The margin O23
     measured counted clear gaps only, so here it fell back to the distance from a reference median, about 1.6, and
-    a shift of 0.68 with an interval to 1.03 would have read as unable to change anything."""
-    rep, md, _ = _run(tmp_path, per_segment=5, seed=3022, sycophantic=0.3)
+    a shift of 0.81 with an interval to 1.10 would have read as unable to change anything."""
+    rep, md, _ = _run(tmp_path, per_segment=5, seed=3040, sycophantic=0.3)
     (pair,) = rep["pairwise"]
     assert pair["clear"] is False
     got = {e["target"]: e for e in rep["control_impact"]}

@@ -366,11 +366,14 @@ frame unchanged. Counting each version on its own (correction (c)) cost about 24
 - **Cost of the real run, estimated (2026-12-21, corrected 2026-12-22).** Without the self-checks each person is asked
   once: about $0.17 an item, between $0.11 and $0.29, because the planner decides how many people it asks. That is
   about $9 ($6 to $16) for the 56 development and validation items and $23 ($16 to $40) for all 140. With the
-  self-checks it is $0.53 to $2.41 an item. The predictions are the same either way: on the mock, 56 of 56 agree to
-  0.0002 on the 1 to 5 scale. But `--no-controls` leaves out two things: the control pass rate, which SPEC 5.1 lists as
-  a metric, and the judge. The development split can be run again with them later, from the same recording, for about
-  $23. All-Opus, the plan's cost comparison, costs an estimated $0.9 to $1.7 an item: $25 to $48 on the development
-  split alone, $95 to $185 on development and the sealed test.
+  self-checks it is $0.53 to $2.41 an item. Until 2026-12-29 the predictions were the same either way (on the mock, 56 of
+  56 agreed to 0.0002 on the 1 to 5 scale). Since O24 the two ask different questions, so they need not agree (the mock
+  ignores the wording and still agrees): with controls on, people are asked a fixed set of questions owned by the code,
+  and with `--no-controls` a one-offer item keeps the planner's. So `--no-controls` leaves out the control pass rate,
+  which SPEC 5.1 lists as a metric, and the judge, and a later run with controls does not check the same predictions: it
+  replays the planner's replies from the recording but asks every person again, so it costs more than the $23 first
+  estimated here (not re-estimated). All-Opus, the plan's cost comparison, costs an estimated $0.9 to $1.7 an item: $25
+  to $48 on the development split alone, $95 to $185 on development and the sealed test.
 - **Commands for the real run, rehearsed (2026-12-22).** On a scratch copy of the set, with a stand-in for the `claude`
   program that replies in its format with the real runs' output token counts, so every step but the model ran
   (`notes/evidence/2026-12-22-real-run-dress-rehearsal.txt`). Nothing here has been run on the real set.

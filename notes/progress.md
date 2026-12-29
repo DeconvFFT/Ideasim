@@ -327,3 +327,7 @@
   accepted (crates-frame.md, section 12, and both evidence files). The sealed test is not scored. Separately, the film's
   fact check found that the intent question names offers the person is not shown (O24); the owner approved a fix and one
   new real run capped at $3.
+- 2026-12-29, O24 built: with controls on, or two or more offers, everyone is asked one fixed set of neutral questions
+  (`plan.FIXED_QUESTIONS`). The paid backtest's 56 items replay byte for byte on the changed code (the reviewer's
+  replay). Separate agents wrote the tests, the fix and the review. Pass marks for the one paid run (seed 0, $3 cap) are
+  in `notes/o24-reference-check.md`, committed before it. Suite: exit 0.

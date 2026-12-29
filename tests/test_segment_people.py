@@ -173,4 +173,5 @@ def test_a_filled_segment_keeps_the_people_it_always_drew_and_the_report_adds_no
     rep, _, _ = _run(tmp_path, [FULL])
     assert rep["flags"] == ["controls not run", "judge not run"]
     assert rep["caveats"][:len(report_mod.CAVEATS)] == report_mod.CAVEATS
-    assert len(rep["caveats"]) == len(report_mod.CAVEATS) + 2  # grounding and scorer
+    assert len(rep["caveats"]) == len(report_mod.CAVEATS) + 3  # grounding, scorer and, for two offers, the next
+    assert rep["caveats"][-1] == "Each person saw one offer at a time, and nobody chose between offers."
