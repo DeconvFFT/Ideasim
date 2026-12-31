@@ -1,0 +1,228 @@
+O23 line, C27: does a "no" hold when the shift varies by persona?
+Found by the O23 line's last independent verifier (2026-12-18, after review repair 3, HEAD 58f0aa4 of o23-line).
+The line treats a failed test's shift as the same for every persona (opposite shifts of s move a gap's 95% interval
+by exactly 2s). These scripts take each persona's own measured shift (framing or order answer minus re-run), scale
+it to a mean of s, apply it with opposite signs to the two offers, redo report.build's paired comparison, and find
+the smallest mean shift at which the clear lead stops being clear.
+
+== Real seed 1 (runs/model-check/solo-real-2026-12-15b/seed-1), framing_flip on self-serve, own framing.
+   The line says: No. Shift -0.11, far bound -0.22 (0.2153) at 98.75%, short of the nearest limit.
+varying mean shift at which the lead stops being clear: 0.1879 | at actual (k=1): [0.2467, 0.6236] | at far 0.2153: [-0.0879, 0.5389]
+constant mean shift at which the lead stops being clear: 0.2676 | at actual (k=1): [0.3091, 0.5612] | at far 0.2153: [0.1043, 0.3565]
+mean -0.1129 sd 0.3764 corr with gap per persona -0.087
+   Reading: under the measured per-persona pattern (k=1) the lead stays clear (0.2467 to 0.6236). Scaled to the
+   far bound (mean 0.2153) the pattern makes it not clear (-0.0879 to 0.5389); a constant shift of the same mean
+   keeps it clear (0.1043 to 0.3565). The varying threshold is 0.1879, below the far bound: under that reading the
+   "no" is a false no.
+
+== Mock, the verifier's 3-arm fixture (ideas spread3.md), "no" lines with their far bound, the line's limit, and
+   the mean shift at which the lead stops being clear (per-persona pattern scaled, and constant):
+sycophancy 0.05 7403 framing_flip premium far 0.36 line limit 0.39 lead stops being clear at mean shift: varying 0.33 constant 0.485
+sycophancy 0.05 7406 order_wording ref:probe/probe-1 far 0.35 line limit 0.41 lead stops being clear at mean shift: varying 0.32 constant 0.475
+honest 0.0 7406 order_wording ref:probe/probe-1 far 0.35 line limit 0.41 lead stops being clear at mean shift: varying 0.32 constant 0.475
+order 0.05 7410 order_wording premium far 0.35 line limit 0.43 lead stops being clear at mean shift: varying 0.34 constant 0.505
+order 0.05 7410 order_wording ref:probe/probe-1 far 0.4 line limit 0.43 lead stops being clear at mean shift: varying 0.36 constant 0.505
+order 0.05 7414 order_wording ref:probe/probe-1 far 0.29 line limit 0.4 lead stops being clear at mean shift: varying 0.29 constant 0.455
+order 0.05 7418 order_wording ref:probe/probe-1 far 0.43 line limit 0.44 lead stops being clear at mean shift: varying 0.36 constant 0.485
+
+   Reading: the varying threshold is below the far bound in 6 of these 7 rows and equal in 1 (seed 7414), so
+   each of these "no" answers would change a statement under the scaled per-persona reading. The constant
+   thresholds (0.455 to 0.505) all clear the far bounds, as the line's model assumes.
+
+== Scripts (the verifier's, kept here because /tmp/arena-o23 is scratch)
+--- gap_seed1.py
+import sys, json
+sys.path.insert(0, "/tmp/arena-o23/verify-review")
+import numpy as np
+import oracle_real as o
+from ideasim import stats
+for folder, target, var in [("solo-real-2026-12-15b/seed-1", "self-serve", "framing-own")]:
+    rep, pids, sc = o.load(folder)
+    seed = rep["seed"]
+    scores = {k: np.array([sc[(k, "base")][p] for p in pids]) for k in ("self-serve", "done-for-you")}
+    rr = sc[(target, "rerun-f" if (target, "rerun-f") in sc else "rerun")]; ot = sc[(target, var)]
+    d = np.array([ot[p] - rr[p] for p in pids])
+    m = d.mean()
+    def lo_at(k, vec):
+        s = {"self-serve": scores["self-serve"] + k * vec, "done-for-you": scores["done-for-you"] - k * vec}
+        arms, pw = o.pairwise(seed, s)
+        return pw[0]
+    # varying: scale k so that mean shift = k*m ; find smallest |k*m| with not clear
+    for name, vec in (("varying", d), ("constant", np.full_like(d, m))):
+        ks = np.linspace(0, 3, 3001)
+        first = next((k for k in ks if not lo_at(k, vec)["clear"]), None)
+        print(name, "mean shift at which the lead stops being clear:", None if first is None else round(abs(first * m), 4),
+              "| at actual (k=1):", lo_at(1, vec)["ci"], "| at far 0.2153:", lo_at(0.2153 / abs(m), vec)["ci"])
+    print("mean", round(m, 4), "sd", round(d.std(ddof=1), 4), "corr with gap per persona",
+          round(float(np.corrcoef(d, scores["self-serve"] - scores["done-for-you"])[0, 1]), 3))
+--- gap_mock.py
+import json, sys
+import numpy as np
+sys.path.insert(0, "/tmp/arena-o23/verify-review")
+import oracle as o
+import control_power as cp
+o._install()
+cases = [l for l in open("scaled_cases.txt")]
+jobs = []
+for f in ("mock2.jsonl", "mock3.jsonl"):
+    for l in open(f):
+        r = json.loads(l)
+        for x in r["rows"]:
+            if x["line_answer"] is False and x["hits_scaled_to_far"]:
+                jobs.append((r["job"], x["control"], x["target"], x["test"]))
+for job, c, t, name in jobs:
+    o._K["shifts"] = []
+    row, rep = cp.run_report(tuple(job))
+    tests = o.failed_tests(rep, o._K["shifts"])
+    ba = o._K["build"]; med = o._K["med"]
+    d = next(dd for cc, tt, nn, info, dd in tests if (cc, tt, nn) == (c, t, name))
+    m = abs(d.mean())
+    s0, _ = o.statements(ba, ba[2], med)
+    res = {}
+    for kind, vec in (("varying", d / m), ("constant", np.full_like(d, np.sign(d.mean())))):
+        first = None
+        for size in np.arange(0.0, 0.6, 0.005):
+            for sg in (1, -1):
+                sc = {k: v.copy() for k, v in ba[2].items()}
+                sc["premium"] = sc["premium"] + sg * size * vec
+                sc["middle"] = sc["middle"] - sg * size * vec
+                s1, _ = o.statements(ba, sc, med)
+                if s1["clear"] != s0["clear"]:
+                    first = round(float(size), 3); break
+            if first is not None:
+                break
+        res[kind] = first
+    e = next(e for e in rep["control_impact"] if (e["control"], e["target"], e["test"]) == (c, t, name))
+    print(job[0], job[1], job[2], c, t, "far", e["far_bound"], "line limit", e["nearest"]["at"],
+          "lead stops being clear at mean shift: varying", res["varying"], "constant", res["constant"], flush=True)
+--- oracle_real.py (imported by gap_seed1.py)
+"""Spec 5 on the real seeds: re-run report.build's paired comparison (stats.paired_diff with build's seeds) on the
+saved answers with the shifted scores; verdicts as controls.run_all decides them against medians recomputed from the
+saved reference answers. Shares no arithmetic with ideasim.impact. Also recomputes each seed's lines through
+impact.of_report with part C's t tests, to compare with the evidence file."""
+from __future__ import annotations
+
+import glob
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+WT = Path("/tmp/claude-0/s/211866069032/scratchpad/wt-o23line")
+sys.path.insert(0, str(WT / "src"))
+from ideasim import impact, stats  # noqa: E402
+
+R = "/home/user/Ideasim/runs/model-check/"
+SEEDS = ["solo-real-2026-12-16-s0/seed-0", "solo-real-2026-12-15b/seed-1", "solo-real-2026-12-16-s2/seed-2"]
+CHECK = {"framing-own": ("framing_flip", "own"), "framing-competitor": ("framing_flip", "competitor"),
+         "order-wording": ("order_wording", None)}
+NAME = {"own": "own framing", "competitor": "competitor framing", None: "reversed order and reworded questions"}
+
+
+def r4(x):
+    return float(f"{float(x):.4f}")
+
+
+def load(folder):
+    run = glob.glob(R + folder + "/run-*/")[0]
+    rep = json.load(open(run + "report.json"))
+    pids = [json.loads(x)["id"] for x in open(run + "personas.jsonl")]
+    sc = defaultdict(dict)
+    for line in open(run + "answers.jsonl"):
+        r = json.loads(line)
+        if r["score"] is not None:
+            sc[(r["offer"], r["variant"])][r["persona"]] = float(r["score"])
+    return rep, pids, sc
+
+
+def pairwise(seed, scores):
+    """report.build's ranking and paired comparison."""
+    arms = sorted(({"arm": k, "mean": r4(v.mean())} for k, v in scores.items()), key=lambda x: (-x["mean"], x["arm"]))
+    names = [a["arm"] for a in arms]
+    pw = []
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            d = stats.paired_diff(scores[names[i]], scores[names[j]], seed=seed * 1000 + 100 + i * 10 + j)
+            pw.append({"a": names[i], "b": names[j], "diff": r4(d.estimate), "ci": [r4(d.lo), r4(d.hi)],
+                       "p": r4(d.p), "clear": bool(d.lo > 0)})
+    return arms, pw
+
+
+def state(seed, scores, gmed, bmed):
+    arms, pw = pairwise(seed, scores)
+    return {"ranks": tuple(a["arm"] for a in arms), "clear": frozenset((p["a"], p["b"]) for p in pw if p["clear"]),
+            "verdicts": tuple(sorted((k, bool(v.mean() > gmed), bool(v.mean() < bmed)) for k, v in scores.items()))}
+
+
+def main():
+    ct = {s["folder"]: s for s in json.load(open(WT / "notes/control_rules_t.json"))["C"]["seeds"]}
+    out = {}
+    for folder in SEEDS:
+        rep, pids, sc = load(folder)
+        seed = rep["seed"]
+        armnames = [a["arm"] for a in rep["arms"]]
+        scores = {k: np.array([sc[(k, "base")][p] for p in pids]) for k in armnames}
+        arms0, pw0 = pairwise(seed, scores)
+        good = [float(np.mean([sc[(o, v)][p] for p in pids])) for (o, v) in sc if o.startswith("ref:good/") and v == "ref"]
+        bad = [float(np.mean([sc[(o, v)][p] for p in pids])) for (o, v) in sc if o.startswith("ref:bad/") and v == "ref"]
+        gmed, bmed = float(np.median(good)), float(np.median(bad))
+        rebuild_ok = pw0 == rep["pairwise"] and [(a["arm"], a["mean"]) for a in arms0] == \
+            [(a["arm"], a["mean"]) for a in rep["arms"]]
+        med_ok = (round(gmed, 4), round(bmed, 4)) == (rep["controls"]["results"]["known_bad_reference"]["good_median"],
+                                                     rep["controls"]["results"]["known_bad_reference"]["bad_median"])
+        s0 = state(seed, scores, gmed, bmed)
+        # the report as part C's t tests make it
+        crep = json.loads(json.dumps(rep))
+        res = crep["controls"]["results"]
+        for t in ct["runs/model-check/" + folder]["tests"]:
+            c, key = CHECK[t["check"]]
+            entry = {**t["t"], "level": t["level"]}
+            offers = res[c].setdefault("offers", {})
+            if key is None:
+                offers.setdefault(t["target"], {}).update(entry)
+            else:
+                offers.setdefault(t["target"], {})[key] = entry
+        lines = impact.of_report(crep)
+        rows = []
+        for t in ct["runs/model-check/" + folder]["tests"]:
+            if t["t"]["passed"]:
+                continue
+            c, key = CHECK[t["check"]]
+            target = t["target"]
+            first = sc[(target, "ref" if target.startswith("ref:") else "base")]
+            rerun_v = "rerun" if c == "order_wording" else ("rerun-f" if (target, "rerun-f") in sc else "rerun")
+            var = "perturbed" if c == "order_wording" else t["check"]
+            rr, ot = sc[(target, rerun_v)], sc[(target, var)]
+            d = np.array([ot[p] - rr[p] for p in pids])
+            tt = stats.t_interval(d, 1 - t["level"])
+            far = t["t"]["lo"] if abs(t["t"]["lo"]) > abs(t["t"]["hi"]) else t["t"]["hi"]
+            e = next(x for x in lines if x["control"] == c and x["target"] == target and x["test"] == NAME[key])
+            stand = armnames if target.startswith("ref:probe/") else [target]
+            hits = {}
+            for kind, vec in {"actual": d, "scaled_to_far": d * far / d.mean(), "const_far": np.full_like(d, far)}.items():
+                h = []
+                for x in stand:
+                    for sg in (1, -1):
+                        cases = [(f"{x}{sg:+d}d", {x: sg * vec})]
+                        cases += [(f"{x}{sg:+d}d,{y}{-sg:+d}d", {x: sg * vec, y: -sg * vec}) for y in armnames if y != x]
+                        cases += [(f"alone {y}{sg:+d}d", {y: sg * vec}) for y in armnames if y != x]
+                        for lab, add in cases:
+                            s1 = state(seed, {k: v + add.get(k, 0) for k, v in scores.items()}, gmed, bmed)
+                            ch = [k for k in s0 if s0[k] != s1[k]]
+                            if ch:
+                                h.append((lab, ch, {k: (s0[k], s1[k]) for k in ch}))
+                hits[kind] = h
+            rows.append({"test": f"{c} {target} {NAME[key]}", "t_recomputed": [r4(tt.estimate), r4(tt.lo), r4(tt.hi)],
+                         "t_partC": [t["t"]["shift"], t["t"]["lo"], t["t"]["hi"]], "line": impact.line(e),
+                         "could_change": e["could_change"], "nearest_at": e["nearest"]["at"],
+                         "hits": {k: [(a, b) for a, b, _ in v] for k, v in hits.items()},
+                         "hit_detail": {k: [str(z) for _, _, z in v][:4] for k, v in hits.items()}})
+        out[folder] = {"rebuild_matches_report": rebuild_ok, "medians_match": med_ok, "n_lines": len(lines),
+                       "rows": rows}
+    print(json.dumps(out, indent=1, default=str))
+
+
+if __name__ == "__main__":
+    main()

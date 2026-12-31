@@ -8,14 +8,14 @@ Write, select, compress, isolate.
 
 Cache
 - Order: system -> tools -> CLAUDE.md/skills -> memory -> session state -> messages. Keep everything before session state byte-identical.
-- Cache-hit rate is a metric. Don't edit CLAUDE.md mid-session unless needed.
+- Cache-hit rate is a metric. Adding or removing a tool breaks the cached prefix. Editing CLAUDE.md mid-session keeps the cache but the edit only loads after `/clear` or `/compact`.
 
 Effort
-- Strongest model at low effort first; raise effort only when an eval shows a gain.
+- Set effort explicitly by task type (Opus 5.5 defaults to medium): low for routine sub-agents and chat, medium for most work, high or xhigh only where a measured gain shows. If work looks shallow, raise effort before adding instructions.
 - Delete legacy scaffolding: "think step by step", "double check", forced scratchpads, contradictory rules. Re-audit at every model change.
 
 Sessions
-- One task per context. Clear between tasks after a pointer handoff. Stay out of the "dumb zone" (roughly past 100-150K tokens).
+- One task per context. Clear between tasks after a pointer handoff. Plan around the model's real window (1M on current models) and say the real time and token limits in briefs; don't hand off on a token count that is far below it.
 - Script-first: if a step repeats, write a tested script and call it. Models orchestrate; scripts do the rote work.
 - Quiet tools: tests and builds print a short pass/fail summary; full logs go to a file.
 

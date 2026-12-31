@@ -1,0 +1,89 @@
+The O23 line for each failed framing or order test of the three real seeds (2026-12-17, code at 8d5263a, repair round
+2, no model calls)
+
+Command, from the worktree root (the saved runs are in the main checkout's runs/, outside git):
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py real \
+    <main>/runs/model-check/solo-real-2026-12-16-s0/seed-0 <main>/runs/model-check/solo-real-2026-12-15b/seed-1 \
+    <main>/runs/model-check/solo-real-2026-12-16-s2/seed-2
+Result: exit 0, under 1 s. The command exits 1 if a "no" changes a statement on the saved answers, a "yes" changes
+none within rounding, the line does not state the move it names or that move does not change the statement it names,
+the redone comparison or verdicts differ from the report's, or O23's answer differs from notes/control_rules_t.json
+part C.
+
+The tests are the shipped t interval on each run's saved answers (scripts/controls_offline.py): seed 1 was saved
+under the SPEC rules and seeds 0 and 2 under the bootstrap, so none of their report.json files holds a t test. Each
+"- " line is the text report.md would show. The indented lines under it are not part of the report: the numbers to 4
+decimals, O23's measured answer beside the line, the check on the saved answers, which redoes report.build's paired
+comparison (stats.paired_diff, same seed) and each verdict with the scores moved by the far bound (the tested offer
+and the other offer of its pair in opposite directions, both ways, and every offer's verdict with its scores moved
+both ways), and, since repair round 2, the move the line names applied just past its nearest limit.
+
+Spec 9: seed 0 no line; seed 1 own framing on self-serve "no"; seed 1 order on the probe "yes"; seed 2 own framing
+on self-serve "yes" (O23 measured "no"); seed 2 order on self-serve "yes". All five hold below.
+
+What repair round 2 changed here: the words of the move, not the answers or the limits. Each line names
+done-for-you's verdict, which changes "if its score moves that far toward the known-good median": down, the same way
+as the tested shift on self-serve. Repair round 1 had said "the other way", which reads as up, against the printed
+shift, and up changes nothing (notes/evidence/2026-12-17-o23-line-repair-2.txt). The three lines on self-serve add
+why done-for-you counts. Under each line, the move it names: done-for-you down alone, just past the limit, turns its
+LEAN YES to NO. One reading of the check also changed: a pair whose order a move swaps now reads its clarity from the
+new leader, as report.build would, so at the probe's 0.4078 done-for-you ranks first with a clear lead (95% CI
+-0.2807 to -0.0285), not "not clear" as before.
+
+seed 0 (<main>/runs/model-check/solo-real-2026-12-16-s0/seed-0, 72 personas): no failed framing or order test, so no line
+
+seed 1 (<main>/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this shift change a conclusion? No. The shift is -0.11, and -0.22 at the far end of its 98.75% interval. That is short of 0.24, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.65, known-good median 2.41). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction. The control still fails.
+  To 4 decimals: far bound -0.2153, nearest limit 0.2406 (verdict), answer no.
+  O23 as measured (clear gaps only, at half the gap): margin 0.3305, answer no; notes/control_rules_t.json part C has far bound -0.2153, margin 0.3305, M1 on t caveat: same.
+  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2153 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+    as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
+    as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
+    at 0.2153, nothing changes
+    agrees with the line
+  The move the line names, just past its nearest limit (0.2408, past the report's rounding to 4 decimals), on the saved answers:
+    done-for-you down alone, toward the known-good median 2.4065: LEAN YES -> NO [mean 2.6471 -> 2.4063]
+    changes what the line names
+- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.29, and +0.41 at the far end of its 97.5% interval. That reaches 0.24, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.65, known-good median 2.41). A reference probe stands in for every offer, so the nearest change of any offer counts.
+  To 4 decimals: far bound +0.4078, nearest limit 0.2406 (verdict), answer yes.
+  O23 as measured (clear gaps only, at half the gap): margin 0.2406, answer yes; notes/control_rules_t.json part C has far bound +0.4078, margin 0.2406, M1 on t fail: same.
+  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4078 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+    as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
+    as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
+    at 0.4078, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, clear [diff -0.1546, 95% CI -0.2807 to -0.0285]
+    at 0.4078, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2393]
+    agrees with the line
+  The move the line names, just past its nearest limit (0.2408, past the report's rounding to 4 decimals), on the saved answers:
+    done-for-you down alone, toward the known-good median 2.4065: LEAN YES -> NO [mean 2.6471 -> 2.4063]
+    changes what the line names
+
+seed 2 (<main>/runs/model-check/solo-real-2026-12-16-s2/seed-2, 80 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and -0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.
+  To 4 decimals: far bound -0.2911, nearest limit 0.1347 (verdict), answer yes.
+  O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer no; notes/control_rules_t.json part C has far bound -0.2911, margin 0.3444, M1 on t caveat: same. The line departs from it here.
+  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2911 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+    as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
+    as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
+    at 0.2911, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> self-serve ranks first, not clear [diff +0.1066, 95% CI -0.0368 to +0.2468]
+    at 0.2911, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2107]
+    agrees with the line
+  The move the line names, just past its nearest limit (0.1349, past the report's rounding to 4 decimals), on the saved answers:
+    done-for-you down alone, toward the known-good median 2.3671: LEAN YES -> NO [mean 2.5018 -> 2.3669]
+    changes what the line names
+- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.
+  To 4 decimals: far bound -0.4016, nearest limit 0.1347 (verdict), answer yes.
+  O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer yes; notes/control_rules_t.json part C has far bound -0.4016, margin 0.3444, M1 on t fail: same.
+  Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4016 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+    as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
+    as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+    as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
+    at 0.4016, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, not clear [diff -0.1144, 95% CI -0.2578 to +0.0258]
+    at 0.4016, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.1002]
+    agrees with the line
+  The move the line names, just past its nearest limit (0.1349, past the report's rounding to 4 decimals), on the saved answers:
+    done-for-you down alone, toward the known-good median 2.3671: LEAN YES -> NO [mean 2.5018 -> 2.3669]
+    changes what the line names
+

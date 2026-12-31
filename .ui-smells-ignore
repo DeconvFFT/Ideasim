@@ -1,0 +1,3 @@
+# Gitignored data folders, never UI: the backtest store and run output.
+private/
+runs/

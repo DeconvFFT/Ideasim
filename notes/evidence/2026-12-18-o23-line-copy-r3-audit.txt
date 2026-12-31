@@ -1,0 +1,196 @@
+# O23 line copy, round 3: the fresh-eyes ui-smells audit of the merged wording (2026-12-18)
+# Pages audited: /tmp/claude-0/s/211866069032/scratchpad/ui-o23-verify-3 (real seeds 1 and 2, mock order 0.1 seed 3001,
+# mock framing 0.3 seed 3048; 390 and 1280 px). The copy workflow stopped here at its 3-round limit: verifier 3 PASSED
+# (decisions identical on 70 jobs, moves checked, answer first and nested, no frozen test edited); this audit's
+# findings are recorded for the owner, not fixed. Rounds: audit 1 13 findings, audit 2 13, audit 3 15.
+
+1. [high] real-seed1 Summary, 'Keep in mind' second bullet (writer prose), against Flags list and Controls
+   smell: Copy that contradicts the answer lines (trust failure; String Audit: a string must be true and appear once)
+   quote: One of the run's quality checks did not pass. It tests whether results shift depending on how an offer is
+     framed, and it flagged a framing effect on a reference offer.
+   why: Two controls failed (Flags lists both; CONTROLS: FAIL lists framing_flip and order_wording). framing_flip
+     failed on self-serve ('Failed: self-serve, own framing'); the reference offer probe-1 passed. The bullet leaves
+     out the check that could flip the ranking (order_wording, 0.41 points) and gives the framing failure to the wrong
+     offer. A phone reader sees this bullet right after the Flags and may trust it over the Controls lines, so the
+     reassurance is wrong in the place that decides whether to trust the ranking.
+   fix: Have the writer quote the Failed checks sentences instead of paraphrasing them, or drop the bullet, since the
+     'Failed checks' paragraph already says this correctly. Add a check that the writer's prose names the same failed
+     controls and offers as report.json.
+
+2. [high] Controls, every failed control item (framing_flip and order_wording) on all four pages, most visible at 390 px
+   smell: Answer not first; the verdict is buried under evidence (layout and order)
+   quote: framing_flip: FAIL. Failed: self-serve, own framing: -0.11 against an identical re-run (98.75% CI -0.22 to
+     -0.01), FAIL (framing effect). Passed: ref:probe/probe-1, own framing: ... pass.   - **Too small to change a
+     result.** ...
+   why: At 390 px the per-arm statistics take 9 to 12 wrapped lines before the answer starts (real-
+     seed1-390-controls.png, real-seed2-390-controls.png, mock-framing-0.3-seed3048-390-controls.png). The answer is
+     also a nested sub-bullet in a narrower column, so it looks like a footnote to the numbers rather than the
+     conclusion. The reader's question ('could this change my result?') is answered last.
+   fix: Make the answer the item's first line: 'framing_flip: FAIL. Too small to change a result: worst case 0.22
+     points; ...'. Put the 'Failed: ... Passed: ...' per-arm figures after it, as the sub-item or in a collapsed
+     details element.
+
+3. [medium] Flags list at the top of all four pages
+   smell: Flags give no units and don't say which ranking, lead or verdict is at risk
+   quote: Could flip the ranking, end a clear lead and change a verdict (control failed: order_wording)
+   why: The flag is the first thing read on a phone but carries no number and names no offer or verdict. The reader
+     has to read the next paragraph to learn that it means done-for-you's LEAN YES turning NO, with a worst case of
+     0.41 points. 'a verdict' is generic, while the report's own terms are 'LEAN YES' and 'NO' in 'Verdict against
+     reference ideas'.
+   fix: Put the specifics in the flag, e.g. 'Order and wording: could swap self-serve and done-for-you, end self-
+     serve's clear lead and drop done-for-you from LEAN YES to NO (worst case 0.41 points)'.
+
+4. [medium] Flags list followed by the 'Failed checks:' paragraph (all pages)
+   smell: Same message said twice in a row (String Audit step 3: appears once; Smell 13: too many panels saying one
+     thing)
+   quote: Flags: - Could flip the ranking, end a clear lead and change a verdict (control failed: order_wording) ...
+     **Failed checks:** The order and wording shift could swap self-serve and done-for-you, end self-serve's clear
+     lead over done-for-you and turn done-for-you's LEAN YES to NO (worst case 0.41 points).
+   why: The Failed checks paragraph is a fuller copy of the flags, directly below them. On a phone the pair takes
+     about 14 lines (real-seed1-390-top.png, real-seed2-390-top.png). Losing the vague flag version costs the reader
+     nothing.
+   fix: Keep one: make each flag the full Failed checks sentence (with numbers and names) and drop the paragraph, or
+     keep the paragraph and reduce the flags to the control names it covers.
+
+5. [medium] Flags list and Controls item names (all pages)
+   smell: Internal identifiers in user copy (Smells 2 and 10)
+   quote: (control failed: order_wording)  /  (control failed: framing_flip)  /  ref:probe/probe-1
+   why: Snake_case IDs and a namespaced reference ID are code names. The same report says 'the order and wording
+     shift', 'the framing shift' and 'reference offer probe-1' elsewhere, so the page uses two names for each thing
+     and the reader has to match them up.
+   fix: Use the plain names everywhere the owner reads: 'order and wording check', 'framing check', 'reference offer
+     probe-1'. Keep the IDs in report.json.
+
+6. [medium] real-seed1 Flags and framing_flip answer
+   smell: Reassurance that hides a near miss (answer omits the margin that matters)
+   quote: Too small to change a result (control failed: framing_flip)  /  done-for-you's LEAN YES turns NO only if its
+     score falls 0.24 points (0.02 to spare).
+   why: The flag says nothing is at risk, but done-for-you's verdict is 0.02 points from flipping, which is smaller
+     than any CI width on the page. The margin appears only at the end of the last sentence of the answer line, and
+     not in the flag at all. A reader who trusts the flag skips the one result that is nearly broken.
+   fix: Put the tightest margin in the flag and first in the answer: 'Too small to change a result, but close: done-
+     for-you's LEAN YES has 0.02 points to spare (worst case 0.22 points)'.
+
+7. [medium] order_wording answer, real-seed1 and real-seed2
+   smell: Line can't be read alone: it points to another item for its thresholds
+   quote: Against the sizes given for the framing shift: the ranking of self-serve and done-for-you (exceeded by
+     0.06), self-serve's clear lead over done-for-you (exceeded by 0.13), done-for-you's LEAN YES (exceeded by 0.27).
+   why: In real-seed2 the order_wording answer gives no thresholds of its own. To check 'exceeded by 0.06' the reader
+     must scroll up about 15 lines at 390 px to the framing item, find 0.34, and subtract. The clause 'Against the
+     sizes given for the framing shift' only exists because of how the code is structured.
+   fix: Repeat the threshold inline: 'self-serve and done-for-you swap at 0.34 points (exceeded by 0.06); clear lead
+     ends at 0.27 (exceeded by 0.13); done-for-you's LEAN YES turns NO at 0.13 (exceeded by 0.27)'. Better still,
+     print the thresholds once, as a line above both failed items.
+
+8. [medium] mock-framing-0.3-seed3048 flag, Failed checks sentence and framing_flip answer
+   smell: Vague, unit-less risk wording; three names for one concept
+   quote: Could flip the ranking and make a gap clear  /  make the difference between self-serve and done-for-you
+     clear  /  No clear difference between self-serve and done-for-you, but it is on the edge of clear: a shift of any
+     size could tip it to clear if they move in opposite directions.
+   why: 'gap', 'difference' and 'clear' all name the same thing, and none of them are the report's own term (Findings
+     [C2] 'No clear difference ... 95% CI 0.00 to 0.93'). 'a shift of any size' gives no number in a line whose job is
+     to give one. 'make a gap clear' also hides what is at risk: a false clear lead for self-serve.
+   fix: 'Could flip the ranking and turn [C2] (no clear difference) into a clear lead for self-serve: [C2]'s CI
+     already touches 0.00, so any shift can do it (worst case 1.20 points).'
+
+9. [low] All answer lines and the Failed checks paragraph
+   smell: 'clear lead' is not tied to the report's own finding, and one phrase doesn't read as English
+   quote: self-serve's clear lead over done-for-you becomes no clear difference if they move 0.27 points in opposite
+     directions
+   why: 'clear lead' never appears in Findings, the Ranked table or the Verdicts. The thing at risk is finding [C2]
+     ('self-serve scores higher than done-for-you by 0.66 (95% CI 0.53 to 0.79)'), and the answer doesn't cite it. 'a
+     lead becomes no clear difference' is hard to parse on a narrow screen.
+   fix: '[C2] (self-serve ahead by 0.66) stops being clear if they move 0.27 points in opposite directions (exceeded
+     by 0.14).'
+
+10. [low] real-seed2 Flags, third item
+   smell: Context leakage and internal state; no denominator and no answer (Smells 2 and 10)
+   quote: unusable worker replies: 1 not JSON
+   why: 'worker' and 'JSON' describe the pipeline, not the survey. The line gives no total (1 of 1,920 worker calls)
+     and doesn't say whether it could change a result. That breaks the answer-first pattern the two flags above it
+     follow, and unlike them it starts with a lowercase letter.
+   fix: '1 of 1,920 simulated answers could not be read; too few to change a result.' Or drop it from Flags and leave
+     it in the Cost and Judge area.
+
+11. [low] real-seed2 framing_flip answer; real-seed1 order_wording answer
+   smell: Claim order within the answer doesn't match its headline; what holds comes before what breaks
+   quote: **Could end a clear lead and change a verdict.** Worst-case shift 0.29 points (self-serve, own framing). The
+     ranking holds: self-serve and done-for-you swap only if they move 0.34 points ...
+   why: The headline names the lead and the verdict, but the first sentence after the shift is about the ranking,
+     which holds. In real-seed1 order_wording the headline order is ranking, lead, verdict, but the body gives the
+     lead first and the other two through a cross-reference. The reader has to hunt for the parts that broke.
+   fix: List the broken results first, in headline order, then a short 'Holds: ranking (0.05 to spare)'.
+
+12. [low] real-seed1 framing_flip answer compared with the other answers
+   smell: Coverage differs between items, so a missing result reads as unchecked
+   quote: Too small to change a result. Worst-case shift 0.22 points (self-serve, own framing). The ranking holds: ...
+     done-for-you's LEAN YES turns NO only if its score falls 0.24 points (0.02 to spare).
+   why: Every other answer says something about the clear lead. This one leaves it out, even though the lead threshold
+     of 0.27 points has 0.05 to spare. The reader can't tell whether the lead was checked.
+   fix: Always list the same three results (ranking, [C2] lead, each verdict) with 'to spare' or 'exceeded by'.
+
+13. [low] All answer lines
+   smell: 'Worst-case shift' is not tied to the number it comes from
+   quote: Worst-case shift 0.41 points (measured on reference offer probe-1, and assumed to apply to your offers).
+   why: 0.41 is the far end of '+0.29 ... (97.5% CI +0.17 to +0.41)' in the parent line, but the answer doesn't say
+     so. A reader may take it for a measured shift, or wonder why it differs from +0.29. 'points' also isn't anchored
+     to the 1-5 purchase-intent scale inside the line. The 'assumed to apply to your offers' clause is useful and
+     should stay.
+   fix: 'Shift up to 0.41 points on the 1-5 scale (far end of the 97.5% CI; measured on reference offer probe-1,
+     assumed to apply to your offers).'
+
+14. [low] Failed checks paragraph, real-seed1 and real-seed2
+   smell: Offer names repeated, making a long sentence on a phone
+   quote: The order and wording shift could swap self-serve and done-for-you, end self-serve's clear lead over done-
+     for-you and turn done-for-you's LEAN YES to NO (worst case 0.41 points).
+   why: The offer names appear five times in one sentence, which wraps to five lines at 390 px. With only two offers,
+     repeating 'over done-for-you' adds nothing.
+   fix: 'The order and wording shift (worst case 0.41 points) could swap the two offers, end self-serve's clear lead
+     and drop done-for-you from LEAN YES to NO.'
+
+15. [low] real-seed2 and real-seed1 Summary section
+   smell: Duplicate heading (layout)
+   quote: ## Summary ... **Failed checks:** ... ## Summary  (seed2)  /  ## Summary ... **Summary**  (seed1)
+   why: Two 'Summary' headings stack on the same phone screen (real-seed2-390-top.png). The reader can't tell which
+     one is the summary, and the second heading separates the Failed checks paragraph from the result it qualifies.
+   fix: Put the Failed checks lines under their own heading (e.g. 'Can this ranking be trusted?') or under Flags, and
+     strip the writer's own 'Summary' heading.
+
+Left alone by the audit:
+- Visual style is clean: no eyebrows, purple, gradients, cards, emoji, pulsing badges or fake telemetry. Neutral type,
+  one column, plain lists.
+- Monospace is used only for the run ID, which is real data (fine under Smell 1).
+- '(measured on reference offer probe-1, and assumed to apply to your offers)' names a real limit of the evidence and
+  should stay.
+- 'exceeded by X' and 'X to spare' are compact, with units, and point the right way. Keep the pair.
+- 'CONTROLS: FAIL' and 'Status: FLAGGED' are real, changing states, not decorative badges.
+- The 98.75% and 97.5% CI levels in the per-arm lines are unexplained but are evidence, not answer lines. They're fine
+  once those lines move below the answer.
+- Outside this audit's focus: the Cost table makes the 390 px page scroll sideways (scrollWidth 547 to 597), and
+  'Judge / Status: flagged.' repeats the top status. Worth a separate pass.
+- Not checked: whether 0.33, 0.27, 0.24 and the other thresholds are right. I checked only that spare and exceeded
+  amounts match shift minus threshold, and they do in every line.
+
+Single biggest change (audit): Make each failed control's answer the first line of its item and make it stand alone.
+Start with the bold verdict, then the shift with units ('up to 0.41 points on the 1-5 scale'), then each result at
+risk named in the report's own terms ([C2], done-for-you's LEAN YES), each with its threshold inline and 'exceeded by'
+or 'to spare'. Move the per-arm Failed and Passed figures below the answer. Then use those same sentences as the Flags
+and delete the duplicate Failed checks paragraph. Separately and urgently, fix the real-seed1 writer bullet that says
+one check failed, on a reference offer: two failed, and the framing failure was on self-serve.
+
+Verifier 3's own notes (not failures):
+- Copy nit, not in the done-predicate: the probe is named 'reference offer probe-1', which is the id's stem. The row
+  above still shows 'ref:probe/probe-1' because tests/test_controls.py (which existed at 22ffaf6) pins it. A plainer
+  name, such as 'the middling reference offer', would need its own decision.
+- Copy nit: on real seed 1, the order answer gives the ranking and done-for-you's LEAN YES only as margins ('Against
+  the sizes given for the framing shift: ... done-for-you's LEAN YES (exceeded by 0.17)'). It does not say what that
+  verdict would become; the reader has to look at the framing line above. This is the intended no-repeat rule, but it
+  is a cross-reference.
+- Layout nit: at 390 px each answer wraps to 5-8 lines (screens/real-seed1-390-controls.png). The audit's low-severity
+  finding asked for 1-2 lines; the predicate asks only that the answer be in the first wrapped line, which holds.
+- Coverage note: real 'no' answers are rare on mock runs (only 1 extra in 240 runs I searched at bias 0.05). 'No'
+  lines were covered mainly by 225 synthetic near-limit variants rendered by the shipped code (67 no lines, 0 errors)
+  and by real seed 1's framing line.
+- Pre-existing, decision layer frozen: with 3 or more offers, my reader treats a clear-gap move as an exact shift of
+  the paired interval. report.build reseeds the bootstrap by rank when a move reorders offers, so its own clear limit
+  can differ by 0.01-0.02, as the builder said. Every real run so far has 2 offers.

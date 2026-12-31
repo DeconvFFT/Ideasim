@@ -1,0 +1,662 @@
+O23 line, copy round 2, red: the round 2 tests (commit 78ece0a) on the code of 5f90d49 (round 1), 2026-12-18.
+The five test files are all added on the O23 branches; none existed at 22ffaf6. The code commit 765fdc0 makes them
+pass. Run from the worktree root with the code files of 5f90d49 (git stash of src/ideasim/impact.py,
+src/ideasim/report.py, scripts/control_impact.py):
+$ git rev-parse HEAD
+5f90d49b8332cdca3e4001c5a156915e12bfdb38
+$ (code at HEAD 5f90d49, round-2 tests in the working tree) pytest -q -rf tests/test_impact.py tests/test_impact_moves.py tests/test_impact_copy.py tests/test_report_impact.py tests/test_control_impact.py
+            rep = _report(TWO, [_pair("a", "b", 0.6, (0.0, 1.2), clear)], FAR, -FAR, order={"a": _failed(0.02, 0.01, 0.03)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.4}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.6, 'ci': ...ing': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.02, 'lo': 0.01, 'hi': 0.03, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+rep = {'arms': [{'arm': 'self-serve', 'mean': 3.3081}, {'arm': 'done-for-you', 'mean': 2.6471}], 'pairwise': [{'a': 'self-se...{'self-serve': {'own': {...}, 'competitor': {...}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+rep = {'arms': [{'arm': 'self-serve', 'mean': 3.3081}, {'arm': 'done-for-you', 'mean': 2.6471}], 'pairwise': [{'a': 'self-se...{'self-serve': {'own': {...}, 'competitor': {...}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        rep = _report({"a": 3.0, "b": 2.4, "c": 2.35}, order, FAR, -FAR, order={"a": _failed(0.06, 0.02, 0.1)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.4}, {'arm': 'c', 'mean': 2.35}], 'pairwise': [{'a': 'a', '...ding': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.06, 'lo': 0.02, 'hi': 0.1, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        rep = _report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.2951)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.2}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.8, 'ci': ...ing': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.2, 'lo': 0.1, 'hi': 0.2951, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        rep = _report(LEAD, pairwise, FAR, -FAR, order={"a": _failed(0.2, 0.1, 0.3951)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.2}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.8098, 'ci...ing': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.2, 'lo': 0.1, 'hi': 0.3951, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+_ test_a_no_names_the_nearest_change_and_its_worst_case_and_says_the_test_failed _
+    def test_a_no_names_the_nearest_change_and_its_worst_case_and_says_the_test_failed():
+        rep = _report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.16, -0.29, -0.03)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.2}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.8, 'ci': ...': {'passed': False, 'detail': '', 'offers': {'a': {'shift': -0.16, 'lo': -0.29, 'hi': -0.03, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        rep = _report(LEAD, CLEAR_LEAD, FAR, -FAR, order={"a": _failed(-0.24, -0.4, -0.08)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.2}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.8, 'ci': ...g': {'passed': False, 'detail': '', 'offers': {'a': {'shift': -0.24, 'lo': -0.4, 'hi': -0.08, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+rep = {'arms': [{'arm': 'self-serve', 'mean': 3.1905}, {'arm': 'done-for-you', 'mean': 2.5018}], 'pairwise': [{'a': 'self-se...{'self-serve': {'own': {...}, 'competitor': {...}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+rep = {'arms': [{'arm': 'self-serve', 'mean': 3.1905}, {'arm': 'done-for-you', 'mean': 2.5018}], 'pairwise': [{'a': 'self-se...{'self-serve': {'own': {...}, 'competitor': {...}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        rep = _report(TWO, wide, FAR, -FAR, order={"a": _failed(0.2, 0.05, 0.35)})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.4}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.6, 'ci': ...ding': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.2, 'lo': 0.05, 'hi': 0.35, 'level': 0.975, ...}}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+            "own": _failed(0.29, 0.17, 0.41, 0.9875), "competitor": {"shift": 0.0, "lo": -1, "hi": 1, "passed": True}}})
+rep = {'arms': [{'arm': 'a', 'mean': 3.0}, {'arm': 'b', 'mean': 2.4}], 'pairwise': [{'a': 'a', 'b': 'b', 'diff': 0.6, 'ci': ...robe/probe-1': {'own': {...}, 'competitor': {...}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}}
+        """What report.md says right after "<control>: FAIL." in a report with one failed control."""
+        test = {"own": _failed(sign * 0.2911, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.3671, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        test = {"own": _failed(sign * 0.2911, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.3671, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        test = {"own": _failed(sign * far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        test = {"own": _failed(sign * far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        test = {"own": _failed(sign * far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        test = {"own": _failed(sign * far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+>       (text,) = _check(_scores(SEED1, SD), _controls(2.4065, 2.117, order={PROBE: _failed(sign * 0.4078)}))
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med...detail': '', 'offers': {'ref:probe/probe-1': {'shift': -0.2039, 'lo': -0.4078, 'hi': -0.10195, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+>       (text,) = _check(_scores(SEED1, SD), _controls(2.4065, 2.117, order={PROBE: _failed(sign * 0.4078)}))
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.4065, 'bad_med..., 'detail': '', 'offers': {'ref:probe/probe-1': {'shift': 0.2039, 'lo': 0.10195, 'hi': 0.4078, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+>       (text,) = _check(scores, _controls(10.0, -10.0, order={"a": _failed(sign * 0.12)}))
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...g': {'passed': False, 'detail': '', 'offers': {'a': {'shift': -0.06, 'lo': -0.12, 'hi': -0.03, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+>       (text,) = _check(scores, _controls(10.0, -10.0, order={"a": _failed(sign * 0.12)}))
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...ding': {'passed': False, 'detail': '', 'offers': {'a': {'shift': 0.06, 'lo': 0.03, 'hi': 0.12, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.1137, 'bad_med...robe-1': {'shift': -0.2586472402103951, 'lo': -0.5172944804207902, 'hi': -0.12932362010519755, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.0422, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media... {'b': {'shift': -0.15985465296019546, 'lo': -0.31970930592039093, 'hi': -0.07992732648009773, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...s': {'b': {'shift': 0.14837452191336983, 'lo': 0.07418726095668492, 'hi': 0.29674904382673967, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.3465, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.605, 'bad_medi...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...be-1': {'shift': -0.09074342750922425, 'lo': -0.1814868550184485, 'hi': -0.045371713754612124, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.9683, 'bad_med...e-1': {'shift': -0.06357215148198031, 'lo': -0.12714430296396062, 'hi': -0.031786075740990155, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media... {'a': {'shift': -0.13680192003755753, 'lo': -0.27360384007511507, 'hi': -0.06840096001877877, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.2831, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.0268, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...be-1': {'shift': -0.16702518689845033, 'lo': -0.33405037379690067, 'hi': -0.08351259344922517, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...obe-1': {'shift': -0.24596172568130406, 'lo': -0.4919234513626081, 'hi': -0.12298086284065203, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.6657, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.2342, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media... {'b': {'shift': -0.18520229782353972, 'lo': -0.37040459564707945, 'hi': -0.09260114891176986, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.1105, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.905, 'bad_medi...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.1609, 'bad_med...{'b': {'shift': -0.09754345042476903, 'lo': -0.19508690084953806, 'hi': -0.048771725212384515, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.6025, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.7431, 'bad_med... {'b': {'shift': -0.14842510628509636, 'lo': -0.29685021257019273, 'hi': -0.07421255314254818, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.1726, 'bad_med...be-1': {'shift': -0.13041435988580632, 'lo': -0.26082871977161265, 'hi': -0.06520717994290316, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.336, 'bad_medi...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.5844, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.6756, 'bad_med...f:probe/probe-1': {'shift': 0.12699674602287, 'lo': 0.063498373011435, 'hi': 0.25399349204574, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.3361, 'bad_med...robe/probe-1': {'shift': 0.246855220203553, 'lo': 0.1234276101017765, 'hi': 0.493710440407106, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.1024, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.9094, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.6341, 'bad_med... {'b': {'shift': -0.04274634207283292, 'lo': -0.08549268414566584, 'hi': -0.02137317103641646, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.4327, 'bad_med...ers': {'b': {'shift': 0.2457539208476299, 'lo': 0.12287696042381495, 'hi': 0.4915078416952598, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.3226, 'bad_med... {'a': {'shift': -0.10530007122686812, 'lo': -0.21060014245373623, 'hi': -0.05265003561343406, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...be-1': {'shift': -0.15052979615443213, 'lo': -0.30105959230886425, 'hi': -0.07526489807721606, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...s': {'b': {'shift': 0.20119668408569133, 'lo': 0.10059834204284566, 'hi': 0.40239336817138266, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.8573, 'bad_med...obe-1': {'shift': -0.19480577347907296, 'lo': -0.3896115469581459, 'hi': -0.09740288673953648, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.9417, 'bad_med...fers': {'b': {'shift': 0.1079690740169822, 'lo': 0.0539845370084911, 'hi': 0.2159381480339644, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media... {'b': {'shift': -0.14061192198971448, 'lo': -0.28122384397942896, 'hi': -0.07030596099485724, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.5006, 'bad_med...s': {'b': {'shift': 0.09080357740049362, 'lo': 0.04540178870024681, 'hi': 0.18160715480098724, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.9571, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.7799, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.0273, 'bad_med... {'b': {'shift': -0.24052248369887513, 'lo': -0.48104496739775027, 'hi': -0.12026124184943757, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.4624, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.4105, 'bad_med...-1': {'shift': -0.040472072694630476, 'lo': -0.08094414538926095, 'hi': -0.020236036347315238, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.3834, 'bad_med...{'b': {'shift': -0.10525229543521973, 'lo': -0.21050459087043946, 'hi': -0.052626147717609865, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.204, 'bad_medi... {'a': {'shift': -0.04397551533048126, 'lo': -0.08795103066096252, 'hi': -0.02198775766524063, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 10.0, 'bad_media...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.055, 'bad_medi...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.4109, 'bad_med...: {'b': {'shift': 0.022262850260455744, 'lo': 0.011131425130227872, 'hi': 0.04452570052091149, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 1.6559, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 2.6621, 'bad_med...{'a': {'shift': -0.06439351012247077, 'lo': -0.12878702024494154, 'hi': -0.032196755061235385, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 4.0748, 'bad_med...: {'b': {'shift': -0.28565848932647714, 'lo': -0.5713169786529543, 'hi': -0.14282924466323857, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        medians near an offer or far away, and one failed test on the top offer, the second offer or the probe, its far
+        test = _failed(far) if order else {"own": _failed(far, 0.9875), "competitor": {"passed": True}}
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.8886, 'bad_med...vel': 0.9875, ...}, 'competitor': {'passed': True}}}}, 'order_wording': {'passed': False, 'detail': '', 'offers': {}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+_ test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case _
+    def test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case():
+            controls = _controls(good, round(good - 0.4, 4), framing={target: {"own": _failed(far[0], 0.9875),
+                                                                              "competitor": _failed(far[1], 0.9875)}},
+                                 order={target: _failed(far[2])})
+controls = {'status': 'run', 'passed': False, 'results': {'known_bad_reference': {'passed': True, 'good_median': 3.0357, 'bad_med...ers': {'a': {'shift': 0.2604794019554327, 'lo': 0.13023970097771634, 'hi': 0.5209588039108654, 'level': 0.975, ...}}}}}
+        when one of the control's failed tests could change a result. Each worst case it prints is one of those tests'
+        ranking first. Every failed test that could change a result has its nearest change named at risk."""
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+        controls = _controls(good, -10.0, order={"a": _failed(sign * 0.2)})
+_ test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change _
+    def test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change():
+_ test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first _
+    def test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first(seed2):
+______ test_a_failed_control_s_flag_carries_its_answer_in_report_md_only _______
+    def test_a_failed_control_s_flag_carries_its_answer_in_report_md_only(seed1, seed2):
+                "done-for-you's LEAN YES to NO (control failed: framing_flip)") in md1.splitlines()
+E       assert "- Results hold: framing worst-case shift 0.22 points, short of the 0.24-point move that turns done-for-you's LEAN YES to NO (control failed: framing_flip)" in ['# Idea Sim report: t', '', 'Run `r`, seed 1, 80 personas, backend mock. Status: **FLAGGED**.', '', 'Flags:', '- control failed: framing_flip (no, too small to change a result)', ...]
+E        +  where ['# Idea Sim report: t', '', 'Run `r`, seed 1, 80 personas, backend mock. Status: **FLAGGED**.', '', 'Flags:', '- control failed: framing_flip (no, too small to change a result)', ...] = <built-in method splitlines of str object at 0x2c369fa0>()
+E        +    where <built-in method splitlines of str object at 0x2c369fa0> = '# Idea Sim report: t\n\nRun `r`, seed 1, 80 personas, backend mock. Status: **FLAGGED**.\n\nFlags:\n- control failed:...lls | Tokens in | of which cache read | of which cache write | Tokens out | USD |\n|---|---|---|---|---|---|---|---|\n'.splitlines
+_____ test_the_summary_opens_with_every_failed_check_in_its_flag_s_numbers _____
+    def test_the_summary_opens_with_every_failed_check_in_its_flag_s_numbers(seed1, seed2):
+E       assert "\n## Summary\n\n**Failed checks:** The framing shift is too small to change a result (worst case 0.22 points, short of the 0.24-point move that would turn done-for-you's LEAN YES to NO).\n\n" in '# Idea Sim report: t\n\nRun `r`, seed 1, 80 personas, backend mock. Status: **FLAGGED**.\n\nFlags:\n- control failed:...lls | Tokens in | of which cache read | of which cache write | Tokens out | USD |\n|---|---|---|---|---|---|---|---|\n'
+_ test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_in_the_summary _
+    def test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_in_the_summary(seed2):
+            **rep["controls"]["results"], "degraded_variant": {"passed": False, "detail": "x"}}}}
+        assert "- control failed: degraded_variant" in md.splitlines()
+>       assert impact.summary(rep).endswith(" The degraded variant check failed.")
+_ test_each_failed_control_gets_its_answer_right_after_its_fail_with_the_worst_case_and_its_numbers _
+    def test_each_failed_control_gets_its_answer_right_after_its_fail_with_the_worst_case_and_its_numbers(biased):
+        case, self-serve's, and its failed results follow it."""
+        assert rep["controls"]["results"]["order_wording"]["passed"] is False
+        now = (now.replace(f"{FLAG}\n", "- control failed: order_wording\n").replace(f"{OPENING}\n\n", "")
+new = {'report': {'run_id': 'run-11849f93a765', 'version': 'ideasim-0.1', 'idea': {'title': 'Mid-scale bookkeeper (mock fixt..._claims": bool}, "notes": "one short sentence"}']}, 'checks': {'controls_passed': False, 'caveats_present': True}, ...}
+        """One answer per failed control right after its FAIL, its flag leading with it, the summary opening with it in
+_____________ test_a_failed_test_without_its_entry_is_a_difference _____________
+new = {'report': {'run_id': 'run-11849f93a765', 'version': 'ideasim-0.1', 'idea': {'title': 'Mid-scale bookkeeper (mock fixt..._claims": bool}, "notes": "one short sentence"}']}, 'checks': {'controls_passed': False, 'caveats_present': True}, ...}
+    def test_a_failed_test_without_its_entry_is_a_difference(new):
+>       assert n == 1 and "2 failed framing or order tests but 1 entries" in diffs
+E       AssertionError: assert (1 == 1 and '2 failed framing or order tests but 1 entries' in ['report.md does not hold one nested line per entry', '2 failed framing or order tests but 1 lines'])
+        """Real seed 2's two answers, from its means, gap and medians and its two failed tests on self-serve."""
+                                                                      "level": 0.9875, "passed": False}}}},
+                                                               "passed": False}}}}}}
+FAILED tests/test_impact.py::test_the_report_s_own_clear_field_says_which_way_the_gap_would_change_not_the_rounded_bounds
+FAILED tests/test_impact.py::test_a_shift_that_could_move_the_other_offer_across_its_verdict_answers_yes
+FAILED tests/test_impact.py::test_real_seed_1_s_own_framing_line_still_says_no_against_the_other_offer_s_verdict
+FAILED tests/test_impact.py::test_a_gap_between_two_other_offers_is_named_with_the_offer_that_moves_alone
+FAILED tests/test_impact.py::test_the_answer_follows_from_the_two_numbers_the_line_prints
+FAILED tests/test_impact.py::test_the_ranks_sentence_follows_from_the_two_numbers_the_line_prints
+FAILED tests/test_impact.py::test_a_no_names_the_nearest_change_and_its_worst_case_and_says_the_test_failed
+FAILED tests/test_impact.py::test_a_yes_names_the_change_the_shift_reaches - ...
+FAILED tests/test_impact.py::test_a_yes_that_makes_a_clear_lead_unclear_says_the_ranks_would_still_hold
+FAILED tests/test_impact.py::test_real_seed_2_s_own_framing_line_names_the_other_offer_s_verdict_first
+FAILED tests/test_impact.py::test_a_gap_that_is_not_clear_is_named_as_such_in_the_line
+FAILED tests/test_impact.py::test_a_probe_s_line_names_whose_conclusion_is_nearest_and_the_probe_as_a_reference_offer
+FAILED tests/test_impact_moves.py::test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_2_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153--1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.255--1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.255-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_probe_line_names_a_move_of_done_for_you_that_turns_its_verdict[-1]
+FAILED tests/test_impact_moves.py::test_real_seed_1_s_probe_line_names_a_move_of_done_for_you_that_turns_its_verdict[1]
+FAILED tests/test_impact_moves.py::test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names[-1]
+FAILED tests/test_impact_moves.py::test_a_gap_between_two_other_offers_changes_under_the_move_the_line_names[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[0]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[1]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[2]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[3]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[4]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[5]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[6]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[7]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[8]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[9]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[10]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[11]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[12]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[13]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[14]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[15]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[16]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[17]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[18]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[19]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[20]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[21]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[22]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[23]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[24]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[25]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[26]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[27]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[28]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[29]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[30]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[31]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[32]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[33]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[34]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[35]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[36]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[37]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[38]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[39]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[40]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[41]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[42]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[43]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[44]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[45]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[46]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[47]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[48]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[49]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[50]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[51]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[52]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[53]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[54]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[55]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[56]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[57]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[58]
+FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[59]
+FAILED tests/test_impact_moves.py::test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind0]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind1]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind2]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind3]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind4]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[-1-kind5]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind0]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind1]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind2]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind3]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind4]
+FAILED tests/test_impact_moves.py::test_every_wording_the_line_uses_has_a_reading_above[1-kind5]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[above known-bad]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[alone]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[below known-bad]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[edge of clear]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[gap not clear]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[no]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[on the known-good median]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[one offer]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[probe]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[ranking at risk]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[seed 2, both]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[tied]
+FAILED tests/test_impact_copy.py::test_a_no_says_once_that_it_is_too_small_to_change_a_result
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[above known-bad]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[alone]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[below known-bad]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[edge of clear]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[gap not clear]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[no]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[on the known-good median]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[one offer]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[probe]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[ranking at risk]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[seed 2, both]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points_or_how_far_the_worst_case_is_from_one[tied]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[above known-bad]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[alone]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[below known-bad]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[edge of clear]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[gap not clear]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[no]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[on the known-good median]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[one offer]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[probe]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[ranking at risk]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[seed 2, both]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[tied]
+FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_a_tied_ranking_says_a_shift_of_any_size_could_swap_the_offers
+FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge: a shift of any size could turn it LEAN YES if its score rises-b's NO is on the edge, so a shift of any size could turn it LEAN YES]
+FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-bad median-b is on the edge of the known-bad median: a shift of any size could take it below if its score falls-b is on the edge of the known-bad median, so a shift of any size could take it below]
+FAILED tests/test_impact_copy.py::test_the_probe_is_named_as_a_reference_offer_whose_shift_is_assumed_to_apply_to_the_owner_s_offers
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[above known-bad]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[alone]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[below known-bad]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[edge of clear]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[gap not clear]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[no]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[on the known-good median]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[one offer]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[probe]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[ranking at risk]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[seed 2, both]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_the_ranking_comes_first_on_every_answer_of_two_offers_or_more[tied]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[above known-bad]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[alone]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[below known-bad]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[edge of clear]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[gap not clear]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[no]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[on the known-good median]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[one offer]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[probe]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[ranking at risk]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[seed 2, both]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[tied]
+FAILED tests/test_impact_copy.py::test_a_ranking_that_could_flip_reads_first_with_the_swap_its_size_and_how_far_past_it
+FAILED tests/test_impact_copy.py::test_a_ranking_that_holds_says_how_far_the_swap_is_and_what_is_to_spare
+FAILED tests/test_impact_copy.py::test_a_gap_between_two_other_offers_names_the_offer_that_moves_alone
+FAILED tests/test_impact_copy.py::test_a_verdict_near_the_known_bad_median_says_so_in_the_report_s_words
+FAILED tests/test_impact_copy.py::test_two_controls_that_put_the_same_result_at_risk_each_say_it_in_full
+FAILED tests/test_impact_copy.py::test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change
+FAILED tests/test_impact_copy.py::test_with_three_offers_a_second_test_that_puts_something_else_at_risk_gets_its_own_worst_case
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[above known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[alone]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[below known-bad]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[edge of a clear lead]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[edge of clear]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[gap not clear]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[no]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[on the known-bad median]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[on the known-good median]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[one offer]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[probe]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[ranking at risk]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[seed 2, both]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[seed 2, the same twice]
+FAILED tests/test_impact_copy.py::test_a_flag_leads_with_the_result_at_risk_then_its_numbers_and_ends_with_the_control[tied]
+FAILED tests/test_impact_copy.py::test_a_flag_names_the_result_it_could_change_and_says_when_the_ranking_holds
+FAILED tests/test_impact_copy.py::test_a_verdict_label_is_the_one_report_md_prints_and_turns_into_the_other[seed1]
+FAILED tests/test_impact_copy.py::test_a_verdict_label_is_the_one_report_md_prints_and_turns_into_the_other[seed2]
+FAILED tests/test_impact_copy.py::test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first
+FAILED tests/test_impact_copy.py::test_no_closing_definition_follows_the_controls
+FAILED tests/test_impact_copy.py::test_a_failed_control_s_flag_carries_its_answer_in_report_md_only
+FAILED tests/test_impact_copy.py::test_the_summary_opens_with_every_failed_check_in_its_flag_s_numbers
+FAILED tests/test_impact_copy.py::test_the_summary_puts_a_check_that_could_change_a_result_before_one_that_cannot
+FAILED tests/test_impact_copy.py::test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_in_the_summary
+FAILED tests/test_report_impact.py::test_each_failed_control_gets_its_answer_right_after_its_fail_with_the_worst_case_and_its_numbers
+FAILED tests/test_report_impact.py::test_the_summary_opens_with_the_answer_in_the_flag_s_numbers
+FAILED tests/test_report_impact.py::test_no_closing_sentence_follows_the_controls
+FAILED tests/test_report_impact.py::test_a_no_sits_right_after_its_control_s_fail_and_says_once_it_is_too_small
+FAILED tests/test_report_impact.py::test_the_answer_is_in_its_control_s_list_item_on_the_local_page
+FAILED tests/test_report_impact.py::test_both_judges_read_the_answers_the_owner_reads
+FAILED tests/test_report_impact.py::test_a_report_saved_before_this_line_existed_renders_as_it_did
+FAILED tests/test_control_impact.py::test_an_answer_out_of_place_is_a_difference
+FAILED tests/test_control_impact.py::test_a_failed_test_without_its_entry_is_a_difference
+FAILED tests/test_control_impact.py::test_seed_2_s_lines_are_the_ones_these_checks_read
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_reads_how_far_past_the_size_the_line_says_the_worst_case_goes
+FAILED tests/test_control_impact.py::test_the_check_on_saved_answers_moves_one_other_offer_alone_for_a_gap_between_two_others
+exit=1
+
+failed per file:
+      5 FAILED tests/test_control_impact.py
+     12 FAILED tests/test_impact.py
+    113 FAILED tests/test_impact_copy.py
+     83 FAILED tests/test_impact_moves.py
+      7 FAILED tests/test_report_impact.py

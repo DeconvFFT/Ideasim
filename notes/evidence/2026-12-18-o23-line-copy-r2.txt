@@ -1,0 +1,172 @@
+O23 line, copy round 2: one answer per control, right after its FAIL, on its flag and atop the summary (code at
+765fdc0, test 5771a80, 2026-12-18; no model call, no spend).
+
+THE ROUND 2 AUDIT, and what changed for each finding
+- (high) Flags lead with the result at risk and its numbers, the control last. Each "control failed: X" flag of a
+  control with an answer now reads, in report.md only, "<result at risk>: <test> worst-case shift W points,
+  <past | as large as | short of> the T-point move that <changes it>[; ranking holds] (control failed: X)", or
+  "Results hold: ..." for a no. report.json's flags are unchanged (the differential below).
+- (high) The Summary's trust sentence is built from control_impact, with the flag's numbers. report.md's Summary
+  opens with "**Failed checks:**", one sentence per failed control (could-change first; a failed control with no
+  answer reads "The degraded variant check failed."), built by impact.summary, never by the writer. The writer is
+  sent what it was sent before (sha256 equal on all 46 jobs with answers).
+- (medium) The answer goes straight after "<control>: FAIL." on the same bullet; the control's results follow,
+  failed first ("Failed: ...; ... Passed: ..."). report.md has no nested list any more.
+- (medium) One fixed pattern: each size sits next to its margin ("(0.02 to spare)", "(exceeded by 0.16)",
+  "(reached exactly)"). Clauses come ranking, then clear gap, then verdict.
+- (medium) One name for the probe in the answer: "measured on reference offer probe-1, and assumed to apply to your
+  offers". The arm list after "Failed:"/"Passed:" keeps controls.py's own words, "ref:probe/probe-1": a test that
+  existed at 22ffaf6 (tests/test_controls.py) pins that text and is not edited.
+- (medium) One answer per control, for its largest worst case; another failed test of the same control gets a part
+  of its own only when it states something the first does not (three offers or more), with its thresholds restated.
+  No "as above". A limit of 0.00 reads "on the edge ...: a shift of any size could ..." for a clear gap, the ranking
+  and a verdict.
+
+BEFORE (copy round 1, code 170a0fa) AND AFTER (765fdc0), report.md as rendered from the same saved answers
+
+== real-seed1: before
+- control failed: framing_flip (no, too small to change a result)
+- control failed: order_wording (yes, could change a result)
+- framing_flip: FAIL. <results as the control wrote them>
+  - **No, failed but too small to change a result:** done-for-you's LEAN YES turns NO only if its score falls 0.24 points; the ranking holds (self-serve and done-for-you swap only if they move 0.33 points in opposite directions). Worst-case shift 0.22 points (self-serve, own framing).
+- order_wording: FAIL. <results as the control wrote them>
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.33 points in opposite directions); done-for-you's LEAN YES turns NO if its score falls 0.24 points. Worst-case shift 0.41 points (probe offer).
+== real-seed1: after
+- Results hold: framing worst-case shift 0.22 points, short of the 0.24-point move that turns done-for-you's LEAN YES to NO (control failed: framing_flip)
+- Ranking could flip: order/wording worst-case shift 0.41 points, past the 0.33-point move that swaps self-serve and done-for-you (control failed: order_wording)
+**Failed checks:** The order/wording shift could swap self-serve and done-for-you (worst case 0.41 points, past the 0.33-point move that does it). The framing shift is too small to change a result (worst case 0.22 points, short of the 0.24-point move that would turn done-for-you's LEAN YES to NO).
+- framing_flip: FAIL. **No, too small to change a result:** worst-case shift 0.22 points (self-serve, own framing). The ranking holds: self-serve and done-for-you swap only if they move 0.33 points in opposite directions (0.11 to spare). done-for-you's LEAN YES turns NO only if its score falls 0.24 points (0.02 to spare). Failed: <failed results>. Passed: <passed results>.
+- order_wording: FAIL. **Yes, could change a result:** worst-case shift 0.41 points (measured on reference offer probe-1, and assumed to apply to your offers). The ranking could flip: self-serve and done-for-you swap if they move 0.33 points in opposite directions (exceeded by 0.08). done-for-you's LEAN YES turns NO if its score falls 0.24 points (exceeded by 0.17). Failed: <failed results>. Passed: <passed results>.
+
+== real-seed2: before
+- control failed: framing_flip (yes, could change a result)
+- control failed: order_wording (yes, could change a result)
+- unusable worker replies: 1 not JSON
+- framing_flip: FAIL. <results as the control wrote them>
+  - **Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls 0.13 points; the ranking holds (self-serve and done-for-you swap only if they move 0.34 points in opposite directions). Worst-case shift 0.29 points (self-serve, own framing).
+- order_wording: FAIL. <results as the control wrote them>
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.34 points in opposite directions); done-for-you's LEAN YES is at risk, as above. Worst-case shift 0.40 points (self-serve).
+== real-seed2: after
+- Verdict could change: framing worst-case shift 0.29 points, past the 0.13-point move that turns done-for-you's LEAN YES to NO; ranking holds (control failed: framing_flip)
+- Ranking could flip: order/wording worst-case shift 0.40 points, past the 0.34-point move that swaps self-serve and done-for-you (control failed: order_wording)
+- unusable worker replies: 1 not JSON
+**Failed checks:** The framing shift could turn done-for-you's LEAN YES to NO (worst case 0.29 points, past the 0.13-point move that does it); the ranking holds. The order/wording shift could swap self-serve and done-for-you (worst case 0.40 points, past the 0.34-point move that does it).
+- framing_flip: FAIL. **Yes, could change a result:** worst-case shift 0.29 points (self-serve, own framing). The ranking holds: self-serve and done-for-you swap only if they move 0.34 points in opposite directions (0.05 to spare). done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.16). Failed: <failed results>. Passed: <passed results>.
+- order_wording: FAIL. **Yes, could change a result:** worst-case shift 0.40 points (self-serve). The ranking could flip: self-serve and done-for-you swap if they move 0.34 points in opposite directions (exceeded by 0.06). done-for-you's LEAN YES turns NO if its score falls 0.13 points (exceeded by 0.27). Failed: <failed results>. Passed: <passed results>.
+
+== mock-framing-0.3-seed3048: before
+- control failed: framing_flip (yes, could change a result)
+- framing_flip: FAIL. <results as the control wrote them>
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.22 points in opposite directions); the difference between self-serve and done-for-you is on the edge of clear: a shift of any size could tip it if they move in opposite directions. Worst-case shift 1.20 points (probe offer, own framing).
+  - **Yes, could change a result:** the same as above. Worst-case shift 1.16 points (self-serve, own framing).
+== mock-framing-0.3-seed3048: after
+- Ranking could flip: framing worst-case shift 1.20 points, past the 0.22-point move that swaps self-serve and done-for-you (control failed: framing_flip)
+**Failed checks:** The framing shift could swap self-serve and done-for-you (worst case 1.20 points, past the 0.22-point move that does it).
+- framing_flip: FAIL. **Yes, could change a result:** worst-case shift 1.20 points (measured on reference offer probe-1, own framing, and assumed to apply to your offers). The ranking could flip: self-serve and done-for-you swap if they move 0.22 points in opposite directions (exceeded by 0.98). The difference between self-serve and done-for-you is on the edge of clear: a shift of any size could tip it if they move in opposite directions. Failed: <failed results>. Passed: <passed results>.
+
+== mock-order-0.1-seed3001: before
+- control failed: order_wording (yes, could change a result)
+- order_wording: FAIL. <results as the control wrote them>
+  - **Yes, could change a result:** self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in opposite directions; the ranking holds (self-serve and done-for-you swap only if they move 0.41 points in opposite directions). Worst-case shift 0.31 points (probe offer).
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.41 points in opposite directions); self-serve's clear lead over done-for-you is at risk, as above. Worst-case shift 0.55 points (self-serve).
+== mock-order-0.1-seed3001: after
+- Ranking could flip: order/wording worst-case shift 0.55 points, past the 0.41-point move that swaps self-serve and done-for-you (control failed: order_wording)
+**Failed checks:** The order/wording shift could swap self-serve and done-for-you (worst case 0.55 points, past the 0.41-point move that does it).
+- order_wording: FAIL. **Yes, could change a result:** worst-case shift 0.55 points (self-serve). The ranking could flip: self-serve and done-for-you swap if they move 0.41 points in opposite directions (exceeded by 0.14). self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in opposite directions (exceeded by 0.25). Failed: <failed results>. Passed: <passed results>.
+
+(real-seed1/-seed2: the saved runs re-rendered with the t tests, as `control_impact.py real` reads them; mock framing:
+sycophancy 0.3, 15 personas, seed 3048, mid-scale-bookkeeper.md, the run with a 0.00 limit; mock order: 0.1, seed
+3001, 45 personas. Full pages: /tmp/claude-0/s/211866069032/scratchpad/ui-o23-r2/report-md/ and ui-o23-r1/report-md/.)
+
+LAYOUT at 390 and 1280 px (`ideasim serve` on copies of the four runs, Playwright chromium; first wrapped line of
+each flag, the summary's opening paragraph and each answered control row; `li > ul` counts nested lists)
+  real-seed1 390px status 200 scrollWidth 597 nested lists 0
+    flag (4 lines) first line: Results hold: framing worst-case shift 0.22
+    flag (4 lines) first line: Ranking could flip: order/wording worst-
+    summary opening (7 lines) first line: Failed checks: The order/wording shift could
+    row (18 lines) first line: framing_flip: FAIL. No, too small to change a
+    row (16 lines) first line: order_wording: FAIL. Yes, could change a
+  real-seed2 390px status 200 scrollWidth 564 nested lists 0
+    flag (4 lines) first line: Verdict could change: framing worst-case
+    flag (4 lines) first line: Ranking could flip: order/wording worst-
+    flag (1 lines) first line: unusable worker replies: 1 not JSON
+    summary opening (6 lines) first line: Failed checks: The framing shift could turn done-
+    row (18 lines) first line: framing_flip: FAIL. Yes, could change a
+    row (15 lines) first line: order_wording: FAIL. Yes, could change a
+  mock-order-0.1-seed3001 390px status 200 scrollWidth 547 nested lists 0
+    flag (4 lines) first line: Ranking could flip: order/wording worst-
+    summary opening (3 lines) first line: Failed checks: The order/wording shift could
+    row (16 lines) first line: order_wording: FAIL. Yes, could change a
+  mock-framing-0.3-seed3048 390px status 200 scrollWidth 547 nested lists 0
+    flag (4 lines) first line: Ranking could flip: framing worst-case shift
+    summary opening (3 lines) first line: Failed checks: The framing shift could swap self-
+    row (22 lines) first line: framing_flip: FAIL. Yes, could change a
+  real-seed1 1280px status 200 scrollWidth 1280 nested lists 0
+    flag (2 lines) first line: Results hold: framing worst-case shift 0.22 points, short of the 0.24-point move that turns done-for-you's LEAN YES to NO (control
+    flag (2 lines) first line: Ranking could flip: order/wording worst-case shift 0.41 points, past the 0.33-point move that swaps self-serve and done-for-you
+    summary opening (3 lines) first line: Failed checks: The order/wording shift could swap self-serve and done-for-you (worst case 0.41 points, past the 0.33-point move that
+    row (6 lines) first line: framing_flip: FAIL. No, too small to change a result: worst-case shift 0.22 points (self-serve, own framing). The ranking holds: self-
+    row (5 lines) first line: order_wording: FAIL. Yes, could change a result: worst-case shift 0.41 points (measured on reference offer probe-1, and assumed to
+  real-seed2 1280px status 200 scrollWidth 1280 nested lists 0
+    flag (2 lines) first line: Verdict could change: framing worst-case shift 0.29 points, past the 0.13-point move that turns done-for-you's LEAN YES to NO;
+    flag (2 lines) first line: Ranking could flip: order/wording worst-case shift 0.40 points, past the 0.34-point move that swaps self-serve and done-for-you
+    flag (1 lines) first line: unusable worker replies: 1 not JSON
+    summary opening (3 lines) first line: Failed checks: The framing shift could turn done-for-you's LEAN YES to NO (worst case 0.29 points, past the 0.13-point move that does it);
+    row (6 lines) first line: framing_flip: FAIL. Yes, could change a result: worst-case shift 0.29 points (self-serve, own framing). The ranking holds: self-serve
+    row (5 lines) first line: order_wording: FAIL. Yes, could change a result: worst-case shift 0.40 points (self-serve). The ranking could flip: self-serve and
+  mock-order-0.1-seed3001 1280px status 200 scrollWidth 1280 nested lists 0
+    flag (2 lines) first line: Ranking could flip: order/wording worst-case shift 0.55 points, past the 0.41-point move that swaps self-serve and done-for-you
+    summary opening (2 lines) first line: Failed checks: The order/wording shift could swap self-serve and done-for-you (worst case 0.55 points, past the 0.41-point move that
+    row (5 lines) first line: order_wording: FAIL. Yes, could change a result: worst-case shift 0.55 points (self-serve). The ranking could flip: self-serve and
+  mock-framing-0.3-seed3048 1280px status 200 scrollWidth 1280 nested lists 0
+    flag (2 lines) first line: Ranking could flip: framing worst-case shift 1.20 points, past the 0.22-point move that swaps self-serve and done-for-you (control
+    summary opening (1 lines) first line: Failed checks: The framing shift could swap self-serve and done-for-you (worst case 1.20 points, past the 0.22-point move that does it).
+    row (7 lines) first line: framing_flip: FAIL. Yes, could change a result: worst-case shift 1.20 points (measured on reference offer probe-1, own framing, and
+  exit=0
+Every flag's first line at 390 px starts with its answer ("Results hold", "Verdict could change", "Ranking could
+flip"). Every answered row's first line holds the control, FAIL and "Yes, could change a" or "No, too small to
+change a"; the label ends on the second line (the row must start "- <control>: FAIL. " for a test that existed at
+22ffaf6, and the label is the owner's words). scrollWidth above 390 at 390 px is the Cost table, as in round 1 (546
+to 597 there too). No page has a nested list. The scanner (.claude/skills/ui-smells/scripts/scan.py on impact.py,
+report.py, web.py and two served pages): 0 smell candidates, 0 hints. Screens (full page, Flags, Summary and Controls
+cropped), served HTML and first-lines.json: /tmp/claude-0/s/211866069032/scratchpad/ui-o23-r2/screens/; the server
+was stopped after (token file removed).
+
+MUTANTS of round 2's text code, each applied to a copy of the tree (765fdc0 code with 5771a80's test); the anchor
+matches once; the tests are test_impact_copy, test_impact_moves, test_impact, test_report_impact and
+test_control_impact (script: /tmp/claude-0/s/211866069032/scratchpad/mut-r2/mutants.py). The first run, without
+5771a80's test, left two alive: "reached exactly said as past" (no test held a margin of 0.00 on the flag; 5771a80
+adds one) and the equivalent one named at the end.
+  killed | ranking margin left out | FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge
+  killed | spare and exceeded swapped | FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge
+  killed | reached exactly read as exceeded | FAILED tests/test_impact_copy.py::test_each_size_says_how_far_the_worst_case_falls_short_of_it_or_goes_past_it[ranking at risk]
+  killed | the probe by its internal id | FAILED tests/test_impact_copy.py::test_no_method_sentence_internal_id_statistics_word_or_pointer_to_another_line[probe]
+  killed | the answer speaks for the smaller worst case | FAILED tests/test_impact_copy.py::test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change
+  killed | a test that adds nothing said again | FAILED tests/test_impact_copy.py::test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change
+  killed | verdict keys keep whose test it was | FAILED tests/test_impact_copy.py::test_a_control_with_several_failed_tests_gets_one_answer_for_the_test_nearest_to_or_furthest_past_a_change
+  killed | ranking after the nearest change | FAILED tests/test_impact_copy.py::test_each_answer_opens_with_yes_or_no_then_the_worst_case[alone]
+  killed | flag ignores a no | FAILED tests/test_impact_copy.py::test_a_no_says_once_that_it_is_too_small_to_change_a_result
+  killed | flag without its numbers | FAILED tests/test_impact_copy.py::test_a_tied_ranking_says_a_shift_of_any_size_could_swap_the_offers
+  killed | flag says past for a no | FAILED tests/test_impact_copy.py::test_a_flag_names_the_result_it_could_change_and_says_when_the_ranking_holds
+  killed | reached exactly said as past | FAILED tests/test_impact_copy.py::test_a_worst_case_that_reaches_a_size_exactly_is_as_large_as_it_on_the_flag_and_in_the_summary
+  killed | edge left out of flag and summary | FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+  killed | zero ranking limit printed as a size | FAILED tests/test_impact_copy.py::test_a_tied_ranking_says_a_shift_of_any_size_could_swap_the_offers
+  killed | zero clear limit printed as a size | FAILED tests/test_impact_copy.py::test_a_size_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+  killed | zero verdict limit printed as a size | FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge
+  killed | verdict move direction flipped | FAILED tests/test_impact_copy.py::test_a_verdict_on_its_median_says_a_shift_of_any_size_could_change_it[on the known-good median-b's NO is on the edge
+  killed | 'only' dropped from a verdict that holds | FAILED tests/test_impact_moves.py::test_real_seed_1_s_line_names_a_move_of_done_for_you_that_turns_its_verdict[0.2153--1]
+  killed | verdict side from the rounded numbers | FAILED tests/test_impact_moves.py::test_on_random_reports_with_three_failed_tests_each_control_gets_one_line_for_its_worst_case
+  killed | summary puts a no first | FAILED tests/test_impact_copy.py::test_the_summary_puts_a_check_that_could_change_a_result_before_one_that_cannot
+  killed | summary leaves out an unanswered failed check | FAILED tests/test_impact_copy.py::test_a_failed_control_with_no_answer_keeps_its_flag_as_it_was_and_is_named_in_the_summary
+  killed | summary not in report.md | FAILED tests/test_impact_copy.py::test_the_summary_opens_with_every_failed_check_in_its_flag_s_numbers
+  killed | flag answer not in report.md | FAILED tests/test_impact_copy.py::test_a_failed_control_s_flag_carries_its_answer_in_report_md_only
+  killed | results not failed first | FAILED tests/test_impact_copy.py::test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first
+  killed | answer after the results | FAILED tests/test_impact_copy.py::test_the_answer_sits_right_after_the_control_s_fail_and_its_failed_results_come_first
+  25 of 25 killed
+  Left out as equivalent: 'holds = yes and clauses[0] is not lead' without 'and not clauses[0]["risk"]'. The lead is the first clause at risk, so a ranking clause at risk is always the lead; the dropp
+  exit=0
+
+Proof elsewhere: 2026-12-18-o23-line-copy-r2-red.txt (220 of the round 2 tests fail on 5f90d49's code),
+-r2-differential.txt (control_impact identical to ef8ccbb's on 70 jobs at fresh seeds 3600 to 3602 and the real
+seeds; the gate and the writer's input the same against ef8ccbb and 0752150), -r2-real-seeds.txt (every move,
+margin and ranking claim checked on the saved answers), -r2-gate.txt (the full gate).

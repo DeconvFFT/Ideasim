@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vocabulary board</title>
+<!--
+  vocabulary-board template. Edit only the JSON in <script id="tiles">.
+  Each tile:
+    id       short unique id (letters, digits, dashes)
+    group    tiles with the same group sit together (no visible label)
+    term     the word being taught
+    request  one short, natural request that uses the term
+    alt      what the visual shows, for screen readers
+    visual   inline <svg> markup, or {"img": "data:image/...;base64,..."}
+    frames   optional list of <svg> strings for a change over time (replaces visual). They are
+             drawn on top of each other: a faint onion skin at rest, a replay when opened.
+    marker   {"x": 0-100, "y": 0-100} percent of the visual box, on the exact feature
+  Everything stays in this one file: no network, no external files.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f4f2; --tile: #ffffff; --ink: #16161a; --note: rgba(18, 18, 24, .94);
+    --note-ink: #ffffff; --accent: #ff4d2e; --focus: #2f6bff; --gap: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111114; --tile: #1c1c21; --ink: #f2f2f4; --note: rgba(250, 250, 252, .96); --note-ink: #111114; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .board { padding: var(--gap); display: grid; gap: calc(var(--gap) * 2.2); }
+  .group { display: grid; gap: var(--gap);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+  .tile { position: relative; aspect-ratio: 4 / 3; border: 0; padding: 0; margin: 0;
+    background: var(--tile); border-radius: 14px; overflow: hidden; cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0,0,0,.08); color: inherit; font: inherit; text-align: left;
+    width: 100%; touch-action: manipulation; }
+  .tile:focus { outline: none; }
+  .tile:focus-visible { box-shadow: 0 0 0 3px var(--focus); }
+  .visual { position: absolute; inset: 0; display: flex; }
+  .visual > svg, .visual > img { width: 100%; height: 100%; display: block; object-fit: contain; }
+  /* frames: all states drawn in the same box. At rest it's an onion skin (earlier states faint),
+     which is also the still view for reduced motion. Open with motion allowed: it replays. */
+  .frames { position: absolute; inset: 0; display: block; }
+  .frames > .frame { position: absolute; inset: 0; display: block; opacity: .22; transition: opacity .2s; }
+  .frames > .frame.last { opacity: 1; }
+  .frames.playing > .frame { opacity: 0; }
+  .frames.playing > .frame.on { opacity: 1; }
+  .frames > .frame > svg { width: 100%; height: 100%; display: block; }
+  .marker { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+    border: 2.5px solid var(--accent); background: rgba(255, 77, 46, .18); pointer-events: none; }
+  .tile[aria-expanded="true"] .marker { background: var(--accent); }
+  .lead { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .lead line { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .note { position: absolute; left: 8px; right: 8px; max-height: 46%; overflow: auto; padding: 9px 11px;
+    border-radius: 10px; background: var(--note); color: var(--note-ink); pointer-events: none;
+    font-size: 14px; }
+  .note[hidden] { display: none; }
+  .note.top { top: 8px; } .note.bottom { bottom: 8px; }
+  .note b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .note q { quotes: "\201C" "\201D"; }
+  .sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; border: 0; padding: 0; margin: -1px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+    .frames.playing > .frame { opacity: .22; }
+    .frames.playing > .frame.last { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+<main class="board" id="board" aria-label="Vocabulary board. Focus or tap a tile to see its term and a request that uses it."></main>
+
+<script type="application/json" id="tiles">
+[
+  {
+    "id": "example-handle",
+    "group": "controls",
+    "term": "handle",
+    "request": "Make the slider handle 44 px so it's easy to grab on a phone.",
+    "alt": "A horizontal slider with a round knob near the middle of the track.",
+    "visual": "<svg viewBox='0 0 400 300' xmlns='http://www.w3.org/2000/svg'><rect x='40' y='146' width='320' height='8' rx='4' fill='#c9c9cf'/><rect x='40' y='146' width='170' height='8' rx='4' fill='#2f6bff'/><circle cx='210' cy='150' r='16' fill='#fff' stroke='#2f6bff' stroke-width='4'/><text x='40' y='120' font-size='20' fill='#555'>$5K</text><text x='318' y='120' font-size='20' fill='#555'>$100K</text></svg>",
+    "marker": { "x": 52.5, "y": 50 }
+  }
+]
+</script>
+
+<script>
+(() => {
+  "use strict";
+  const tiles = JSON.parse(document.getElementById("tiles").textContent);
+  const board = document.getElementById("board");
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const SVGNS = "http://www.w3.org/2000/svg";
+  let openTile = null;
+  let lastPointer = "mouse";
+  let timer = null;
+
+  const groups = new Map();
+  for (const t of tiles) {
+    const g = t.group || "_";
+    if (!groups.has(g)) {
+      const el = document.createElement("div");
+      el.className = "group";
+      board.appendChild(el);
+      groups.set(g, el);
+    }
+    groups.get(g).appendChild(build(t));
+  }
+
+  function build(t) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tile";
+    btn.id = "tile-" + t.id;
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", "note-" + t.id);
+    btn.dataset.term = t.term;
+
+    const visual = document.createElement("span");
+    visual.className = "visual";
+    visual.setAttribute("aria-hidden", "true");
+    if (Array.isArray(t.frames) && t.frames.length) {
+      const strip = document.createElement("span");
+      strip.className = "frames";
+      t.frames.forEach((svg, i) => {
+        const f = document.createElement("span");
+        f.className = "frame" + (i === t.frames.length - 1 ? " last" : "");
+        f.innerHTML = svg;
+        strip.appendChild(f);
+      });
+      visual.appendChild(strip);
+    } else if (t.visual && typeof t.visual === "object" && t.visual.img) {
+      const img = document.createElement("img");
+      img.src = t.visual.img;
+      img.alt = "";
+      visual.appendChild(img);
+    } else {
+      visual.innerHTML = t.visual || "";
+    }
+    btn.appendChild(visual);
+
+    const label = document.createElement("span");
+    label.className = "sr";
+    label.textContent = (t.alt ? t.alt + " " : "") + "Term: " + t.term + ". Request: " + t.request;
+    btn.appendChild(label);
+
+    const m = t.marker || { x: 50, y: 50 };
+    const marker = document.createElement("span");
+    marker.className = "marker";
+    marker.style.left = m.x + "%";
+    marker.style.top = m.y + "%";
+    btn.appendChild(marker);
+
+    const lead = document.createElementNS(SVGNS, "svg");
+    lead.setAttribute("class", "lead");
+    lead.setAttribute("viewBox", "0 0 100 100");
+    lead.setAttribute("preserveAspectRatio", "none");
+    lead.setAttribute("aria-hidden", "true");
+    lead.style.display = "none";
+    const line = document.createElementNS(SVGNS, "line");
+    lead.appendChild(line);
+    btn.appendChild(lead);
+
+    const note = document.createElement("span");
+    note.className = "note " + (m.y < 50 ? "bottom" : "top");
+    note.id = "note-" + t.id;
+    note.hidden = true;
+    note.setAttribute("aria-hidden", "true");
+    const b = document.createElement("b");
+    b.textContent = t.term;
+    const q = document.createElement("q");
+    q.textContent = t.request;
+    note.append(b, q);
+    btn.appendChild(note);
+
+    line.setAttribute("x1", m.x);
+    line.setAttribute("y1", m.y);
+    line.setAttribute("x2", Math.min(92, Math.max(8, m.x)));
+    line.setAttribute("y2", m.y < 50 ? 54 : 46);
+
+    btn.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") show(btn); });
+    btn.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(btn); });
+    btn.addEventListener("focus", () => { if (lastPointer !== "touch" && lastPointer !== "pen") show(btn); });
+    btn.addEventListener("blur", () => hide(btn));
+    btn.addEventListener("click", () => {
+      if (lastPointer === "touch" || lastPointer === "pen") {
+        if (openTile === btn) hide(btn); else show(btn);
+      } else if (openTile !== btn) {
+        show(btn);
+      }
+    });
+    return btn;
+  }
+
+  function show(btn) {
+    if (openTile && openTile !== btn) hide(openTile);
+    openTile = btn;
+    btn.setAttribute("aria-expanded", "true");
+    btn.querySelector(".note").hidden = false;
+    btn.querySelector(".lead").style.display = "";
+    const strip = btn.querySelector(".frames");
+    if (strip && strip.children.length > 1 && !reduce) {
+      const frames = [...strip.children];
+      let i = 0;
+      strip.classList.add("playing");
+      frames.forEach((f, k) => f.classList.toggle("on", k === 0));
+      clearInterval(timer);
+      timer = setInterval(() => {
+        i = (i + 1) % frames.length;
+        frames.forEach((f, k) => f.classList.toggle("on", k === i));
+      }, 900);
+    }
+  }
+
+  function hide(btn) {
+    if (!btn) return;
+    btn.setAttribute("aria-expanded", "false");
+    btn.querySelector(".note").hidden = true;
+    btn.querySelector(".lead").style.display = "none";
+    const strip = btn.querySelector(".frames");
+    if (strip) {
+      clearInterval(timer);
+      strip.classList.remove("playing");
+      [...strip.children].forEach(f => f.classList.remove("on"));
+    }
+    if (openTile === btn) openTile = null;
+  }
+
+  document.addEventListener("pointerdown", e => {
+    lastPointer = e.pointerType || "mouse";
+    if (openTile && !openTile.contains(e.target)) hide(openTile);
+  }, true);
+  document.addEventListener("keydown", e => {
+    lastPointer = "keyboard";
+    if (e.key === "Escape" && openTile) hide(openTile);
+  });
+})();
+</script>
+</body>
+</html>

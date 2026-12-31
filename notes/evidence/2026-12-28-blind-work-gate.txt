@@ -1,0 +1,17 @@
+# The rejected script of 2026-12-28, checked by the new rule
+FAIL  separate agents: nobody but this session did 'formal'; nobody but this session did 'tests'; nobody but this session did 'writer'; a141b68dc085feec5 has two jobs; ab9aee79c126b9f9d has two jobs; a9b4e44b78ccecfd7 has two jobs
+FAIL  work written by the writer agent: 23 of 23 lines did not come from that agent, such as: Forty people said they'd buy my tax app. Tomorrow, I quit my job.
+FAIL  tests written by the test agent: 1 of 1 lines did not come from that agent, such as: Promise.all([parallel(Object.entries(LIST).flatMap(([k,s])=>[()=>battery(k,s,cfg
+FAIL  blind: cannot tell: a role is missing
+FAIL  models: scorers ran on claude-opus-5-6
+FAIL  tests frozen, final scores fresh: cannot tell: a role is missing
+FAIL  formal check, seen failing first: no formal check passed (formal/clean/tlc.out)
+FAIL  tests agree with the owner's past verdicts: the tests were never tried on work the owner liked and work the owner rejected
+FAIL  scorers passed it: votes not found in the scorers' answers: ['a141b68dc085feec5', 'ab9aee79c126b9f9d', 'a9b4e44b78ccecfd7']
+exit 1
+
+# A live send of a harmless test page, 2026-12-28
+Blocked by the blind-work rule in CLAUDE.md. hook-test.html: no blind-receipt.json, so nothing shows that separate blind agents wrote, tested and scored it.
+
+# Tests
+15 passed in 0.80s

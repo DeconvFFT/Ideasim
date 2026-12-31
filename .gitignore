@@ -13,3 +13,4 @@ __pycache__/
 .hypothesis/
 *.egg-info/
 dist/
+models/

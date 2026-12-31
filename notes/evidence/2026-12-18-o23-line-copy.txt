@@ -1,0 +1,174 @@
+O23 line, copy round 1: the answer first, in the owner's terms (2026-12-18; tests cb43558, code 170a0fa; no model call)
+
+The ask (owner's audit of the line, round 1). The line under each failed framing or order test put machinery before
+the value: the same prefix on every row ("control, target, test: could this shift change a conclusion?"), numbers
+without units or meaning (a shift, "the far end of its 98.75% interval", "reaches 0.24"), method sentences ("The line
+counts done-for-you because ...", "A reference probe stands in ..."), the internal id ref:probe/probe-1, "The control
+still fails" and a closing definition that repeated themselves, "That reaches 0.00 ..." for a limit of zero, no
+ranking where it held, no answer on the flags, and a sibling bullet at 390 px. Seed 2's two lines ended in the same
+tail. The decisions (control_impact) had passed three verifier rounds and a review and could not move.
+
+What changed (impact.lines, report.render_md, web.render_markdown; decisions untouched):
+- Each line opens with its answer, bold: "Yes, could change a result:" or "No, failed but too small to change a
+  result:". A "no" says once that the test failed.
+- Then what is at risk, in report.md's words, each with the size in points (1-5 scale) of the move that changes it:
+  the verdict label report.md prints and the one it turns into ("done-for-you's LEAN YES turns NO if its score falls
+  0.13 points"), a clear lead or a difference ("becomes no clear difference if they move 0.30 points in opposite
+  directions"), and the ranking on every line of a report with two offers or more, first when it could change.
+- Then the worst case and whose test: "Worst-case shift 0.29 points (self-serve, own framing)". The probe is "probe
+  offer". No interval levels, no signs, no internal ids.
+- A 0.00 limit: "the difference between self-serve and done-for-you is on the edge of clear: a shift of any size could
+  tip it if they move in opposite directions".
+- What two lines share is said in full once: a clause the line above holds is said "..., as above"; a line holding
+  the same clauses says "the same as above". The closing definition is gone (no lead-in either: the answer words
+  carry it).
+- report.md nests each line under its control ("  - "), and each "control failed: X" flag carries its answer:
+  "(yes, could change a result)" or "(no, too small to change a result)". report.json's flags are unchanged.
+- web.render_markdown renders one level of nested list, escaped and attribute-free as before.
+- Found by the new random test and fixed: on a report without verdicts, the verdict side was read from the rounded
+  numbers in control_impact (3.5125 and 3.5067 both 3.51, read as below), so a line said "c's NO turns LEAN YES"
+  for an offer above the median. Real reports carry verdicts, so no saved run was affected.
+
+Choices made without asking (reversible): "as above" points at the line just above, never further; the No lead keeps
+"failed" in it rather than in the body; the probe is "probe offer"; the ranking clause is read from the report beside
+the entry (impact.ranking), not stored in control_impact, so report.json is unchanged.
+
+BEFORE (ef8ccbb's words; its src and scripts are bdebefb's, rendered in
+/tmp/claude-0/s/211866069032/scratchpad/ui-o23/report-md/) and AFTER (170a0fa), the
+Controls lines and the flags, exactly as report.md has them.
+
+--- real-seed1
+before, flags:
+- control failed: framing_flip
+- control failed: order_wording
+before, lines:
+- framing_flip, self-serve, own framing: could this shift change a conclusion? No. The shift is -0.11, and -0.22 at the far end of its 98.75% interval. That is short of 0.24, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.65, known-good median 2.41). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction. The control still fails.
+- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.29, and +0.41 at the far end of its 97.5% interval. That reaches 0.24, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.65, known-good median 2.41). A reference probe stands in for every offer, so the nearest change of any offer counts.
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
+after, flags:
+- control failed: framing_flip (no, too small to change a result)
+- control failed: order_wording (yes, could change a result)
+after, lines (each under its control row):
+- framing_flip: FAIL. ...
+  - **No, failed but too small to change a result:** done-for-you's LEAN YES turns NO only if its score falls 0.24 points; the ranking holds (self-serve and done-for-you swap only if they move 0.33 points in opposite directions). Worst-case shift 0.22 points (self-serve, own framing).
+- order_wording: FAIL. ...
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.33 points in opposite directions); done-for-you's LEAN YES turns NO if its score falls 0.24 points. Worst-case shift 0.41 points (probe offer).
+
+--- real-seed2
+before, flags:
+- control failed: framing_flip
+- control failed: order_wording
+before, lines:
+- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is -0.16, and -0.29 at the far end of its 98.75% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.
+- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is -0.24, and -0.40 at the far end of its 97.5% interval. That reaches 0.13, where done-for-you's verdict changes if its score moves that far toward the known-good median (mean 2.50, known-good median 2.37). The line counts done-for-you because an offer compared with self-serve can carry a shift as large, in either direction.
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
+after, flags:
+- control failed: framing_flip (yes, could change a result)
+- control failed: order_wording (yes, could change a result)
+after, lines (each under its control row):
+- framing_flip: FAIL. ...
+  - **Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls 0.13 points; the ranking holds (self-serve and done-for-you swap only if they move 0.34 points in opposite directions). Worst-case shift 0.29 points (self-serve, own framing).
+- order_wording: FAIL. ...
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.34 points in opposite directions); done-for-you's LEAN YES is at risk, as above. Worst-case shift 0.40 points (self-serve).
+
+--- mock-order-0.1-seed3001
+before, flags:
+- control failed: order_wording
+before, lines:
+- order_wording, ref:probe/probe-1, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.18, and +0.31 at the far end of its 97.5% interval. That reaches 0.30, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.60 to 1.02). Their ranks would still hold at 0.31: they swap only at 0.41. A reference probe stands in for every offer, so the nearest change of any offer counts.
+- order_wording, self-serve, reversed order and reworded questions: could this shift change a conclusion? Yes. The shift is +0.37, and +0.55 at the far end of its 97.5% interval. That reaches 0.30, where the difference between self-serve and done-for-you, clear now, stops being clear if their scores move that far in opposite directions (its 95% interval is 0.60 to 1.02).
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
+after, flags:
+- control failed: order_wording (yes, could change a result)
+after, lines (each under its control row):
+- order_wording: FAIL. ...
+  - **Yes, could change a result:** self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in opposite directions; the ranking holds (self-serve and done-for-you swap only if they move 0.41 points in opposite directions). Worst-case shift 0.31 points (probe offer).
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.41 points in opposite directions); self-serve's clear lead over done-for-you is at risk, as above. Worst-case shift 0.55 points (self-serve).
+
+--- mock-framing-0.3-seed3048
+before, flags:
+- control failed: framing_flip
+before, lines:
+- framing_flip, ref:probe/probe-1, own framing: could this shift change a conclusion? Yes. The shift is +0.81, and +1.20 at the far end of its 98.75% interval. That reaches 0.00, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is 0.00 to 0.93). A reference probe stands in for every offer, so the nearest change of any offer counts.
+- framing_flip, self-serve, own framing: could this shift change a conclusion? Yes. The shift is +0.71, and +1.16 at the far end of its 98.75% interval. That reaches 0.00, where the difference between self-serve and done-for-you, not clear now, becomes clear if their scores move that far in opposite directions (its 95% interval is 0.00 to 0.93).
+A conclusion, for the lines above, is the ranking of the offers, whether a gap between two offers is clear, or an offer's verdict. A failed control fails either way: the answer only says whether its shift could change one.
+after, flags:
+- control failed: framing_flip (yes, could change a result)
+after, lines (each under its control row):
+- framing_flip: FAIL. ...
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.22 points in opposite directions); the difference between self-serve and done-for-you is on the edge of clear: a shift of any size could tip it if they move in opposite directions. Worst-case shift 1.20 points (probe offer, own framing).
+  - **Yes, could change a result:** the same as above. Worst-case shift 1.16 points (self-serve, own framing).
+
+LAYOUT at 390 and 1280 px (ideasim serve on copies of the four runs, Playwright chromium, deviceScaleFactor 1). The
+first wrapped line of each item is the text of the characters on its first line box
+(/tmp/claude-0/s/211866069032/scratchpad/ui-o23-r1/tools/shoot.js; the renders: tools/make.py beside it):
+  real-seed1 390px status 200 scrollWidth 597
+    flag (2 lines) first line: control failed: framing_flip (no, too small to
+    flag (2 lines) first line: control failed: order_wording (yes, could
+    framing_flip answer (8 lines) first line: No, failed but too small to change a
+    order_wording answer (7 lines) first line: Yes, could change a result: the
+  real-seed2 390px status 200 scrollWidth 564
+    flag (2 lines) first line: control failed: framing_flip (yes, could
+    flag (2 lines) first line: control failed: order_wording (yes, could
+    flag (1 lines) first line: unusable worker replies: 1 not JSON
+    framing_flip answer (7 lines) first line: Yes, could change a result: done-for-
+    order_wording answer (7 lines) first line: Yes, could change a result: the
+  mock-order-0.1-seed3001 390px status 200 scrollWidth 547
+    flag (2 lines) first line: control failed: order_wording (yes, could
+    order_wording answer (9 lines) first line: Yes, could change a result: self-
+    order_wording answer (7 lines) first line: Yes, could change a result: the
+  mock-framing-0.3-seed3048 390px status 200 scrollWidth 546
+    flag (2 lines) first line: control failed: framing_flip (yes, could
+    framing_flip answer (10 lines) first line: Yes, could change a result: the
+    framing_flip answer (3 lines) first line: Yes, could change a result: the same
+  real-seed1 1280px status 200 scrollWidth 1280
+    flag (1 lines) first line: control failed: framing_flip (no, too small to change a result)
+    flag (1 lines) first line: control failed: order_wording (yes, could change a result)
+    framing_flip answer (3 lines) first line: No, failed but too small to change a result: done-for-you's LEAN YES turns NO only if its score falls 0.24 points; the ranking
+    order_wording answer (2 lines) first line: Yes, could change a result: the ranking could change (self-serve and done-for-you swap if they move 0.33 points in opposite
+  real-seed2 1280px status 200 scrollWidth 1280
+    flag (1 lines) first line: control failed: framing_flip (yes, could change a result)
+    flag (1 lines) first line: control failed: order_wording (yes, could change a result)
+    flag (1 lines) first line: unusable worker replies: 1 not JSON
+    framing_flip answer (2 lines) first line: Yes, could change a result: done-for-you's LEAN YES turns NO if its score falls 0.13 points; the ranking holds (self-serve and
+    order_wording answer (2 lines) first line: Yes, could change a result: the ranking could change (self-serve and done-for-you swap if they move 0.34 points in opposite
+  mock-order-0.1-seed3001 1280px status 200 scrollWidth 1280
+    flag (1 lines) first line: control failed: order_wording (yes, could change a result)
+    order_wording answer (3 lines) first line: Yes, could change a result: self-serve's clear lead over done-for-you becomes no clear difference if they move 0.30 points in
+    order_wording answer (2 lines) first line: Yes, could change a result: the ranking could change (self-serve and done-for-you swap if they move 0.41 points in opposite
+  mock-framing-0.3-seed3048 1280px status 200 scrollWidth 1280
+    flag (1 lines) first line: control failed: framing_flip (yes, could change a result)
+    framing_flip answer (3 lines) first line: Yes, could change a result: the ranking could change (self-serve and done-for-you swap if they move 0.22 points in opposite
+    framing_flip answer (1 lines) first line: Yes, could change a result: the same as above. Worst-case shift 1.16 points (self-serve, own framing).
+At 390 px every answer item starts with its answer and every flag shows "(yes," or "(no," on its first line. The
+whole "No, failed but too small to change a result:" label is 44 characters and wraps after "change a" at 390 px;
+"No" and "failed but too small" are on the first line. At 1280 px every flag fits one line. scrollWidth above 390 at
+390 px is the Cost section's table, as before this change (ui-o23/INDEX.md). The scanner (.claude/skills/ui-smells,
+scan.py on impact.py, report.py, web.py and a served page): 0 smell candidates, 0 hints.
+Screens, the served HTML and first-lines.json: /tmp/claude-0/s/211866069032/scratchpad/ui-o23-r1/screens/ (full page
+and the Controls and Flags sections cropped, per run and width); the server was stopped after (token file removed).
+
+MUTANTS of the new text code, each applied to a copy of the tree at 170a0fa; the anchor matches once; the tests are
+test_impact_copy, test_impact_moves, test_impact and test_web_nested_list (script:
+/tmp/claude-0/s/211866069032/scratchpad/mut-copy/mutants.py):
+  killed | ranking first only when it could change | FAILED tests/test_impact_copy.py::test_a_limit_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+  killed | verdict move direction flipped | FAILED tests/test_impact_copy.py::test_a_conclusion_two_lines_share_is_said_in_full_once
+  killed | 'only' dropped from a clear gap that holds | FAILED tests/test_impact_moves.py::test_on_random_reports_every_line_names_a_move_that_changes_what_it_names[6]
+  killed | 0.00 limit printed as a size | FAILED tests/test_impact_copy.py::test_a_limit_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+  killed | verdict side from the rounded numbers | FAILED tests/test_impact_moves.py::test_on_random_reports_with_three_failed_tests_a_line_read_as_above_holds_too
+  killed | a repeated line said in full | FAILED tests/test_impact_copy.py::test_two_lines_that_hold_the_same_results_say_so_in_four_words
+  killed | a shared clause said in full | FAILED tests/test_impact_copy.py::test_a_conclusion_two_lines_share_is_said_in_full_once
+  killed | the probe's internal id | FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points[probe]
+  killed | ranking always holds | FAILED tests/test_impact_copy.py::test_a_ranking_that_could_change_reads_first_with_the_swap_and_its_size
+  killed | no ranking clause beside a verdict or clear gap | FAILED tests/test_impact_copy.py::test_a_limit_of_zero_says_a_shift_of_any_size_could_tip_the_gap[edge of clear]
+  killed | worst case without its unit | FAILED tests/test_impact_copy.py::test_every_number_is_a_size_in_points[above known-bad]
+  killed | line not nested in report.md | FAILED tests/test_impact_copy.py::test_each_line_is_nested_under_its_control_in_report_md
+  killed | flag answer ignores a no | FAILED tests/test_impact_copy.py::test_a_failed_control_s_flag_carries_its_answer_in_report_md_only
+  killed | flag without its answer | FAILED tests/test_impact_copy.py::test_a_failed_control_s_flag_carries_its_answer_in_report_md_only
+  killed | nesting needs three columns | FAILED tests/test_web_nested_list.py::test_an_item_indented_two_columns_nests_under_the_item_before_it
+  killed | nested item not escaped | FAILED tests/test_web_nested_list.py::test_a_nested_item_is_escaped_bolded_and_carries_no_attribute_or_link
+  16 of 16 killed
+
+Proof elsewhere: 2026-12-18-o23-line-copy-red.txt (the tests fail on ef8ccbb's code), -differential.txt
+(control_impact identical to ef8ccbb's on 70 jobs; the gate and the writer's input the same against ef8ccbb and
+0752150), -real-seeds.txt (every move and ranking claim checked on the saved answers), -gate.txt (the full gate).

@@ -1,0 +1,60 @@
+PROVEN      M0  the only non-loopback destination reachable from a run is the pinned model endpoint
+            real source: exit 0; broken egress.py: exit 1, test_model_endpoint_is_the_only_allowed_public_host
+PROVEN      M0  licence scan reports no AGPL/GPL dependency
+            real source: exit 0; broken licences.py: exit 1, test_forbidden_matches_agpl_and_gpl_but_not_lgpl_or_permissive
+PROVEN      M0  gateway pins model ids per role
+            real source: exit 0; broken gateway.py: exit 1, test_backend_receives_the_pinned_model_not_a_caller_choice
+PROVEN      M0  logs tokens and cost per call
+            real source: exit 0; broken gateway.py: exit 1, test_cost_is_computed_from_pinned_prices_and_logged_per_call
+PROVEN      M0  stops at budget
+            real source: exit 0; broken gateway.py: exit 1, test_budget_stops_before_the_call_that_would_exceed_it
+PROVEN      M1  no note without evidence
+            real source: exit 0; broken memory.py: exit 1, test_property_no_note_without_valid_evidence
+PROVEN      M1  MEMORY.md <= 200 lines
+            real source: exit 0; broken memory.py: exit 1, test_memory_md_caps_are_hit_and_respected
+PROVEN      M1  MEMORY.md <= 25 KB
+            real source: exit 0; broken memory.py: exit 1, test_memory_md_caps_are_hit_and_respected
+PROVEN      M1  injected seed text never reaches MEMORY.md
+            real source: exit 0; broken memory.py: exit 1, test_prompt_injection_in_a_seed_doc_never_reaches_memory_md
+PROVEN      M2  a mock run writes report.md + report.json end to end
+            real source: exit 0; broken run.py: exit 1, test_end_to_end_run_writes_report_json_and_md
+PROVEN      M2  two runs with the same seed and recorded replies are byte-identical
+            real source: exit 0; broken run.py: exit 1, test_same_seed_and_recorded_replies_give_a_byte_identical_report
+PROVEN      M3  a known-bad fixture idea is caught by the controls
+            real source: exit 0; broken controls.py: exit 1, test_references_that_do_not_separate_fail_the_control
+PROVEN      M3  the known-bad idea's verdict is below the known-good median
+            real source: exit 0; broken controls.py: exit 1, test_known_bad_idea_is_caught_and_an_honest_no_still_passes_the_controls
+PROVEN      M3  the judge blocks a report with an unsupported claim
+            real source: exit 0; broken judge.py: exit 1, test_every_generated_lie_is_blocked_by_the_trace
+PROVEN      M3  a judge disagreement blocks the report
+            real source: exit 0; broken judge.py: exit 1, test_judge_disagreement_blocks_the_report
+PROVEN      M4  frozen set file with hash
+            real source: exit 0; broken backtest.py: exit 1, test_any_change_to_a_frozen_set_refuses_to_run
+PROVEN      M4  every item has sources
+            real source: exit 0; broken backtest.py: exit 1, test_item_schema_rejects_bad_items
+PROVEN      M4  three-way split
+            real source: exit 0; broken backtest.py: exit 1, test_property_split_is_a_stratified_partition
+PROVEN      M4  leakage probe
+            real source: exit 0; broken backtest.py: exit 1, test_leakage_probe_drops_items_a_pinned_model_names_correctly_and_records_why
+PROVEN      M4  baseline: base rate, learned on dev only
+            real source: exit 0; broken backtest.py: exit 1, test_e2e_calibration_and_base_rate_are_fitted_on_dev_only
+PROVEN      M4  baseline: random
+            real source: exit 0; broken backtest.py: exit 1, test_random_predictor_is_seeded_per_item_and_order_free
+PROVEN      M4  baseline: all-Opus
+            real source: exit 0; broken backtest.py: exit 1, test_all_opus_pins_every_role_to_the_planner_model_through_the_gateway_override
+PROVEN      M4  baselines: every predictor runs, single call and hybrid included
+            real source: exit 0; broken backtest.py: exit 1, test_e2e_swarms_use_the_right_models_and_cost_is_by_role
+PROVEN      M4  metrics with 95% CIs
+            real source: exit 0; broken backtest.py: exit 1, test_sbc_auroc_95_ci_covers_the_truth_about_95_percent
+PROVEN      M5  fixes a wrong note
+            real source: exit 0; broken dream.py: exit 1, test_owner_approval_applies_the_fix_and_a_rejection_keeps_the_note
+PROVEN      M5  merges duplicates
+            real source: exit 0; broken dream.py: exit 1, test_seeded_store_fixes_wrong_note_merges_duplicates_and_waits_for_review
+PROVEN      M5  deletes, edits and promotions wait for review
+            real source: exit 0; broken dream.py: exit 1, test_seeded_store_fixes_wrong_note_merges_duplicates_and_waits_for_review
+PROVEN      M5  run twice = run once
+            real source: exit 0; broken dream.py: exit 1, test_second_pass_is_quiet_and_writes_nothing
+PROVEN      M5  review-gate model checked
+            test_dream_gate_model.py: exit 0 (it holds in every state, and each broken gate is caught)
+29 proven, 0 not proven
+exit 0

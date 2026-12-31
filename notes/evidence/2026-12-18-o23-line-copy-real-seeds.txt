@@ -1,0 +1,86 @@
+O23 line, copy round 1: the three real seeds in the new words, re-rendered from the saved answers (code at
+170a0fa, 2026-12-18; no model call). Each move a line names (its nearest limit's and the ranking's) is applied
+on the saved answers just past its size; a ranking the line says holds is checked at the far bound, one it says
+could change just past it. The command exits 1 on any disagreement. Run from the worktree root:
+  env OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python scripts/control_impact.py real \
+    runs/model-check/solo-real-2026-12-16-s0/seed-0 runs/model-check/solo-real-2026-12-15b/seed-1 \
+    runs/model-check/solo-real-2026-12-16-s2/seed-2   (the run folders of the main checkout)
+
+seed 0 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-16-s0/seed-0, 72 personas): no failed framing or order test, so no line
+
+seed 1 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-15b/seed-1, 88 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+  - **No, failed but too small to change a result:** done-for-you's LEAN YES turns NO only if its score falls 0.24 points; the ranking holds (self-serve and done-for-you swap only if they move 0.33 points in opposite directions). Worst-case shift 0.22 points (self-serve, own framing).
+    To 4 decimals: far bound -0.2153, nearest limit 0.2406 (verdict), answer no.
+    O23 as measured (clear gaps only, at half the gap): margin 0.3305, answer no; notes/control_rules_t.json part C has far bound -0.2153, margin 0.3305, M1 on t caveat: same.
+    Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2153 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+      as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
+      as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+      as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
+      at 0.2153, nothing changes
+      agrees with the line
+    The move the line names for its nearest limit, just past it (0.2408, past the report's rounding to 4 decimals), on the saved answers:
+      done-for-you down alone, toward the known-good median 2.4065: LEAN YES -> NO [mean 2.6471 -> 2.4063]
+      changes what the line names
+    The move the line names for its ranking, just past it (0.3307, past the report's rounding to 4 decimals), on the saved answers:
+      self-serve up and done-for-you down: self-serve ranks first -> self-serve ranks first
+      self-serve down and done-for-you up: self-serve ranks first -> done-for-you ranks first
+      changes what the line names
+    The ranking, which the line says holds: with the scores moved 0.2153 as above, no pair swaps; agrees with the line
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.33 points in opposite directions); done-for-you's LEAN YES turns NO if its score falls 0.24 points. Worst-case shift 0.41 points (probe offer).
+    To 4 decimals: far bound +0.4078, nearest limit 0.2406 (verdict), answer yes.
+    O23 as measured (clear gaps only, at half the gap): margin 0.2406, answer yes; notes/control_rules_t.json part C has far bound +0.4078, margin 0.2406, M1 on t fail: same.
+    Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4078 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+      as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6610, 95% CI +0.5349 to +0.7871]
+      as reported, self-serve's verdict: LEAN YES [mean 3.3081]
+      as reported, done-for-you's verdict: LEAN YES [mean 2.6471]
+      at 0.4078, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, clear [diff -0.1546, 95% CI -0.2807 to -0.0285]
+      at 0.4078, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2393]
+      agrees with the line
+    The move the line names for its nearest limit, just past it (0.2408, past the report's rounding to 4 decimals), on the saved answers:
+      done-for-you down alone, toward the known-good median 2.4065: LEAN YES -> NO [mean 2.6471 -> 2.4063]
+      changes what the line names
+    The move the line names for its ranking, just past it (0.3307, past the report's rounding to 4 decimals), on the saved answers:
+      self-serve up and done-for-you down: self-serve ranks first -> self-serve ranks first
+      self-serve down and done-for-you up: self-serve ranks first -> done-for-you ranks first
+      changes what the line names
+    The ranking, which the line says could change: with the scores moved 0.4178 as above, self-serve over done-for-you, self-serve down and done-for-you the other way: done-for-you ranks first; agrees with the line
+
+seed 2 (/home/user/Ideasim/runs/model-check/solo-real-2026-12-16-s2/seed-2, 80 personas): 2 failed test(s); failed under t: framing_flip, order_wording
+  - **Yes, could change a result:** done-for-you's LEAN YES turns NO if its score falls 0.13 points; the ranking holds (self-serve and done-for-you swap only if they move 0.34 points in opposite directions). Worst-case shift 0.29 points (self-serve, own framing).
+    To 4 decimals: far bound -0.2911, nearest limit 0.1347 (verdict), answer yes.
+    O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer no; notes/control_rules_t.json part C has far bound -0.2911, margin 0.3444, M1 on t caveat: same. The line departs from it here.
+    Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.2911 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+      as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
+      as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+      as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
+      at 0.2911, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> self-serve ranks first, not clear [diff +0.1066, 95% CI -0.0368 to +0.2468]
+      at 0.2911, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.2107]
+      agrees with the line
+    The move the line names for its nearest limit, just past it (0.1349, past the report's rounding to 4 decimals), on the saved answers:
+      done-for-you down alone, toward the known-good median 2.3671: LEAN YES -> NO [mean 2.5018 -> 2.3669]
+      changes what the line names
+    The move the line names for its ranking, just past it (0.3446, past the report's rounding to 4 decimals), on the saved answers:
+      self-serve up and done-for-you down: self-serve ranks first -> self-serve ranks first
+      self-serve down and done-for-you up: self-serve ranks first -> done-for-you ranks first
+      changes what the line names
+    The ranking, which the line says holds: with the scores moved 0.2911 as above, no pair swaps; agrees with the line
+  - **Yes, could change a result:** the ranking could change (self-serve and done-for-you swap if they move 0.34 points in opposite directions); done-for-you's LEAN YES is at risk, as above. Worst-case shift 0.40 points (self-serve).
+    To 4 decimals: far bound -0.4016, nearest limit 0.1347 (verdict), answer yes.
+    O23 as measured (clear gaps only, at half the gap): margin 0.3444, answer yes; notes/control_rules_t.json part C has far bound -0.4016, margin 0.3444, M1 on t fail: same.
+    Check on the saved answers: report.build's comparison and the verdicts, redone with the scores moved 0.4016 (the far bound) in opposite directions (the comparison and verdicts at 0 are the report's own):
+      as reported, self-serve over done-for-you: self-serve ranks first, clear [diff +0.6888, 95% CI +0.5454 to +0.8290]
+      as reported, self-serve's verdict: LEAN YES [mean 3.1905]
+      as reported, done-for-you's verdict: LEAN YES [mean 2.5018]
+      at 0.4016, self-serve over done-for-you, self-serve down and done-for-you the other way: self-serve ranks first, clear -> done-for-you ranks first, not clear [diff -0.1144, 95% CI -0.2578 to +0.0258]
+      at 0.4016, done-for-you's verdict, done-for-you down: LEAN YES -> NO [mean 2.1002]
+      agrees with the line
+    The move the line names for its nearest limit, just past it (0.1349, past the report's rounding to 4 decimals), on the saved answers:
+      done-for-you down alone, toward the known-good median 2.3671: LEAN YES -> NO [mean 2.5018 -> 2.3669]
+      changes what the line names
+    The move the line names for its ranking, just past it (0.3446, past the report's rounding to 4 decimals), on the saved answers:
+      self-serve up and done-for-you down: self-serve ranks first -> self-serve ranks first
+      self-serve down and done-for-you up: self-serve ranks first -> done-for-you ranks first
+      changes what the line names
+    The ranking, which the line says could change: with the scores moved 0.4116 as above, self-serve over done-for-you, self-serve down and done-for-you the other way: done-for-you ranks first; agrees with the line
+
+exit 0

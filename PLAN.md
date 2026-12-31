@@ -30,7 +30,7 @@ Stop before M6 and ask the owner.
 | Real model backend | `claude-cli`: `claude -p --model <pinned> --output-format json` on the owner's machine | Owner: use the Claude subscription, no API key. Optional `anthropic-api` backend kept for later |
 | Mock backend | recorded replies keyed by role + prompt hash, plus a scripted persona simulator for control tests | Playbook: mocks only for Claude calls |
 | Local embeddings | built-in hashed char n-gram TF-IDF embedder (real, deterministic, no download); `sentence-transformers` optional if a model is already on disk, with HF offline | Embeddings never leave the machine; the container cannot download models |
-| Egress control | `sys.addaudithook` on `socket.connect` / `subprocess.Popen`: only loopback and the model endpoint (or the pinned `claude` binary) are allowed | Enforced in-process and tested; OS firewall is the owner's extra layer |
+| Egress control | `sys.addaudithook` on `socket.connect` / `subprocess.Popen`: only loopback and the model endpoint (or the pinned `claude` binary) are allowed | Enforced in-process and tested. It cannot see what the `claude` program sends: an OS firewall or the environment's network allowlist limits that one |
 | Pinned models | planner, judge, writer: `claude-opus-5-5`; workers: `claude-haiku-5-5`; judge lens 2: `claude-sonnet-5-5` | Separate judge; second lens on another model. Second family only with `--local` |
 | Repo | public `DeconvFFT/Ideasim` (owner's choice), branch `claude/inspiring-ritchie-n7dcn1`; SPEC, research, seeds, memory, runs are gitignored | Nothing private in git |
 | Hooks | playbook hook scripts installed but not wired into settings.json | Settings/hook changes need the owner's go |

@@ -1,0 +1,116 @@
+O23 line, repair round 3: comments that restate code, and the sweep's scope (2026-12-18; fix at 4c248f7)
+
+The findings (independent verifier, round 3):
+1. (hard) report.build carried a two-line comment over "control_impact": only render_md reads it, finalise does not
+   flag on it, and it sits outside "controls", so the writer is sent what it was before. Both claims are tests
+   in tests/test_report_impact.py: test_the_gate_does_not_read_the_answer and
+   test_the_writer_is_sent_what_it_was_sent_before.
+   Session-playbook section 2: encode the constraint or delete the comment. It was encoded and the comment kept.
+2. (hard) scripts/control_rules_experiment.py: `far_bound = impact.far_bound  # the end of the interval farther from 0`.
+   The trailing comment copies impact.far_bound's docstring, one hop away.
+3. (soft, scope) `control_impact.py sweep` and 2026-12-17-o23-line-no-share.txt measure how often the line says "no"
+   by persona count and bias size. Spec 11 asks only for the open item.
+
+The cause. The branch kept prose beside code that already says the same thing: a test (1) or a docstring (2). Read
+for the same fault, every comment the branch adds in src/ and scripts/ turned up one more: impact.py's
+`SHOWN = (...)  # a limit's numbers, kept in the report as the line prints them`, which repeats `_shown`'s docstring
+("A limit with its numbers as the line prints them") and of_report's ("Numbers are rounded to 2 decimals, as the
+line prints them").
+
+The fix (4c248f7) deletes those three comments and nothing else. Kept, and why:
+- The alias `far_bound = impact.far_bound`. tests/test_control_rules_experiment.py:198, which existed at 22ffaf6,
+  calls `exp.far_bound`, and spec 7 keeps that file's tests passing unedited; scripts/control_t.py:368 calls
+  `cre.far_bound` too. Moving control_t.py to impact.far_bound would leave the alias in place for the test, so this
+  round does not do it.
+- The comments that give a reason the code does not show: control_impact.py's import fallback (`observe` also runs
+  on the base commit, which has no impact module), the idea path being relative to the repository root (the same
+  path is used in the base checkout), BASE_PATHS (what a run needs from the base commit), and why `clear` has two
+  branches (report.build compares the leader to the other, the check pairs offers in name order); impact.py's note
+  on the shape of TESTS; and in the new tests, where each real seed's numbers come from. The section banners follow
+  the repository's existing style (tests/test_integration.py has them on 22ffaf6).
+- The module docstring of impact.py, which says what reads control_impact. It is the module's contract, written
+  once; the comment in report.build repeated it.
+
+The sweep: kept, as a measurement beyond spec 11's list. C29 in notes/open-items.md, notes/control_rules.md ("On
+the mock the line never said no") and notes/progress.md cite its table (0 of 358 failed tests answered "no");
+without it C29 would hold no measurement. notes/progress.md names it as extra scope, so the PR lists it under Scope.
+
+No test was added: nothing a caller can observe changed. The proof is that the change removes comments only. Each
+edited file parses to the same AST as at 6c09131 (comments are not in the AST), so the differential, the real-seed
+lines and the mutant results recorded on 8d5263a still describe this code; and every anchor of the mutant script
+(2026-12-17-o23-line-mutants.txt) still matches once. Run from the worktree root:
+  OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD/scripts .venv/bin/python o23-repair3-proof.py 6c09131
+
+On 4c248f7:
+1. Python files changed against 6c09131: scripts/control_rules_experiment.py, src/ideasim/impact.py, src/ideasim/report.py
+   scripts/control_rules_experiment.py: AST identical to 6c09131
+   src/ideasim/impact.py: AST identical to 6c09131
+   src/ideasim/report.py: AST identical to 6c09131
+2. Deleted comment texts left in src/ or scripts/: none
+3. Mutant anchors: 39, matching exactly once: 39
+PASS
+exit 0
+
+The same check fails on a code change (a line `_probe = 1` appended to report.py, then removed):
+1. Python files changed against 6c09131: scripts/control_rules_experiment.py, src/ideasim/impact.py, src/ideasim/report.py
+   scripts/control_rules_experiment.py: AST identical to 6c09131
+   src/ideasim/impact.py: AST identical to 6c09131
+   src/ideasim/report.py: AST DIFFERS from 6c09131
+2. Deleted comment texts left in src/ or scripts/: none
+3. Mutant anchors: 39, matching exactly once: 39
+FAIL
+exit 1
+
+The tests that judge what the deletions touch, on the tree of 4c248f7:
+  tests/test_report_impact.py::test_the_gate_does_not_read_the_answer
+  tests/test_report_impact.py::test_the_writer_is_sent_what_it_was_sent_before    -> 2 passed in 10.90s, exit 0
+  tests/test_report_impact.py tests/test_control_rules_experiment.py tests/test_impact.py
+  tests/test_impact_moves.py tests/test_control_impact.py                         -> 243 passed in 18.12s, exit 0
+  git diff --quiet 22ffaf6 -- <every tests/*.py that existed at 22ffaf6>         -> unchanged
+The full gate on the commit that adds this file: 2026-12-17-o23-line-gate.txt.
+
+---- o23-repair3-proof.py ----
+"""Repair round 3 proof: the edits remove comments only. Run from the worktree root with the worktree's Python:
+  python o23-repair3-proof.py <base commit>   (default HEAD: the working tree against HEAD)
+
+1. Each .py file changed since <base> parses to the same AST as at <base> (comments are not in the AST), so no
+   behaviour changed.
+2. The deleted comment texts are gone from src/ and scripts/.
+3. Every anchor of the mutant script in notes/evidence/2026-12-17-o23-line-mutants.txt still matches once.
+Exits 1 on any failure."""
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
+ok = True
+changed = subprocess.run(["git", "diff", "--name-only", BASE, "--", "*.py"], capture_output=True, text=True,
+                         check=True).stdout.split()
+print(f"1. Python files changed against {BASE}: {', '.join(changed) or 'none'}")
+for name in changed:
+    head = subprocess.run(["git", "show", f"{BASE}:{name}"], capture_output=True, text=True, check=True).stdout
+    same = ast.dump(ast.parse(head)) == ast.dump(ast.parse(Path(name).read_text()))
+    ok &= same
+    print(f"   {name}: AST {'identical to' if same else 'DIFFERS from'} {BASE}")
+
+gone = ("O23: whether each failed framing or order test", "sits outside \"controls\", so the writer",
+        "# the end of the interval farther from 0", "# a limit's numbers, kept in the report")
+hits = subprocess.run(["grep", "-rnF", *sum((["-e", g] for g in gone), []), "--include=*.py", "src", "scripts"],
+                      capture_output=True, text=True).stdout
+ok &= not hits
+print(f"2. Deleted comment texts left in src/ or scripts/: {hits.strip() or 'none'}")
+
+text = Path("notes/evidence/2026-12-17-o23-line-mutants.txt").read_text()
+script = text.split("---- mutants.py ----\n", 1)[1]
+defs = script.split("\nPY = [", 1)[0]
+ns: dict = {}
+exec(compile(defs, "mutants.py", "exec"), ns)
+orig = {f: f.read_text() for f in (ns["IMPACT"], ns["REPORT"], ns["SCRIPT"])}
+counts = [(name, orig[f].count(a)) for _, name, f, a, _, _ in ns["M"]]
+bad = [(n, c) for n, c in counts if c != 1]
+ok &= not bad
+print(f"3. Mutant anchors: {len(counts)}, matching exactly once: {len(counts) - len(bad)}"
+      + (f"; not once: {bad}" if bad else ""))
+print("PASS" if ok else "FAIL")
+sys.exit(0 if ok else 1)

@@ -1,0 +1,55 @@
+{
+  "dev": [
+    "syn-001",
+    "syn-003",
+    "syn-004",
+    "syn-006",
+    "syn-008",
+    "syn-013",
+    "syn-014",
+    "syn-018",
+    "syn-020",
+    "syn-021",
+    "syn-022",
+    "syn-025",
+    "syn-026",
+    "syn-028",
+    "syn-034",
+    "syn-037"
+  ],
+  "fractions": [
+    0.4,
+    0.3,
+    0.3
+  ],
+  "method": "per outcome class, ids ordered by sha256(seed:id), largest-remainder counts, at least 1 per split",
+  "seed": 7,
+  "test": [
+    "syn-000",
+    "syn-002",
+    "syn-007",
+    "syn-009",
+    "syn-011",
+    "syn-016",
+    "syn-019",
+    "syn-023",
+    "syn-027",
+    "syn-032",
+    "syn-035",
+    "syn-036"
+  ],
+  "validation": [
+    "syn-005",
+    "syn-010",
+    "syn-012",
+    "syn-015",
+    "syn-017",
+    "syn-024",
+    "syn-029",
+    "syn-030",
+    "syn-031",
+    "syn-033",
+    "syn-038",
+    "syn-039"
+  ]
+}

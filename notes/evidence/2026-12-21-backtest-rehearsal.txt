@@ -1,0 +1,16 @@
+Rehearsal of the real 140-item set on a scratch copy (mock model), dev split, Rust developer panel, 2026-12-21
+command: ideasim backtest evaluate set --split dev --backend mock --grounding fixtures/grounding/rust_developer_population.csv --predictors hybrid,single_call,base_rate,random --selfcheck-worlds 0
+M6 gate: CLOSED. M6 does not start. This scored the dev split, not the sealed test; only the sealed test can open M6. The hybrid did not beat the single call: AUROC difference +0.027 (95% CI -0.011 to +0.065), paired DeLong t test p = 0.080 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The hybrid did not beat the base rate: AUROC difference +0.026 (95% CI -0.184 to +0.236), paired DeLong t test p = 0.400 (the gate needs p < 0.06, which keeps its false-open rate under 0.1). The self-check was not run, so the gate's false-open rate at this size and with these ties is unverified.
+metrics: out-panel/backtest/set-dev/metrics.md
+
+real	0m22.819s
+user	0m29.983s
+sys	0m1.803s
+rc 0
+
+Survey shares in the generator found on the report pages they cite:
+78 shares looked for, 0 missing
+
+Full check on this tree:
+1695 passed in 253.15s (0:04:13)
+exit 0

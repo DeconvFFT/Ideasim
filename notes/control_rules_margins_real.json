@@ -1,0 +1,376 @@
+{
+ "seeds": [
+  {
+   "folder": "runs/model-check/solo-real-2026-12-15b/seed-1",
+   "seed": 1,
+   "n_personas": 88,
+   "margins": {
+    "self-serve": 0.3305,
+    "done-for-you": 0.2406
+   },
+   "tests": [
+    {
+     "check": "framing-own",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": -0.0388,
+     "lo": -0.1694,
+     "hi": 0.0942,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2406,
+     "far": -0.1694,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": 0.1057,
+     "lo": -0.0378,
+     "hi": 0.2577,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2406,
+     "far": 0.2577,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-own",
+     "target": "self-serve",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": -0.1129,
+     "lo": -0.2061,
+     "hi": -0.0227,
+     "level": 0.9875,
+     "passed": false,
+     "margin": 0.3305,
+     "far": -0.2061,
+     "verdict": {
+      "shipped": "fail",
+      "margin-far": "caveat",
+      "margin-point": "caveat"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "self-serve",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": -0.0254,
+     "lo": -0.1576,
+     "hi": 0.0857,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.3305,
+     "far": -0.1576,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": 0.2908,
+     "lo": 0.173,
+     "hi": 0.4101,
+     "level": 0.975,
+     "passed": false,
+     "margin": 0.2406,
+     "far": 0.4101,
+     "verdict": {
+      "shipped": "fail",
+      "margin-far": "fail",
+      "margin-point": "fail"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "self-serve",
+     "rerun": "rerun",
+     "n": 88,
+     "shift": -0.0535,
+     "lo": -0.1629,
+     "hi": 0.0593,
+     "level": 0.975,
+     "passed": true,
+     "margin": 0.3305,
+     "far": -0.1629,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    }
+   ],
+   "outcome": {
+    "shipped": "fail",
+    "margin-far": "fail",
+    "margin-point": "fail"
+   }
+  },
+  {
+   "folder": "runs/model-check/solo-real-2026-12-16-s0/seed-0",
+   "seed": 0,
+   "n_personas": 72,
+   "margins": {
+    "self-serve": 0.2947,
+    "done-for-you": 0.2641
+   },
+   "tests": [
+    {
+     "check": "framing-own",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun-f",
+     "n": 72,
+     "shift": 0.0077,
+     "lo": -0.1508,
+     "hi": 0.1559,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2641,
+     "far": 0.1559,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun-f",
+     "n": 72,
+     "shift": -0.1005,
+     "lo": -0.2529,
+     "hi": 0.0342,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2641,
+     "far": -0.2529,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-own",
+     "target": "self-serve",
+     "rerun": "rerun-f",
+     "n": 72,
+     "shift": -0.081,
+     "lo": -0.1988,
+     "hi": 0.0327,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2947,
+     "far": -0.1988,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "self-serve",
+     "rerun": "rerun-f",
+     "n": 72,
+     "shift": 0.132,
+     "lo": -0.0051,
+     "hi": 0.2716,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.2947,
+     "far": 0.2716,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun",
+     "n": 72,
+     "shift": -0.0088,
+     "lo": -0.1259,
+     "hi": 0.1123,
+     "level": 0.975,
+     "passed": true,
+     "margin": 0.2641,
+     "far": -0.1259,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "self-serve",
+     "rerun": "rerun",
+     "n": 72,
+     "shift": -0.0758,
+     "lo": -0.1886,
+     "hi": 0.0376,
+     "level": 0.975,
+     "passed": true,
+     "margin": 0.2947,
+     "far": -0.1886,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    }
+   ],
+   "outcome": {
+    "shipped": "pass",
+    "margin-far": "pass",
+    "margin-point": "pass"
+   }
+  },
+  {
+   "folder": "runs/model-check/solo-real-2026-12-16-s2/seed-2",
+   "seed": 2,
+   "n_personas": 80,
+   "margins": {
+    "self-serve": 0.3444,
+    "done-for-you": 0.1347
+   },
+   "tests": [
+    {
+     "check": "framing-own",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun-f",
+     "n": 80,
+     "shift": -0.115,
+     "lo": -0.2312,
+     "hi": 0.0058,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.1347,
+     "far": -0.2312,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun-f",
+     "n": 80,
+     "shift": 0.0118,
+     "lo": -0.1087,
+     "hi": 0.1362,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.1347,
+     "far": 0.1362,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "framing-own",
+     "target": "self-serve",
+     "rerun": "rerun-f",
+     "n": 80,
+     "shift": -0.1617,
+     "lo": -0.2954,
+     "hi": -0.0401,
+     "level": 0.9875,
+     "passed": false,
+     "margin": 0.3444,
+     "far": -0.2954,
+     "verdict": {
+      "shipped": "fail",
+      "margin-far": "caveat",
+      "margin-point": "caveat"
+     }
+    },
+    {
+     "check": "framing-competitor",
+     "target": "self-serve",
+     "rerun": "rerun-f",
+     "n": 80,
+     "shift": 0.0324,
+     "lo": -0.0779,
+     "hi": 0.139,
+     "level": 0.9875,
+     "passed": true,
+     "margin": 0.3444,
+     "far": 0.139,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "ref:probe/probe-1",
+     "rerun": "rerun",
+     "n": 80,
+     "shift": 0.0294,
+     "lo": -0.0968,
+     "hi": 0.1531,
+     "level": 0.975,
+     "passed": true,
+     "margin": 0.1347,
+     "far": 0.1531,
+     "verdict": {
+      "shipped": "pass",
+      "margin-far": "pass",
+      "margin-point": "pass"
+     }
+    },
+    {
+     "check": "order-wording",
+     "target": "self-serve",
+     "rerun": "rerun",
+     "n": 80,
+     "shift": -0.2428,
+     "lo": -0.3955,
+     "hi": -0.0877,
+     "level": 0.975,
+     "passed": false,
+     "margin": 0.3444,
+     "far": -0.3955,
+     "verdict": {
+      "shipped": "fail",
+      "margin-far": "fail",
+      "margin-point": "caveat"
+     }
+    }
+   ],
+   "outcome": {
+    "shipped": "fail",
+    "margin-far": "fail",
+    "margin-point": "caveat"
+   }
+  }
+ ]
+}

@@ -1,10 +1,19 @@
 """In-process egress guard built on audit hooks (PEP 578).
 
-Inside `guard()`, every DNS lookup, socket connect and subprocess launch is checked against a policy: loopback and
-the allowlisted model endpoint only, and only allowlisted executables (the `claude` CLI). Anything else raises
-EgressBlocked before it happens. Telemetry and model-download switches for common libraries are set too.
+Inside `guard()`, every name lookup, socket connect, datagram sent to an address and subprocess launch that this Python
+process makes is checked against a policy: loopback and the allowlisted model endpoint only, and only allowlisted
+executables (the `claude` CLI). Anything else raises EgressBlocked before it happens. Telemetry and model-download
+switches for common libraries are set too.
 
-This is a process-level control and tested as such; an OS firewall on the owner's machine is a second layer.
+The guard covers this Python process only. It does not limit what a program it allows does once started: on a real run
+the model traffic is the `claude` program's own, the guard sees that program start and nothing it sends, and it
+accepts any file of that name. So it does not show that a real run reaches the model endpoint alone. What limits
+`claude` is outside this process: an OS firewall on the owner's machine, or the network allowlist of the environment
+the run is in.
+
+Three more ways out raise no audit event in time: a socket connected before the guard began; C code that opens its own
+sockets; and the lookup of a name handed straight to a socket's connect, sendto or sendmsg, which CPython makes before
+it raises the event (the traffic itself is still blocked). Nothing in this repo uses them.
 """
 from __future__ import annotations
 
@@ -26,6 +35,14 @@ OFFLINE_ENV = {
 
 class EgressBlocked(PermissionError):
     pass
+
+
+# The socket module's audit events that can reach the network or a name server, and where each holds the host. The rest
+# (socket.__new__, bind, gethostname, sethostname, getservbyname, getservbyport) ask this machine only. connect_ex
+# raises socket.connect, gethostbyname_ex raises socket.gethostbyname, and getfqdn raises socket.gethostbyaddr.
+_LOOKUPS = ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr")  # args: the host, ...
+_SENDS = ("socket.connect", "socket.sendto", "socket.sendmsg")  # args: the socket, the address
+_REVERSE = "socket.getnameinfo"  # args: the address
 
 
 @dataclass
@@ -73,12 +90,12 @@ def _hook(event: str, args):
     if not stack:
         return
     pol, log = stack[-1]
-    if event == "socket.getaddrinfo":
+    if event in _LOOKUPS:
         host = args[0]
         ok = pol.host_ok(host)
-    elif event == "socket.connect":
-        addr = args[1]
-        if not isinstance(addr, tuple):  # AF_UNIX path: local
+    elif event in _SENDS or event == _REVERSE:
+        addr = args[0] if event == _REVERSE else args[1]
+        if not isinstance(addr, tuple):  # an AF_UNIX path is local; sendmsg's None goes where connect was let through
             return
         host = addr[0]
         ok = pol.host_ok(host)
@@ -104,7 +121,8 @@ def _install():
 
 @contextlib.contextmanager
 def guard(allow_hosts=None, allow_exec=None):
-    """Block all non-loopback egress except `allow_hosts`, and all subprocesses except `allow_exec` basenames."""
+    """Block all non-loopback egress of this Python process except `allow_hosts`, and all subprocesses except
+    `allow_exec` basenames. An allowed subprocess is not limited once it starts (see the module docstring)."""
     _install()
     pol = Policy(set(DEFAULT_MODEL_HOSTS if allow_hosts is None else allow_hosts),
                  set({"claude"} if allow_exec is None else allow_exec))

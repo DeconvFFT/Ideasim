@@ -1,0 +1,5 @@
+{
+ "model": "mixedbread-ai/mxbai-embed-large-v1",
+ "head": "ssr_head-mxbai-logreg-l2e-4-v1.npz",
+ "lexicon_weight": 0.0
+}
