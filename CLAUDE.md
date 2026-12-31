@@ -52,6 +52,7 @@ On December 28, 2026 the owner rejected a film script: "too robotic with no cohe
 6. **Say who made what.** Every hand-over names who wrote it, who wrote the tests, who scored it, and what was not checked.
 A hook (`.claude/skills/session-playbook/hooks/blind-work.py`) reads the agents' transcripts and refuses to send creative files that break this rule. It is also owner rule 8 in the session playbook, which loads at every session start.
 ## How to work here
+- Every answer to the owner uses the `caveman` and `i-have-adhd` skills, in every session, until the owner says stop. Read both before the first reply. If `~/.claude/skills/` lacks them, copy the one `SKILL.md` each from `JuliusBrussee/caveman` and `ayghri/i-have-adhd` on GitHub. Owner, December 31, 2026: "Always run caveman and ihaveadhd skills when answering me keep them handy".
 - Owner: Saumya. A SessionStart hook injects the `session-playbook` core. Load the full skill before planning any build, research, hill climb, eval or formal work.
 - Owner is sole author. Ask first (one batched question): PR, push or merge to main, installs, settings or CI, deletes, spend, anything public. The Bash guard enforces the parts a check can decide.
 - Before work: restate the goal and problem in your own words plus a done-predicate that ends "proved empirically". Prototype instead of asking on reversible choices.
